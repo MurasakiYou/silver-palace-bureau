@@ -1,0 +1,85 @@
+# Coffeehouse bot: how it works
+
+The bot (`automation/tasks/coffee.py`, shipped as `coffee-bot.exe`) plays the Coffeehouse's **Peak Service**
+mini-game the way a player does: it reads the screen and sends ordinary mouse clicks and key presses. It does not read
+or write game memory, hook the game or touch game files.
+
+These are the facts it is built on, measured from recordings of the mini-game at 2560×1440.
+
+## How the game works (from the video)
+
+**Menu.** Coffeehouse → tabs *Standard Service* (7 stages, 3 star goals each) and *Peak Service* → Start.
+Playing is free. Free Time (226/300) is only spent when claiming rewards.
+
+**Run.** Peak: a 0:45 timer, and each served order adds +2 s or +3 s. One sample run lasted 1:26:
+21 orders, rating 4302. Standard stage: a fixed 4:00 timer. "Time's Up" leads to *Service Complete*
+(rating, orders, time), then "press anywhere", then Items obtained `8/8` with −/+, and the buttons
+*Skip and Exit*, *Try Again* and *Claim Rewards (Cost 16)*. Claiming 8 cost 16 Free Time (226 → 210)
+and paid 16000. After that come *Exit* and *Try Again*.
+
+**Orders.** These sit at the top left: a customer portrait plus 1–4 icons, always in this order:
+- bean: always present. Fruity (orange), Liquor-Flavoured (blue) or Woody (green)
+- optional cup: Small, Medium or Large
+- optional base: Milk, Ice Cubes or Hot Water
+- optional syrup: Classic Vanilla (blue label), Aromatic Hazelnut (yellow) or Amber Caramel (red)
+- optional Coffee Float
+
+There is at most one item per category, and the biggest order seen was bean + cup + syrup + float.
+Peak shows one live order at a time; a second row appears only while the previous one is being served.
+The same order can repeat back to back. The Standard stage showed two live orders at once.
+
+**Making a drink.** Each step has a tile panel on the right. Tiles are picked with the mouse, and
+Next is **Space** (the glyph on the button).
+1. *Step 1 Coffee Beans & Cups*: click a bean tile, plus a cup tile if the order has a cup. Then Space.
+2. *Step 2 Select Ingredients*: click a base, syrup and float tile as needed. Then Space, even when
+   nothing was picked.
+3. *Tamping* (seen only in the Standard stage): a vertical "Adjust Temperature" bar with a notch about
+   a third of the way down. Holding Space (the button glyph is Space) fills the bar from the bottom.
+   Releasing at the notch scores *Great* or *Perfect*. The fill took about 1.5 s to reach the notch.
+4. *Froth the Milk* (appears when the order has a Coffee Float, in Peak too): a vertical bar with a
+   gold band at a random height, an arrow marker on its left, and a progress ring around a small
+   pitcher icon. The big button glyph is Space. In the Standard run the ring filled in about 0.9 s
+   while the arrow ended inside the band, and the drink was served. In the Peak run the arrow
+   wandered into the band but the ring never moved, and time ran out. **Exact rule not confirmed**;
+   most likely holding Space fills the ring and pushes the arrow up.
+
+After the last step the drink goes to the matching order: the row flashes gold, then shows
+"This is delicious!" with 3 thumbs, the score rises and the timer gets its bonus.
+**A wrong drink is thrown away**: at 0:13 Fruity alone was made for a Fruity + Hazelnut order, and
+nothing was scored.
+Score per order grows with drink size and a streak bonus. Every one of the last 11 orders paid 270.
+A human player's pace was about 4.1 s per order, and most of each order is camera animation.
+
+## Screen positions (fractions of the client area, 16:9)
+
+| What | Where |
+|---|---|
+| Order row 1 / row 2, icon centres | y 0.25 / 0.40; x 0.105, 0.157, 0.210, 0.262 (portrait x 0.052) |
+| Step 1 tiles | x 0.784 / 0.859 / 0.935; beans y 0.257, cups y 0.467 |
+| Step 2 tiles | base y 0.257, syrup y 0.467 (same x); float (0.784, 0.677) |
+| Next button | (0.858, 0.917), or Space |
+| Timer / score | top centre (0.44–0.56, 0.02–0.09) / top right (0.90–0.98, 0.03–0.08) |
+| Mini-game bar | x 0.666, y 0.26–0.735; froth arrow x 0.647; ring icon (0.721, 0.736); big button (0.898, 0.83) |
+
+## How the bot plays
+
+From anywhere in the game it opens the main menu, takes City Affairs → Recreational Pursuits → Coffeehouse →
+Fast Travel, steers to the counter by the floating marker and presses F. It then plays Peak Service and claims the
+run's chests (as many as keep Free Time at or above your floor; it lowers the count with "−" and checks the count shown
+before claiming), then presses Try Again, until Free Time is at the floor. It ends on the Coffeehouse menu.
+
+- Each chest costs 2 Free Time and pays 2,000 at any score, so speed only changes how many chests one run holds.
+- Pacing is human-like: curved mouse glides, a random spot inside each tile, short pauses and the odd hesitation
+  (`--pace 0` is the fastest mode).
+- It only acts while the game is in front. Moving your mouse pauses it; after 30 s without input it brings the game
+  back to the front and carries on.
+- Safety stops are logged with a reason: an unknown screen gets Esc at most 8 times; repeating a route step a 4th time
+  means it is lost; a chest-count mismatch claims nothing. Snapshots of unknown screens go to the log folder.
+
+Run from source (elevated, like the game):
+
+```powershell
+python -m automation.tasks.coffee --start-enabled --floor 0 --log-dir .\coffee-logs
+```
+
+`--dry-run` logs the actions instead of sending them; F8 pauses, F9 quits.

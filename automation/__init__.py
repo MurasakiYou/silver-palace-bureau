@@ -1,0 +1,1 @@
+# Silver Palace automation package

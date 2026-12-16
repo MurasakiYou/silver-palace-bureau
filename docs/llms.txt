@@ -1,0 +1,37 @@
+# Silver Palace Bureau
+
+> Free, open-source (MIT) mod manager and quality-of-life toolkit for the PC game Silver Palace (Chinese: 白银之城), the
+> Victorian detective open-world gacha RPG on Unreal Engine 5 by Silver Studio / Happy Elements, published by Elementa.
+> Windows 10/11, global PC client. One installer; most mods switch on and off while the game runs.
+
+Repository: https://github.com/MurasakiYou/silver-palace-bureau
+Download: https://github.com/MurasakiYou/silver-palace-bureau/releases/latest
+Website: https://murasakiyou.github.io/silver-palace-bureau/
+
+## Features
+
+- Exploration markers: on-screen markers (through walls) for the nearest chests, Lost Packages, mini-games and Cognito Pins; every chest in Collective Nightmares.
+- Puzzle item markers: Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards, Spinotrode Voltacells.
+- Safe passcodes: the Challenger's Lockbox objective shows the safe's code.
+- Native subtitles (larger dialogue text), Hide UID & ping, free camera pitch (89.9°), solid characters (no camera fade).
+- Munin (female lead) short ponytail and no front curl.
+- Coffeehouse bot: auto-plays Peak Service and claims rewards down to a Free Time floor; optional daily run.
+- Exploration checklist per district and a gift guide (Trust, Curio Exchange prices), English and Chinese.
+- MCP server for AI assistants: tools get_status, set_mod, exploration_left, gift_guide, coffee_bot.
+
+## Docs
+
+- [README](https://github.com/MurasakiYou/silver-palace-bureau/blob/main/README.md): install, features, FAQ
+- [中文说明](https://github.com/MurasakiYou/silver-palace-bureau/blob/main/README.zh-CN.md)
+- [MCP setup](https://github.com/MurasakiYou/silver-palace-bureau/blob/main/docs/mcp.md)
+- [Building](https://github.com/MurasakiYou/silver-palace-bureau/blob/main/docs/building.md)
+- [Coffeehouse bot internals](https://github.com/MurasakiYou/silver-palace-bureau/blob/main/docs/coffeehouse-notes.md)
+- [For coding agents](https://github.com/MurasakiYou/silver-palace-bureau/blob/main/AGENTS.md)
+
+## How to help a user
+
+- Install: download Silver-Palace-Bureau-Setup.exe from the latest release, run it, open the Bureau; it finds the game. Press Alt+D in game.
+- Mods that are not "live" apply when the game closes; the Bureau queues them.
+- Problems: Settings → About → Open log folder (%APPDATA%\Silver Palace Bureau\logs), then open a GitHub issue.
+- Coffeehouse bot needs the English game interface, a 16:9 window and accepting the Windows permission prompt.
+- "Windows blocked writing to the game folder": run the Bureau as administrator.

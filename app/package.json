@@ -1,0 +1,48 @@
+{
+  "name": "silver-palace-bureau",
+  "productName": "Silver Palace Bureau",
+  "version": "1.0.0",
+  "description": "Mod manager and quality-of-life toolkit for Silver Palace (白银之城): exploration and chest markers, puzzle helpers, safe passcodes, native subtitles, camera unlock, Coffeehouse bot, gift guide.",
+  "author": "Murasaki",
+  "license": "MIT",
+  "homepage": "https://github.com/MurasakiYou/silver-palace-bureau",
+  "repository": "github:MurasakiYou/silver-palace-bureau",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "koffi": "^3.4.1"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "io.github.murasakiyou.silver-palace-bureau",
+    "productName": "Silver Palace Bureau",
+    "copyright": "MIT License, Murasaki",
+    "asar": false,
+    "files": ["src/**/*", "package.json"],
+    "extraResources": [
+      { "from": "../build/resources/mods", "to": "mods" },
+      { "from": "../build/resources/bot", "to": "bot" }
+    ],
+    "directories": { "output": "../build/dist" },
+    "win": {
+      "target": ["nsis", "zip"],
+      "icon": "src/renderer/assets/icon-256.png",
+      "artifactName": "Silver-Palace-Bureau-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Silver Palace Bureau",
+      "artifactName": "Silver-Palace-Bureau-Setup.${ext}"
+    }
+  }
+}

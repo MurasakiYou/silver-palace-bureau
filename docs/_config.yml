@@ -1,0 +1,6 @@
+title: Silver Palace Bureau
+description: Mod manager and quality-of-life toolkit for Silver Palace (白银之城)
+lang: en
+theme: jekyll-theme-primer
+exclude: [manual-install.txt]
+include: [llms.txt]

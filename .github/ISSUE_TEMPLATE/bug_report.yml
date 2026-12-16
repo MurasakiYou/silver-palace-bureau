@@ -1,0 +1,55 @@
+name: Bug report / 问题反馈
+description: Something does not work as described. / 功能异常或与说明不符。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please do **not** post your UID, account name or screenshots that show them.
+        感谢反馈！请**不要**发布 UID、账号名或包含这些信息的截图。
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Feature / 功能
+      options:
+        - Exploration markers / 探索标记
+        - Puzzle item markers / 谜题道具标记
+        - Safe passcodes / 保险箱密码
+        - Native subtitles / 字幕增强
+        - Hide UID & ping / 隐藏 UID 与延迟
+        - Free camera pitch / 解锁镜头俯仰
+        - Solid characters / 角色不透明
+        - Munin hair / 雾宁发型
+        - Coffeehouse bot / 咖啡工坊自动游玩
+        - Checklist or gift guide / 探索清单或礼物图鉴
+        - Installing, updating, game folder / 安装、更新、游戏目录
+        - MCP / AI assistant
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / 发生了什么？
+      description: What you did, what you expected, what you saw. / 你的操作、预期结果和实际结果。
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions / 版本
+      description: Settings → About shows both. / 设置 → 关于 中可以看到。
+      placeholder: "Bureau 1.0.0 · Game 1.0.1.8"
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Game language, resolution, window mode / 游戏语言、分辨率、窗口模式
+      placeholder: "English, 2560x1440, borderless"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log / 日志
+      description: Settings → About → Open log folder, then attach or paste the end of bureau.log. For the Coffeehouse bot, also coffee\bot.log. / 设置 → 关于 → 打开日志文件夹，附上 bureau.log 的末尾；咖啡工坊问题请一并附上 coffee\bot.log。
+      render: text

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and discussion / 提问与讨论
+    url: https://github.com/MurasakiYou/silver-palace-bureau/discussions
+    about: How-to questions, tips and ideas. / 使用问题、技巧和想法。
+  - name: Security issue / 安全问题
+    url: https://github.com/MurasakiYou/silver-palace-bureau/security/advisories/new
+    about: Report privately. / 请私下报告。

@@ -1,0 +1,56 @@
+Silver Palace Bureau - mods for manual install
+==============================================
+
+The Bureau app installs, updates and removes these for you, switches the live ones while you play,
+and checks every file. Use this zip only if you prefer to copy files by hand.
+
+INSTALL (with the game closed)
+  Copy the files inside a mod's "build" folder into:
+    <your game folder>\Silver Palace\SilverPalace\Content\Paks
+  e.g. E:\SilverPalaceLauncherGlobal\Silver Palace\SilverPalace\Content\Paks
+
+  native-subtitles   larger dialogue text on a dark backdrop
+  hide-uid           hides the UID and ping in the bottom-left corner
+  camera-unlock      look up and down to 89.9 degrees
+  solid-characters   characters stay solid when the camera is close
+  chest-markers      exploration markers: chests, Lost Packages, mini-games, Cognito Pins
+  core-marker        puzzle item markers (and every chest in Collective Nightmares)
+  safe-code          shows the Challenger's Lockbox passcode
+  munin-hair         Munin's hair. Pick ONE of: ponytail (short ponytail), nocurl (no front curl),
+                     both (short ponytail and no front curl). They replace the same game file.
+
+REMOVE
+  Delete the same files from Content\Paks (all start with "pakchunk0-" and end in "_99_P").
+
+AFTER A GAME UPDATE
+  If something breaks, delete the mod files and get the latest release:
+  https://github.com/MurasakiYou/silver-palace-bureau/releases/latest
+
+
+白银之城 事务局 - 手动安装版
+===========================
+
+推荐使用事务局程序：自动安装、更新、移除并校验文件，部分模组可在游戏中即时开关。
+如果你更想手动复制文件，再使用这个压缩包。
+
+安装（请先关闭游戏）
+  把某个模组 build 文件夹里的文件复制到：
+    <游戏目录>\Silver Palace\SilverPalace\Content\Paks
+  例如 E:\SilverPalaceLauncherGlobal\Silver Palace\SilverPalace\Content\Paks
+
+  native-subtitles   字幕增强：对话字幕放大并加深色衬底
+  hide-uid           隐藏左下角的 UID 与延迟
+  camera-unlock      解锁镜头俯仰（最高 89.9°）
+  solid-characters   镜头靠近时角色不变透明
+  chest-markers      探索标记：宝箱、迷失包裹、小游戏、思维图钉
+  core-marker        谜题道具标记（以及集群噩梦里的全部宝箱）
+  safe-code          显示觅闻锁箱的保险箱密码
+  munin-hair         雾宁发型，三选一：ponytail（短马尾）、nocurl（去掉胸前卷发）、both（两者都要）。
+                     三者替换同一个游戏文件，只能放一个。
+
+移除
+  从 Content\Paks 删除同样的文件（均以 "pakchunk0-" 开头、"_99_P" 结尾）。
+
+游戏更新后
+  如有异常，请删除模组文件并下载最新版本：
+  https://github.com/MurasakiYou/silver-palace-bureau/releases/latest

@@ -1,0 +1,167 @@
+<div align="center">
+
+<img src="app/src/renderer/assets/icon-256.png" width="112" alt="Silver Palace Bureau logo">
+
+# Silver Palace Bureau
+
+**The mod manager and quality-of-life toolkit for _Silver Palace_ (白银之城) on PC.**<br>
+Exploration and chest markers · puzzle item finder · safe passcodes · better subtitles · free camera ·
+Munin's short ponytail · Coffeehouse auto-play · gift guide. One click, no files to copy, switch most mods while you play.
+
+[![Latest release](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=download&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/MurasakiYou/silver-palace-bureau/total?color=80ddc3)](https://github.com/MurasakiYou/silver-palace-bureau/releases)
+![Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-1f6feb)
+[![MCP ready](https://img.shields.io/badge/AI-MCP%20ready-b9a6ff)](docs/mcp.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
+**English** · [简体中文](README.zh-CN.md)
+
+<img src="docs/images/hero.png" alt="The Bureau's drawer: gameplay mods, exploration checklist and the Chinese interface" width="100%">
+
+</div>
+
+> **白银之城 PC 版模组管理器与便利工具箱**：宝箱/探索标记、谜题道具标记、保险箱密码、字幕增强、镜头解锁、雾宁短马尾、咖啡工坊自动游玩、礼物图鉴。一键安装，大部分模组可在游戏中即时开关。界面支持简体中文。→ [中文说明](README.zh-CN.md)
+
+## Download
+
+| File | For |
+|---|---|
+| [**Silver-Palace-Bureau-Setup.exe**](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe) | Most people. Installs the Bureau with a Start menu shortcut. |
+| [Silver-Palace-Bureau-portable.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-portable.zip) | No install: unzip anywhere and run `Silver Palace Bureau.exe`. |
+| [Silver-Palace-Bureau-mods-manual-install.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-mods-manual-install.zip) | Just the mod files, if you prefer to copy them into the game yourself. |
+
+Built for the **global PC client** of Silver Palace (launcher `SilverPalaceLauncherGlobal`), game version **1.0.1.8**.
+The Bureau tells you when the game has been updated past the version its mods were built for.
+
+## Features
+
+| | Feature | What it does |
+|---|---|---|
+| 🧭 | **Exploration markers** | On-screen markers, through walls, for the 5 nearest chests, Lost Packages, mini-games and undiscovered Cognito Pins within 100 m, or the single nearest one anywhere in the city. In **Collective Nightmares** (no minimap there) it marks every chest left (with Puzzle item markers on too). Each marker disappears once opened. |
+| 🔌 | **Puzzle item markers** <sup>beta</sup> | While a puzzle runs, marks every item it sends you to find: **Electrified Cores** (Grid Shutdown, Mislocked Electric Gate), **Streetscape Recreation** objects, **Ruins Restoration** shards and **Spinotrode Voltacells**. Each marker goes once its item is in place. |
+| 🔐 | **Safe passcodes** <sup>beta</sup> | The "Challenger's Lockbox" objective shows the safe's 4-digit code. |
+| 💬 | **Native subtitles** | Larger dialogue text (120%) with a stacked gold speaker name on a soft dark backdrop. |
+| 🙈 | **Hide UID & ping** | Removes the UID and latency from the bottom-left corner, for streams, videos and screenshots. |
+| 🎥 | **Free camera pitch** <sup>beta</sup> | Look up and down to 89.9° instead of the 35° up / 60° down limit. |
+| 🧍 | **Solid characters** <sup>beta</sup> | Characters stop turning see-through when the camera comes close. |
+| 💇 | **Munin: short ponytail · no front curl** <sup>beta</sup> | Two separate switches for the female lead: the long ponytail becomes short, separate locks, and the drill curl in front of her shoulder goes away. |
+| ☕ | **Coffeehouse bot** | From anywhere in the game: travels to the Coffeehouse, plays **Peak Service** and claims the rewards until your Free Time is down to the floor you set. Optional daily run when you are away from the PC. |
+| 🗺️ | **Exploration checklist** | Chests and Lost Packages left in each district, updated while you play. |
+| 🎁 | **Gift guide** | Every character's favourite gifts with the Trust they give and their price at the Curio Exchange, in English and Chinese. |
+| 🤖 | **AI-assistant ready** | A built-in [MCP server](docs/mcp.md) lets Claude, ChatGPT, Cursor and other assistants read and switch your mods. |
+
+Mods marked **live** in the app (exploration, puzzle items, passcodes, solid characters) switch on and off instantly in the
+running game. The others apply when the game closes and take effect on the next launch: the Bureau queues them for you.
+<sup>beta</sup> = works in our tests, still waiting for wider feedback. [Tell us how it went.](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
+
+## Quick start
+
+1. **Download and run** `Silver-Palace-Bureau-Setup.exe`. Windows SmartScreen may warn about an unknown publisher
+   (the app is not code-signed): click **More info → Run anyway**.
+2. **Open the Bureau.** It finds your game automatically. If it can't, go to **Settings → Game folder → Change folder**
+   and pick your `SilverPalaceLauncherGlobal` folder.
+3. **Switch on what you like.** Press **Alt+D** in game to open the drawer over the game (change the shortcut in Settings).
+
+That's all. Turn **Settings → Start with Windows** on if you want the shortcut ready whenever you play.
+
+## How it works
+
+- The mods are ordinary Unreal Engine 5 **pak / IoStore files** that the game loads at start from `Content\Paks`, the same
+  way other UE5 mods work. The Bureau copies them in and takes them out; **every file is checked by SHA-256** before and
+  after it is copied, and it never deletes a file it did not install.
+- **While the game runs**, changes are queued and applied the moment it closes. Live mods read a small flag file in the
+  game's `Saved\Bureau` folder, which is how they switch instantly.
+- The **script mods** each replace one function in one of the game's Lua scripts; every other byte of the script stays
+  the game's own. Their sources are in [`builder/`](builder/).
+- The **Coffeehouse bot** reads the screen and sends ordinary mouse clicks and key presses, like a player would. It does
+  not read or write game memory. See [how it plays](docs/coffeehouse-notes.md).
+- The Bureau itself never reads or writes the game's memory, never hooks the game and never touches its network traffic.
+  The only thing it sends anywhere is an optional "is there a newer release?" check to GitHub.
+
+## Use it with your AI assistant (MCP)
+
+The Bureau ships a [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI assistant can answer
+"which chests are left in Dayfair Way?" or "turn on exploration markers". In the Bureau: **Settings → AI assistants →
+Copy MCP config**, paste it into your client (Claude Desktop, Claude Code, Cursor, ChatGPT desktop, VS Code…), restart it.
+
+Tools: `get_status`, `set_mod`, `exploration_left`, `gift_guide`, `coffee_bot`. Details and examples: [docs/mcp.md](docs/mcp.md).
+AI models looking for a summary of this project can read [`llms.txt`](llms.txt).
+
+## FAQ
+
+<details>
+<summary><b>Can I get banned for using it?</b></summary>
+
+Using any mod or automation with an online game is against most terms of service, and nobody can promise you will never be
+banned. What we can tell you: the Bureau does not touch the game's memory or network traffic, the mods only change what
+your own game shows you, and the Coffeehouse bot plays at a human pace. Decide for yourself; use it at your own risk.
+</details>
+
+<details>
+<summary><b>The game was updated and something looks wrong.</b></summary>
+
+The Bureau shows a notice when Silver Palace is newer than the version its mods were built for. Switch the affected mod off
+(it is removed when the game closes) and check the [releases](https://github.com/MurasakiYou/silver-palace-bureau/releases)
+for an update; the Bureau also tells you when one is out. Files from older releases are updated automatically.
+</details>
+
+<details>
+<summary><b>"Windows blocked writing to the game folder".</b></summary>
+
+Your game is installed in a protected folder such as `C:\Program Files`. Quit the Bureau, then right-click it and choose
+**Run as administrator**. (This also skips the permission prompt when the Coffeehouse bot starts.)
+</details>
+
+<details>
+<summary><b>The Coffeehouse bot doesn't start or gets lost.</b></summary>
+
+- Accept the Windows permission prompt: the game runs as administrator, so the bot has to as well.
+- It reads the game's **English** interface, in a **16:9** window or full screen (any resolution).
+- Turn off overlays that cover the top or the right side of the game (FPS counters and the like).
+- Its log and snapshots of screens it did not recognise are in `%APPDATA%\Silver Palace Bureau\coffee`. Attach them to an issue.
+</details>
+
+<details>
+<summary><b>My antivirus flags coffee-bot.exe.</b></summary>
+
+The bot is a Python program packed with PyInstaller, which some antivirus engines flag by habit. It is built from
+[`automation/`](automation/) by [`scripts/release.ps1`](scripts/release.ps1); every release lists SHA-256 checksums.
+</details>
+
+<details>
+<summary><b>How do I uninstall?</b></summary>
+
+Switch every mod off (with the game closed they are removed at once), then uninstall the Bureau from Windows Settings →
+Apps. Your settings and logs are in `%APPDATA%\Silver Palace Bureau`. Without the Bureau: delete the files starting with
+`pakchunk0-` and ending in `_99_P` from `...\Silver Palace\SilverPalace\Content\Paks`.
+</details>
+
+<details>
+<summary><b>Does it work with the Chinese (mainland) client, the Epic/Steam version, consoles or mobile?</b></summary>
+
+It is built and tested for the global PC client from the official launcher. Other PC versions may work if their files match;
+choose the game folder by hand and tell us in an issue. Consoles and mobile are not supported.
+</details>
+
+## Reporting problems
+
+[Open an issue](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose) with what you did, what you
+expected, and the log from **Settings → About → Open log folder**. Please never post your UID, account name or a full
+screenshot with personal details. Ideas and questions are welcome in [Discussions](https://github.com/MurasakiYou/silver-palace-bureau/discussions).
+
+## Build it yourself
+
+The app is Electron (`app/`), the bot is Python (`automation/`), and the mod builders are Python (`builder/`).
+See [docs/building.md](docs/building.md). `cd app && npm install && npm test` runs the tests without the game.
+
+## Contributing
+
+Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). AI coding agents: start with [AGENTS.md](AGENTS.md).
+
+## Legal
+
+Silver Palace Bureau is a fan-made, unofficial tool. It is not affiliated with, endorsed or sponsored by Silver Studio,
+Happy Elements or Elementa. "Silver Palace" and all game content belong to their owners. The source code in this
+repository is MIT-licensed. It contains no game files: the bot's recognition templates are small crops of the
+game's interface, and the builders quote only the few script functions they change. Rights holders who want something changed or removed:
+please [open an issue](https://github.com/MurasakiYou/silver-palace-bureau/issues) and we will respond promptly.

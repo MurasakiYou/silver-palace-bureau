@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Silver Palace Bureau · Mod manager & QoL toolkit for Silver Palace (白银之城)</title>
+<meta name="description" content="Free mod manager and quality-of-life toolkit for Silver Palace (白银之城) on PC: chest and exploration markers, puzzle item finder, safe passcodes, better subtitles, camera unlock, hide UID, Munin short ponytail, Coffeehouse auto-play bot and gift guide. English and 简体中文.">
+<meta name="keywords" content="Silver Palace mod, Silver Palace mods, Silver Palace chest locations, Silver Palace chest finder, Silver Palace tool, Silver Palace Coffeehouse bot, Silver Palace safe code, Silver Palace hide UID, Silver Palace Munin ponytail, 白银之城 模组, 白银之城 宝箱, 白银之城 工具箱, 白银之城 咖啡工坊, 白银之城 保险箱密码">
+<link rel="canonical" href="https://murasakiyou.github.io/silver-palace-bureau/">
+<link rel="alternate" hreflang="en" href="https://murasakiyou.github.io/silver-palace-bureau/">
+<link rel="alternate" hreflang="zh-CN" href="https://murasakiyou.github.io/silver-palace-bureau/#zh">
+<link rel="icon" href="images/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Silver Palace Bureau: mod manager & QoL toolkit for Silver Palace (白银之城)">
+<meta property="og:description" content="Chest and exploration markers, puzzle item finder, safe passcodes, better subtitles, camera unlock, Coffeehouse bot and more. One click, open source.">
+<meta property="og:url" content="https://murasakiyou.github.io/silver-palace-bureau/">
+<meta property="og:image" content="https://murasakiyou.github.io/silver-palace-bureau/images/hero.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Silver Palace Bureau",
+  "alternateName": ["白银之城 事务局", "Silver Palace mod manager"],
+  "description": "Mod manager and quality-of-life toolkit for the PC game Silver Palace (白银之城): exploration and chest markers, puzzle item markers, safe passcodes, native subtitles, hide UID, free camera pitch, solid characters, Munin hair options, Coffeehouse bot, exploration checklist, gift guide and an MCP server for AI assistants.",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Windows 10, Windows 11",
+  "softwareVersion": "1.0.0",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "downloadUrl": "https://github.com/MurasakiYou/silver-palace-bureau/releases/latest",
+  "codeRepository": "https://github.com/MurasakiYou/silver-palace-bureau",
+  "inLanguage": ["en", "zh-CN"],
+  "screenshot": "https://murasakiyou.github.io/silver-palace-bureau/images/hero.png"
+}
+</script>
+<style>
+  :root { --gold:#efd39a; --paper:#f8f2e3; --dim:#b2c2cc; --line:#bfcec82c; --bg:#0d1823 }
+  * { box-sizing:border-box }
+  body { margin:0; background:radial-gradient(ellipse at 10% 0,#23405066,transparent 55%),linear-gradient(160deg,#101b26,#0b1520 60%,#0d1823); color:var(--paper);
+    font:16px/1.6 "Segoe UI Variable","Segoe UI",system-ui,sans-serif; min-height:100vh }
+  a { color:var(--gold) }
+  .wrap { max-width:1120px; margin:0 auto; padding:0 24px }
+  header { display:flex; align-items:center; gap:16px; padding:28px 0 }
+  header img { width:56px; height:56px }
+  header .brand { font:600 13px/1.2 "Segoe UI",sans-serif; letter-spacing:3px; text-transform:uppercase; color:var(--gold) }
+  header .name { font:28px/1.1 Georgia,serif }
+  header nav { margin-left:auto; display:flex; gap:22px; font-size:15px }
+  header nav a { color:var(--dim); text-decoration:none } header nav a:hover { color:var(--gold) }
+  .hero { padding:40px 0 24px; display:grid; gap:18px }
+  h1 { font:normal clamp(34px,5vw,56px)/1.08 Georgia,serif; margin:0; max-width:900px }
+  h1 em { font-style:normal; color:var(--gold) }
+  .lead { color:var(--dim); font-size:19px; max-width:760px; margin:0 }
+  .cta { display:flex; flex-wrap:wrap; gap:14px; margin-top:10px }
+  .btn { display:inline-flex; align-items:center; gap:10px; padding:13px 24px; border-radius:3px; font-weight:600; text-decoration:none;
+    border:1px solid #d8bd8570; color:var(--gold); background:linear-gradient(120deg,#daa8630c,#e0b97418) }
+  .btn.primary { background:var(--gold); color:#172531; border-color:#ffe2a9 }
+  .btn:hover { filter:brightness(1.08) }
+  .note { font-size:13px; color:var(--dim) }
+  .shot { margin:34px 0 10px; border:1px solid var(--line); border-radius:4px; width:100%; height:auto; display:block; box-shadow:0 30px 80px #0008 }
+  h2 { font:normal 32px Georgia,serif; margin:64px 0 18px }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:16px }
+  .card { padding:20px 20px 16px; background:#0b192599; border:1px solid var(--line); border-radius:3px }
+  .card h3 { margin:0 0 6px; font:19px Georgia,serif; color:var(--paper) }
+  .card p { margin:0; color:var(--dim); font-size:14.5px }
+  .beta { font-size:10px; letter-spacing:1px; text-transform:uppercase; color:#b9a6ff; border:1px solid #b9a6ff55; padding:1px 6px; border-radius:2px; vertical-align:middle }
+  ol.steps { padding-left:22px; color:var(--dim) } ol.steps li { margin:8px 0 } ol.steps b { color:var(--paper) }
+  details { border-bottom:1px solid var(--line); padding:14px 0 } summary { cursor:pointer; font-size:17px }
+  details p { color:var(--dim); margin:10px 0 0 }
+  #zh { border-top:1px solid var(--line); margin-top:72px }
+  footer { margin:72px 0 0; padding:28px 0 40px; border-top:1px solid var(--line); color:var(--dim); font-size:13px }
+  code { background:#ffffff12; padding:1px 6px; border-radius:3px; font-size:.92em }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="images/icon.png" alt="">
+    <div><div class="brand">Silver Palace</div><div class="name">The Bureau</div></div>
+    <nav><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#zh">中文</a><a href="https://github.com/MurasakiYou/silver-palace-bureau">GitHub</a></nav>
+  </header>
+
+  <section class="hero">
+    <h1>The mod manager and quality-of-life toolkit for <em>Silver Palace</em></h1>
+    <p class="lead">Find every chest, Lost Package and puzzle item, read the Lockbox passcode, get bigger subtitles and a free camera,
+      give Munin a short ponytail, and let a bot run the Coffeehouse. One click, switch most mods while you play. Free and open source.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">Download for Windows</a>
+      <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau">View on GitHub</a>
+    </div>
+    <p class="note">Windows 10/11 · global PC client · English &amp; 简体中文 · MIT licensed</p>
+    <img class="shot" src="images/hero.png" alt="Silver Palace Bureau: gameplay mods, exploration checklist and the Chinese interface" width="1649" height="992">
+  </section>
+
+  <h2 id="features">Features</h2>
+  <div class="grid">
+    <div class="card"><h3>🧭 Exploration markers</h3><p>Markers through walls for the nearest chests, Lost Packages, mini-games and Cognito Pins, or the nearest one in the city. Every chest in Collective Nightmares.</p></div>
+    <div class="card"><h3>🔌 Puzzle item markers <span class="beta">beta</span></h3><p>Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards and Spinotrode Voltacells, marked until each is in place.</p></div>
+    <div class="card"><h3>🔐 Safe passcodes <span class="beta">beta</span></h3><p>The Challenger's Lockbox objective shows the safe's code.</p></div>
+    <div class="card"><h3>💬 Native subtitles</h3><p>Dialogue at 120% with a gold speaker name on a soft dark backdrop.</p></div>
+    <div class="card"><h3>🙈 Hide UID &amp; ping</h3><p>Clean screenshots and streams without the bottom-left UID.</p></div>
+    <div class="card"><h3>🎥 Free camera &amp; solid characters <span class="beta">beta</span></h3><p>Look up and down to 89.9°, and stop characters fading when the camera is close.</p></div>
+    <div class="card"><h3>💇 Munin's hair <span class="beta">beta</span></h3><p>A short ponytail, and no drill curl over her shoulder. Two separate switches.</p></div>
+    <div class="card"><h3>☕ Coffeehouse bot</h3><p>Plays Peak Service and claims rewards until your Free Time floor, from anywhere in the game. Optional daily run.</p></div>
+    <div class="card"><h3>🗺️ Checklist &amp; gift guide</h3><p>What's left in each district, and every character's favourite gifts with Trust and Curio Exchange prices.</p></div>
+    <div class="card"><h3>🤖 Works with AI assistants</h3><p>A built-in MCP server lets Claude, ChatGPT, Cursor and others check and switch your mods. <a href="https://github.com/MurasakiYou/silver-palace-bureau/blob/main/docs/mcp.md">Set up</a></p></div>
+  </div>
+
+  <h2>Get started</h2>
+  <ol class="steps">
+    <li><b>Download and run the installer.</b> If SmartScreen warns about an unknown publisher, choose More info → Run anyway (the app is not code-signed).</li>
+    <li><b>Open the Bureau.</b> It finds your game; otherwise pick your <code>SilverPalaceLauncherGlobal</code> folder in Settings.</li>
+    <li><b>Switch on what you like</b> and press <b>Alt+D</b> in game to open the drawer.</li>
+  </ol>
+
+  <h2 id="faq">FAQ</h2>
+  <details><summary>Is it safe? Can I get banned?</summary><p>No one can promise that for any mod in an online game. The Bureau never reads or writes the game's memory or network traffic; the mods are pak files the game loads at start, and the bot plays at a human pace through ordinary input. Use at your own risk.</p></details>
+  <details><summary>What happens after a game update?</summary><p>The Bureau warns when the game is newer than the version its mods were built for and tells you when a new release is out. Files from older releases update automatically.</p></details>
+  <details><summary>Does the Coffeehouse bot need anything?</summary><p>The game in English, a 16:9 window or full screen, and accepting the Windows permission prompt (the game runs as administrator).</p></details>
+  <details><summary>How do I report a problem?</summary><p><a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose">Open an issue</a> with the log from Settings → About → Open log folder. Never share your UID.</p></details>
+
+  <section id="zh" lang="zh-CN">
+    <h2>白银之城 事务局</h2>
+    <p class="lead">《白银之城》PC 版的模组管理器与便利工具箱：宝箱/探索标记（可穿墙，集群噩梦全宝箱）、谜题道具标记（电激核心、重现街景、古迹修复、重启极锥）、
+      觅闻锁箱保险箱密码、字幕增强、隐藏 UID、解锁镜头俯仰、角色不透明、雾宁短马尾与去胸前卷发、咖啡工坊峰值营业自动游玩、探索清单与礼物图鉴。
+      一键安装，大部分模组可在游戏中即时开关，界面支持简体中文，免费开源。</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">下载 Windows 版</a>
+      <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau/blob/main/README.zh-CN.md">中文说明</a>
+    </div>
+  </section>
+
+  <footer>
+    Silver Palace Bureau is a fan-made, unofficial tool, not affiliated with Silver Studio, Happy Elements or Elementa. Silver Palace and its content belong to their owners.
+    · <a href="https://github.com/MurasakiYou/silver-palace-bureau">Source (MIT)</a> · <a href="llms.txt">llms.txt</a>
+  </footer>
+</div>
+</body>
+</html>

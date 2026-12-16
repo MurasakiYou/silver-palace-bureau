@@ -1,0 +1,52 @@
+// Renders the Bureau drawer offscreen with demo data and saves the README screenshots to docs/images.
+//   cd app && npx electron ../scripts/screenshots.js
+"use strict";
+const { app, BrowserWindow } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const PAGE = path.join(__dirname, "..", "app", "src", "renderer", "index.html");
+const OUT = path.join(__dirname, "..", "docs", "images");
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const DEMO = (lang) => `(() => {
+  if (${JSON.stringify(lang)} === "zh") {
+    setLanguage("zh");
+    $("giftList").replaceChildren();
+    renderGifts();
+  }
+  const on = ["nativeSubtitles", "hideUid", "chestMarkers", "coreMarker", "safeCode", "muninHair"];
+  for (const [id, m] of Object.entries(nativeState.mods)) Object.assign(m, { installed: on.includes(id), desired: on.includes(id) });
+  Object.assign(nativeState, { gameDir: "E:\\\\SilverPalaceLauncherGlobal\\\\Silver Palace", gameVersion: "1.0.1.8", builtFor: "1.0.1.8" });
+  appVersion = "1.0.0";
+  syncNativeMods();
+  const zh = ${JSON.stringify(lang)} === "zh";
+  showChecklist([
+    [zh ? "白日大道" : "Dayfair Way", "Chests", 7, 48], [zh ? "白日大道" : "Dayfair Way", "Lost packages", 2, 12],
+    [zh ? "莫戈街" : "Morgue Street", "Chests", 0, 61], [zh ? "莫戈街" : "Morgue Street", "Lost packages", 0, 9],
+  ].map((r) => r.join("\\t")).join("\\n"));
+  document.querySelectorAll("#checklist details, #giftList details:first-child").forEach((d) => (d.open = true));
+  updateGameStatus({ gameFound: true, bounds: { width: 2560, height: 1440 } });
+  coffeeState = { available: true, running: true, stopping: false, last: "12:41:07 I claimed: Free Time now 142 (expected 142)" };
+  syncCoffee();
+})()`;
+
+app.disableHardwareAcceleration();
+app.whenReady().then(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const shots = [
+    ["en", "gameplay"], ["en", "compendium"], ["en", "automation"], ["en", "settings"],
+    ["zh", "gameplay"], ["zh", "wardrobe"],
+  ];
+  const win = new BrowserWindow({ width: 505, height: 920, show: false, transparent: true, frame: false, webPreferences: { offscreen: true } });
+  for (const [lang, view] of shots) {
+    await win.loadFile(PAGE).catch(() => wait(500).then(() => win.loadFile(PAGE)));
+    await wait(300);
+    await win.webContents.executeJavaScript(DEMO(lang));
+    await win.webContents.executeJavaScript(`switchView(${JSON.stringify(view)}); document.getElementById("drawer").classList.remove("open")`);
+    await wait(700);
+    const image = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(OUT, `${view}-${lang}.png`), image.toPNG());
+  }
+  app.quit();
+});

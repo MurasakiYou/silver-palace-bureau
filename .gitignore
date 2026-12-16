@@ -1,0 +1,14 @@
+# build output and local tools
+/build/
+/.venv/
+node_modules/
+__pycache__/
+*.pyc
+# never commit game data, keys or logs
+*.pak
+*.utoc
+*.ucas
+*.luac
+keys.json
+*.log
+coffee-logs/

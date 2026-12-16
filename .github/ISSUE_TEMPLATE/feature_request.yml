@@ -1,0 +1,15 @@
+name: Idea / 功能建议
+description: A new mod, helper or improvement. / 新模组、新功能或改进。
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help? / 希望有什么功能？
+      description: The problem in the game, and what you'd like the Bureau to do about it. / 游戏中遇到的不便，以及希望事务局怎么解决。
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else / 补充

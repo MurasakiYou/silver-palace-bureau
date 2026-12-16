@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>Silver Palace Bureau</title>
+  <link rel="stylesheet" href="styles/bureau.css">
+</head>
+<body>
+<div id="backdrop">
+<aside id="drawer" role="dialog" aria-label="Silver Palace Bureau">
+  <header>
+    <svg class="seal" viewBox="-32 -32 64 64" aria-hidden="true">
+      <g fill="none" stroke="currentColor">
+        <circle r="22" stroke-dasharray="31 3.558"/>
+        <circle r="18" stroke-width=".6"/>
+        <path d="M0 -30 14 0 0 30 -14 0Z M-29 0H29 M-19 -19 19 19 M19 -19 -19 19" stroke-width=".75"/>
+      </g>
+      <path fill="currentColor" d="M0-24 Q2-2 20 0 Q2 2 0 24 Q-2 2-20 0 Q-2-2 0-24"/>
+      <path fill="#112333" d="M0-9 4 0 0 9-4 0Z"/>
+    </svg>
+    <h1><small>Silver Palace</small>The Bureau</h1>
+    <button id="btnSettings" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M10.1 19.8 10.4 22.3 13.6 22.3 13.9 19.8 16.1 18.9 18.1 20.4 20.4 18.1 18.9 16.1 19.8 13.9 22.3 13.6 22.3 10.4 19.8 10.1 18.9 7.9 20.4 5.9 18.1 3.6 16.1 5.1 13.9 4.2 13.6 1.7 10.4 1.7 10.1 4.2 7.9 5.1 5.9 3.6 3.6 5.9 5.1 7.9 4.2 10.1 1.7 10.4 1.7 13.6 4.2 13.9 5.1 16.1 3.6 18.1 5.9 20.4 7.9 18.9Z"/></svg>
+    </button>
+    <button id="btnClose" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m4 4 16 16M20 4 4 20"/></svg></button>
+  </header>
+  <nav aria-label="Modules">
+    <button class="nav-tab active" aria-pressed="true" data-tab="interface">Interface</button>
+    <button class="nav-tab" data-tab="gameplay">Gameplay</button>
+    <button class="nav-tab" data-tab="wardrobe">Wardrobe</button>
+    <button class="nav-tab" data-tab="automation">Automation</button>
+    <button class="nav-tab" data-tab="compendium">Compendium</button>
+  </nav>
+  <main>
+    <div id="banners"></div>
+    <section id="view-interface" class="view controls active">
+      <h3>Interface</h3>
+      <label class="toggle native-row">
+        <span class="native-copy">
+          <span class="native-title"><span>Native subtitles</span> <em class="pill" id="pillNativeSub">Off</em></span>
+          <span class="native-desc">Larger dialogue text on a dark backdrop</span>
+        </span>
+        <input type="checkbox" id="modNativeSub"><i class="track"></i>
+      </label>
+      <label class="toggle native-row">
+        <span class="native-copy">
+          <span class="native-title"><span>Hide UID &amp; ping</span> <em class="pill" id="pillHideUid">Off</em></span>
+          <span class="native-desc">Removes the UID and latency from the bottom-left corner, for streams and screenshots</span>
+        </span>
+        <input type="checkbox" id="modHideUid"><i class="track"></i>
+      </label>
+      <p class="native-note" role="status" data-note></p>
+    </section>
+    <section id="view-gameplay" class="view controls">
+      <h3>Gameplay</h3>
+      <details class="section" open>
+        <summary>Exploration</summary>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Exploration markers</span> <em class="pill" id="pillChestMarkers">Off</em></span>
+            <span class="native-desc">Marks up to 5 chests, Lost Packages, mini-games and undiscovered Cognito Pins within 100 m, or the nearest one in the city. In Collective Nightmares, every chest left (needs Puzzle item markers too). Switches instantly while you play.</span>
+          </span>
+          <input type="checkbox" id="modChestMarkers"><i class="track"></i>
+        </label>
+      </details>
+      <details class="section" open>
+        <summary>Puzzles</summary>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Puzzle item markers</span> <em class="tag">Beta</em> <em class="pill" id="pillCoreMarker">Off</em></span>
+            <span class="native-desc">Marks what a running puzzle sends you to find: Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards and Spinotrode Voltacells. Each marker goes once its item is in place. Switches instantly while you play.</span>
+          </span>
+          <input type="checkbox" id="modCoreMarker"><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Show safe passcodes</span> <em class="tag">Beta</em> <em class="pill" id="pillSafeCode">Off</em></span>
+            <span class="native-desc">The Challenger's Lockbox objective shows that safe's passcode. Switches instantly while you play.</span>
+          </span>
+          <input type="checkbox" id="modSafeCode"><i class="track"></i>
+        </label>
+      </details>
+      <details class="section" open>
+        <summary>Camera</summary>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Free camera pitch</span> <em class="tag">Beta</em> <em class="pill" id="pillCamera">Off</em></span>
+            <span class="native-desc">Look up and down to 89.9° instead of the 35° up / 60° down limit</span>
+          </span>
+          <input type="checkbox" id="modCameraUnlock"><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Solid characters</span> <em class="tag">Beta</em> <em class="pill" id="pillSolid">Off</em></span>
+            <span class="native-desc">Characters no longer turn transparent when the camera is close. Switches instantly while you play.</span>
+          </span>
+          <input type="checkbox" id="modSolidCharacters"><i class="track"></i>
+        </label>
+      </details>
+      <p class="native-note" role="status" data-note></p>
+    </section>
+    <section id="view-wardrobe" class="view controls">
+      <h3>Wardrobe</h3>
+      <details class="character" open>
+        <summary>Munin <em class="pill"></em></summary>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Short ponytail</span> <em class="tag">Beta</em> <em class="pill" id="pillMunin">Off</em></span>
+            <span class="native-desc">Reshapes the long ponytail into short, separate locks</span>
+          </span>
+          <input type="checkbox" id="modMuninHair"><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>No front curl</span> <em class="tag">Beta</em> <em class="pill" id="pillMuninCurl">Off</em></span>
+            <span class="native-desc">Removes the drill curl in front of her shoulder</span>
+          </span>
+          <input type="checkbox" id="modMuninCurl"><i class="track"></i>
+        </label>
+      </details>
+      <p class="native-note" role="status" data-note></p>
+    </section>
+    <section id="view-automation" class="view controls">
+      <h3>Automation</h3>
+      <details class="section" open>
+        <summary>Coffeehouse</summary>
+        <div class="native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Peak Service bot</span> <em class="pill" id="pillCoffee">Off</em></span>
+            <span class="native-desc">Works from anywhere in the game: travels to the Coffeehouse, plays Peak Service and claims rewards until Free Time is down to your floor. Moving your mouse pauses it. Needs the game in English, in a 16:9 window or full screen.</span>
+          </span>
+        </div>
+        <div class="pair coffee-pair">
+          <label class="runs"><span>Keep Free Time ≥</span> <input type="number" id="coffeeFloor" min="0" max="300" value="0"></label>
+          <button id="btnCoffee" class="flat">Spend Free Time</button>
+        </div>
+        <p id="coffeeNote" class="native-note" role="status"></p>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Run once a day</span></span>
+            <span class="native-desc">Spends all Free Time once you have been away from the PC for 5 minutes, at or after the time below. The game must be open.</span>
+          </span>
+          <input type="checkbox" id="coffeeDaily"><i class="track"></i>
+        </label>
+        <label class="runs daily-time"><span>Not before</span> <input type="time" id="coffeeTime" value="12:00"></label>
+      </details>
+    </section>
+    <section id="view-compendium" class="view controls">
+      <h3>Compendium</h3>
+      <details class="section" open>
+        <summary>Left to find</summary>
+        <p id="checklistNote" class="native-desc">Appears once you have been in the city with Exploration markers on.</p>
+        <div id="checklist"></div>
+      </details>
+      <details class="section">
+        <summary>Favourite gifts</summary>
+        <p class="native-desc">Trust per gift, and its price in Antique Coins at the Curio Exchange. The 2,000-coin gifts give the most Trust for your coins.</p>
+        <div id="giftList"></div>
+      </details>
+    </section>
+    <section id="view-settings" class="view controls">
+      <h3>Settings</h3>
+      <details class="section" open>
+        <summary>Game folder</summary>
+        <p id="gameDirText" class="native-desc path">Looking for Silver Palace…</p>
+        <div class="pair"><button id="btnGameDir" class="flat">Change folder</button><span></span></div>
+        <p id="gameDirMsg" class="native-note" role="status"></p>
+      </details>
+      <details class="section" open>
+        <summary>Language</summary>
+        <div class="pair lang">
+          <button class="flat" data-lang="en">English</button>
+          <button class="flat" data-lang="zh">简体中文</button>
+        </div>
+      </details>
+      <details class="section" open>
+        <summary>Overlay shortcut</summary>
+        <div class="pair"><kbd id="hotkeyDisplay">Alt+D</kbd><button id="btnRecordHotkey" class="flat">Change shortcut</button></div>
+        <p id="hotkeyMsg" role="status"></p>
+      </details>
+      <details class="section" open>
+        <summary>Startup</summary>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Start with Windows</span> <em class="pill" id="pillAutoStart">Off</em></span>
+            <span class="native-desc">Waits in the tray, so the shortcut works as soon as Silver Palace is open</span>
+          </span>
+          <input type="checkbox" id="autoStartWithGame"><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Close with Silver Palace</span></span>
+            <span class="native-desc">Applies queued mods and exits after the game closes</span>
+          </span>
+          <input type="checkbox" id="closeWithGame"><i class="track"></i>
+        </label>
+        <p id="autoStartMsg" class="native-note" role="status"></p>
+      </details>
+      <details class="section" open>
+        <summary>AI assistants</summary>
+        <p class="native-desc">Let Claude, ChatGPT, Cursor or any MCP client check and switch your mods. Copy the config into your client's MCP settings.</p>
+        <div class="pair"><button id="btnMcp" class="flat">Copy MCP config</button><button id="btnMcpHelp" class="flat">How to use</button></div>
+        <p id="mcpMsg" class="native-note" role="status"></p>
+      </details>
+      <details class="section" open>
+        <summary>About</summary>
+        <p id="aboutText" class="native-desc">Silver Palace Bureau</p>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Check for updates</span></span>
+            <span class="native-desc">Asks GitHub for the latest release now and then. Nothing else is sent.</span>
+          </span>
+          <input type="checkbox" id="checkUpdates"><i class="track"></i>
+        </label>
+        <div class="pair"><button class="flat" id="btnIssue">Report a problem</button><button class="flat" id="btnLogs">Open log folder</button></div>
+        <div class="pair"><button class="flat" id="btnHome">GitHub page</button><button class="flat" id="btnQuitApp">Quit Bureau</button></div>
+      </details>
+    </section>
+  </main>
+  <footer><i id="footDot"></i><span id="footGame">Waiting for Silver Palace…</span><span id="footPatch"></span></footer>
+</aside>
+</div>
+<script src="js/i18n.js"></script>
+<script src="js/gifts.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
