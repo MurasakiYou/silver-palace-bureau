@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const shots = [
     ["en", "gameplay"], ["en", "compendium"], ["en", "automation"], ["en", "settings"],
-    ["zh", "gameplay"], ["zh", "wardrobe"],
+    ["zh", "gameplay"], ["zh", "compendium"], ["zh", "wardrobe"],
   ];
   const win = new BrowserWindow({ width: 505, height: 920, show: false, transparent: true, frame: false, webPreferences: { offscreen: true } });
   for (const [lang, view] of shots) {

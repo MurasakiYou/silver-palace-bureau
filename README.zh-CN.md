@@ -16,7 +16,7 @@
 
 [English](README.md) · **简体中文**
 
-<img src="docs/images/hero.png" alt="事务局界面：玩法模组、探索清单和中文界面" width="100%">
+<img src="docs/images/hero-zh.png" alt="事务局界面：玩法模组、探索清单和中文界面" width="100%">
 
 </div>
 

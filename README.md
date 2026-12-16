@@ -16,11 +16,9 @@ Munin's short ponytail · Coffeehouse auto-play · gift guide. One click, no fil
 
 **English** · [简体中文](README.zh-CN.md)
 
-<img src="docs/images/hero.png" alt="The Bureau's drawer: gameplay mods, exploration checklist and the Chinese interface" width="100%">
+<img src="docs/images/hero-en.png" alt="The Bureau's drawer: gameplay mods, exploration checklist and settings" width="100%">
 
 </div>
-
-> **白银之城 PC 版模组管理器与便利工具箱**：宝箱/探索标记、谜题道具标记、保险箱密码、字幕增强、镜头解锁、雾宁短马尾、咖啡工坊自动游玩、礼物图鉴。一键安装，大部分模组可在游戏中即时开关。界面支持简体中文。→ [中文说明](README.zh-CN.md)
 
 ## Download
 
