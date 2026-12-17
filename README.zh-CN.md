@@ -20,6 +20,9 @@
 
 </div>
 
+> [!WARNING]
+> **游戏更新 1.0.1.9（2026-12-16）后，所有游戏内模组都无法加载。** 游戏现在会在启动时卸载模组文件，因此各类标记、保险箱密码、字幕增强、镜头解锁、隐藏 UID、角色不透明、雾宁发型和探索清单暂时都不起作用。我正在寻找解决办法，进展会在 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2) 更新。在此之前，请先在事务局中关闭游戏内模组：它们反正无法加载，而且游戏现在会记录它发现的模组文件。咖啡工坊自动游玩和礼物图鉴不依赖模组，仍可正常使用。
+
 ## 下载
 
 | 文件 | 适用 |
@@ -50,7 +53,7 @@
 
 应用中标注为“游戏中即时开关”的模组（探索标记、谜题道具标记、保险箱密码、角色不透明）可在游戏运行时立即开关。
 其他模组在游戏关闭时应用、下次启动生效，事务局会自动排队处理。
-<sup>测试</sup> = 我们测试可用，仍在收集更多反馈。[欢迎告诉我们使用情况。](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
+<sup>测试</sup> = 我测试可用，仍在收集更多反馈。[欢迎告诉我使用情况。](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
 
 ## 快速开始
 
@@ -83,7 +86,7 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 <details>
 <summary><b>会被封号吗？</b></summary>
 
-在网络游戏中使用任何模组或自动化工具都可能违反用户协议，没有人能保证绝对不会被封号。我们能说明的是：事务局不碰游戏内存和网络通信，
+在网络游戏中使用任何模组或自动化工具都可能违反用户协议，没有人能保证绝对不会被封号。我能说明的是：事务局不碰游戏内存和网络通信，
 模组只改变你自己的游戏画面，咖啡工坊机器人以接近真人的节奏操作。请自行判断，风险自负。
 </details>
 
@@ -126,7 +129,7 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 <details>
 <summary><b>支持国服、Epic/Steam 版、主机或手机吗？</b></summary>
 
-目前针对官方启动器安装的国际服 PC 客户端构建和测试。其他 PC 版本如果文件一致可能也能用：请手动选择游戏目录，并在 issue 中告诉我们结果。
+目前针对官方启动器安装的国际服 PC 客户端构建和测试。其他 PC 版本如果文件一致可能也能用：请手动选择游戏目录，并在 issue 中告诉我结果。
 主机和手机不支持。
 </details>
 
@@ -144,4 +147,4 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 
 事务局是玩家自制的非官方工具，与 Silver Studio、乐元素 (Happy Elements)、Elementa 无关，也未获其认可或赞助。
 “白银之城 / Silver Palace”及全部游戏内容归其所有者。本仓库源码采用 MIT 许可，不包含游戏文件：机器人的识别模板只是游戏界面的小块截图，构建脚本也只引用它们修改的少数脚本函数。
-如权利人希望修改或移除任何内容，请[提交 issue](https://github.com/MurasakiYou/silver-palace-bureau/issues)，我们会尽快回应。
+如权利人希望修改或移除任何内容，请[提交 issue](https://github.com/MurasakiYou/silver-palace-bureau/issues)，我会尽快回应。

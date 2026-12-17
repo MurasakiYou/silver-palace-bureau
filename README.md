@@ -20,6 +20,12 @@ Munin's short ponytail · Coffeehouse auto-play · gift guide. One click, no fil
 
 </div>
 
+> [!WARNING]
+> **Game update 1.0.1.9 (16 Dec 2026) stops every in-game mod from loading.** The game now unloads mod files when it starts, so the markers,
+> safe passcodes, subtitles, camera, hide UID, solid characters, Munin's hair and the exploration checklist do nothing for now.
+> I'm looking for a solution and will post updates in [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2). Until then, switch the in-game mods off in the Bureau: they can't
+> load anyway, and the game now logs the mod files it finds. The Coffeehouse bot and the gift guide don't use mods and still work.
+
 ## Download
 
 | File | For |
@@ -50,7 +56,7 @@ The Bureau tells you when the game has been updated past the version its mods we
 
 Mods marked **live** in the app (exploration, puzzle items, passcodes, solid characters) switch on and off instantly in the
 running game. The others apply when the game closes and take effect on the next launch: the Bureau queues them for you.
-<sup>beta</sup> = works in our tests, still waiting for wider feedback. [Tell us how it went.](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
+<sup>beta</sup> = works in my tests, still waiting for wider feedback. [Tell me how it went.](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
 
 ## Quick start
 
@@ -91,7 +97,7 @@ AI models looking for a summary of this project can read [`llms.txt`](llms.txt).
 <summary><b>Can I get banned for using it?</b></summary>
 
 Using any mod or automation with an online game is against most terms of service, and nobody can promise you will never be
-banned. What we can tell you: the Bureau does not touch the game's memory or network traffic, the mods only change what
+banned. What I can tell you: the Bureau does not touch the game's memory or network traffic, the mods only change what
 your own game shows you, and the Coffeehouse bot plays at a human pace. Decide for yourself; use it at your own risk.
 </details>
 
@@ -138,7 +144,7 @@ Apps. Your settings and logs are in `%APPDATA%\Silver Palace Bureau`. Without th
 <summary><b>Does it work with the Chinese (mainland) client, the Epic/Steam version, consoles or mobile?</b></summary>
 
 It is built and tested for the global PC client from the official launcher. Other PC versions may work if their files match;
-choose the game folder by hand and tell us in an issue. Consoles and mobile are not supported.
+choose the game folder by hand and tell me in an issue. Consoles and mobile are not supported.
 </details>
 
 ## Reporting problems
@@ -162,4 +168,4 @@ Silver Palace Bureau is a fan-made, unofficial tool. It is not affiliated with, 
 Happy Elements or Elementa. "Silver Palace" and all game content belong to their owners. The source code in this
 repository is MIT-licensed. It contains no game files: the bot's recognition templates are small crops of the
 game's interface, and the builders quote only the few script functions they change. Rights holders who want something changed or removed:
-please [open an issue](https://github.com/MurasakiYou/silver-palace-bureau/issues) and we will respond promptly.
+please [open an issue](https://github.com/MurasakiYou/silver-palace-bureau/issues) and I will respond promptly.
