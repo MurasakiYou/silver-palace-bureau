@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 · 2026-12-17
+
+Tested on Silver Palace 1.0.1.11 (global PC client).
+
+- **Mods work again, one session at a time.** Switches now only choose mods. **Play Silver Palace** copies them into
+  `Content\Paks\BureauMods` together with **Everlight**, the loader from [Aurora Launcher](https://github.com/Daturaxoxo/Aurora)
+  by Daturaxoxo, and opens the official launcher. When the game closes, everything is removed and the game folder is stock
+  again; if the Bureau was closed first, a background script cleans up. **Standard Launch** plays without mods.
+- Everlight is not shipped with the Bureau: the first Play with mods downloads it from Aurora's GitHub at a pinned commit and
+  checks every file's SHA-256. Settings → Mod loader picks the wrapper DLL (`dbghelp.dll`, `winhttp.dll` or `winmm.dll`).
+  Everlight patches the game's mod checks in memory while it runs; see the FAQ on risk.
+- The game's exe is checked before every modded Play. After a game update, mods wait for a Bureau release with an Everlight
+  that supports it.
+- **New look**: with the game closed the Bureau is a desktop launcher (movable, in the taskbar, minimise); with the game
+  running it is the overlay drawer as before, with a strip showing the running session.
+- Mod files that Bureau 1.0/1.1 installed straight into `Content\Paks` are removed automatically (the game unloads them anyway).
+- Tray menu: Play, Standard Launch, Restore game folder. Command line: `--launch-modded`, `--launch-vanilla`.
+- MCP `set_mod` now chooses mods for the next Play.
+
 ## 1.1.0 · 2026-12-17
 
 Tested on Silver Palace 1.0.1.11 (global PC client).

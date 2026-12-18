@@ -22,7 +22,10 @@ const DEFAULTS = Object.freeze({
   hilbertAvoidElite: true,
   hilbertAutoCheckout: true,
   hilbertAutoShop: true,
+  everlightLoader: "dbghelp.dll", // the wrapper DLL that loads Everlight for a modded session
 });
+const CHOICES = { everlightLoader: ["dbghelp.dll", "winhttp.dll", "winmm.dll"] };
+const valid = (k, v) => k in DEFAULTS && typeof v === typeof DEFAULTS[k] && (!CHOICES[k] || CHOICES[k].includes(v));
 
 function open(file, report = () => {}) {
   const data = { ...DEFAULTS };
@@ -30,7 +33,7 @@ function open(file, report = () => {}) {
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
       for (const [k, v] of Object.entries(raw)) {
-        if (k in DEFAULTS && typeof v === typeof DEFAULTS[k]) data[k] = v;
+        if (valid(k, v)) data[k] = v;
       }
     }
   } catch (e) {
@@ -40,7 +43,7 @@ function open(file, report = () => {}) {
 
   const save = (patch = {}) => {
     for (const [k, v] of Object.entries(patch)) {
-      if (k in DEFAULTS && typeof v === typeof DEFAULTS[k]) data[k] = v;
+      if (valid(k, v)) data[k] = v;
     }
     const tmp = `${file}.tmp`;
     try {

@@ -13,7 +13,7 @@ Three parts, each buildable on its own:
 ```powershell
 cd app
 npm install
-npm test          # mod install/queue/update logic, the daily bot schedule and the MCP server, on fake folders
+npm test          # mod choice and session deploy/cleanup logic, the daily bot schedule and the MCP server, on fake folders
 npm start         # runs the Bureau from source (mods come from build\resources, see below)
 ```
 
@@ -82,6 +82,11 @@ pwsh -File scripts\release.ps1
 
 Commit `release-manifests\<version>` with the release. After a game update: rebuild the mods, bump `app/package.json`'s
 version, run the script, and publish the files in `build\dist`.
+
+The game's exe also changes with most updates, and then Play with mods refuses to start until the app knows the new exe.
+In `app/src/main/mod-session.js` set `SEED_TRUSTED_EXE_SHA256` to the new exe's SHA-256, and once Aurora has published an
+Everlight for that game version, set `EVERLIGHT.commit` and the five `EVERLIGHT.files` hashes to that commit's `Bin/sp` files.
+Check it with one real modded session (the mods show in game, the game folder is stock after it closes) before releasing.
 
 ## Screenshots
 

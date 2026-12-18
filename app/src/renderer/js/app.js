@@ -4,11 +4,14 @@ const api = window.bureau || null;
 
 let hostSettings = { hotkey: "Alt+D", closeWithGame: true, activeTab: "interface", language: "", checkUpdates: true };
 let nativeState = {
-  gameRunning: false, gameFound: true, gameDir: "", gameVersion: "", builtFor: "", gameNewer: false,
-  pendingCount: 0, lastError: "",
+  gameRunning: false, gameFound: true, gameDir: "", gameVersion: "", builtFor: "", sessionActive: false, stagedCount: 0, lastError: "",
   mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "muninHair", "muninCurl"]
-    .map((id) => [id, { available: true, installed: false, desired: false, pending: false }])),
+    .map((id) => [id, { available: true, staged: id === "nativeSubtitles", desired: id === "nativeSubtitles", activeInSession: false }])),
 };
+let sessionState = { phase: "idle", stale: false, exeMismatch: false, chksumMismatch: false, lastError: "", message: "", loadedModIds: [],
+  loaderDll: "dbghelp.dll", everlight: { ready: false } };
+let sessionBusy = false;
+let gameUp = false;
 let autoStartState = { enabled: false, error: "" };
 let updateState = { available: false, latest: "", url: "" };
 let appVersion = "";
@@ -21,7 +24,9 @@ const drawer = $("drawer");
 const backdrop = $("backdrop");
 
 function fitDrawer() {
-  drawer.style.zoom = Math.max(0.84, Math.min(2, innerHeight / 920, innerWidth / 505));
+  const desktop = document.body.dataset.mode === "launcher";
+  backdrop.style.zoom = desktop ? Math.min(1, innerWidth / 1320, innerHeight / 800) : 1;
+  drawer.style.zoom = desktop ? 1 : Math.max(0.84, Math.min(2, innerHeight / 920, innerWidth / 505));
 }
 window.addEventListener("resize", fitDrawer);
 
@@ -61,8 +66,9 @@ function requestClose() {
   setTimeout(() => (api ? api.hide() : enter()), 165);
 }
 
+$("btnMinimize").addEventListener("click", () => api && api.minimize());
 $("btnClose").addEventListener("click", requestClose);
-backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) requestClose(); });
+backdrop.addEventListener("mousedown", (e) => { if (gameUp && e.target === backdrop) requestClose(); });
 
 window.addEventListener("keydown", (e) => {
   if (recordingHotkey) {
@@ -93,11 +99,6 @@ function banner(text, button, onClick, kind = "") {
 function syncBanners() {
   const list = [];
   if (!nativeState.gameFound) list.push(banner(t("Silver Palace was not found. Choose its folder in Settings."), t("Choose folder"), chooseGameDir, "err"));
-  const installed = Object.entries(nativeState.mods || {}).filter(([, m]) => m.installed && m.desired);
-  if (nativeState.modsBlocked) {
-    list.push(banner(t("Game update 1.0.1.9 unloads every mod at startup, so the in-game mods are paused. Combat Assist, Hilbert's Hotel, lockbox passcodes, the Coffeehouse bot and the Compendium still work."),
-      installed.length ? t("Switch mods off") : "", () => installed.forEach(([id]) => toggleMod(id, false)), installed.length ? "err" : ""));
-  } else if (nativeState.gameNewer) list.push(banner(t("Silver Palace has been updated since these mods were built. If something looks wrong, switch that mod off and check for a Bureau update.")));
   if (updateState.available) list.push(banner(`${t("A new version of the Bureau is available:")} ${updateState.latest}`, t("Download"), () => api && api.open("release")));
   $("banners").replaceChildren(...list);
 }
@@ -109,20 +110,17 @@ function setPill(pill, info) {
     pill.className = "pill";
     return;
   }
-  if (info.pending) {
-    pill.textContent = t(info.desired ? "Installs on exit" : "Removes on exit");
-    pill.className = "pill pending";
-  } else if (info.partial) {
-    pill.textContent = t("Unknown files");
-    pill.className = "pill err";
-  } else if (info.hashMismatch) {
-    pill.textContent = t("Update ready");
+  if (info.nextLaunch) {
+    pill.textContent = t(info.staged ? "Next session" : "Off next session");
     pill.className = "pill pending";
   } else if (info.hidden) {
     pill.textContent = t("Hidden");
     pill.className = "pill";
-  } else if (info.installed) {
+  } else if (info.activeInSession) {
     pill.textContent = t("Active");
+    pill.className = "pill on";
+  } else if (info.staged) {
+    pill.textContent = t("Ready");
     pill.className = "pill on";
   } else {
     pill.textContent = t("Off");
@@ -146,7 +144,7 @@ function syncNativeMods() {
   for (const [id, input, pill] of SWITCHES) {
     const info = nativeState.mods?.[id];
     const el = $(input);
-    el.disabled = !info?.available || !nativeState.gameFound || (nativeState.modsBlocked && !info?.desired);
+    el.disabled = !info?.available;
     el.checked = !!info?.desired;
     setPill($(pill), info);
   }
@@ -159,15 +157,14 @@ function syncNativeMods() {
   }
 
   const err = nativeState.lastError;
-  const text = (err && t(err)) || (nativeState.pendingCount > 0 ? t("Queued: changes apply when Silver Palace closes and take effect on the next launch.") : "");
+  const later = Object.values(nativeState.mods || {}).some((m) => m.nextLaunch);
+  const text = (err && t(err)) || (later ? t("Mods load when you press Play. Changes apply to the next session; live mods switch at once.") : "");
   for (const el of document.querySelectorAll("[data-note]")) {
     el.textContent = text;
     el.className = err ? "native-note err" : "native-note";
   }
 
-  const active = Object.values(nativeState.mods || {}).filter((m) => m.installed && !m.hidden).length;
-  $("footPatch").textContent = nativeState.pendingCount > 0 ? `${nativeState.pendingCount} ${t("queued for game exit")}`
-    : active > 0 ? `${active} ${t("mods active")}` : t("Stock game files");
+  syncSession();
 
   $("gameDirText").textContent = nativeState.gameDir || t("Looking for Silver Palace…");
   syncAbout();
@@ -177,9 +174,7 @@ function syncNativeMods() {
 async function toggleMod(id, want) {
   if (!api) {
     const m = nativeState.mods[id];
-    m.desired = want;
-    m.pending = want !== m.installed;
-    nativeState.pendingCount = Object.values(nativeState.mods).filter((x) => x.pending).length;
+    m.desired = m.staged = want;
     syncNativeMods();
     return;
   }
@@ -499,13 +494,128 @@ $("closeWithGame").addEventListener("change", (e) => {
 });
 $("btnQuitApp").addEventListener("click", () => { if (api) api.quit(); });
 
+// ---------- play: mods load for one session ----------
+const btnPlay = $("btnPlay");
+const btnAlt = $("btnLaunchAlt");
+const launchBar = $("launchBar");
+const nMods = (n) => `${n} ${t(n === 1 ? "mod" : "mods")}`;
+let chipKey = "";
+
+// The hero's chips: mods for the next session (or the running one); a click opens that switch.
+function renderChips(ids) {
+  const key = JSON.stringify([ids, LANG]);
+  if (key === chipKey) return;
+  chipKey = key;
+  const chips = $("chips");
+  chips.textContent = ids.length ? "" : t("No mods chosen: Play starts the standard game.");
+  for (const id of ids) {
+    const input = $(SWITCHES.find((row) => row[0] === id)?.[1]);
+    if (!input) continue;
+    const row = input.closest("label");
+    const chip = document.createElement("button");
+    const character = row.closest(".character")?.querySelector("summary").firstChild.textContent.trim();
+    chip.textContent = (character ? character + " · " : "") + row.querySelector(".native-title").firstChild.textContent.trim();
+    chip.onclick = () => {
+      switchView(row.closest(".view").id.slice(5));
+      const group = row.closest("details");
+      if (group) group.open = true;
+      row.scrollIntoView({ block: "nearest" });
+      input.focus({ preventScroll: true });
+    };
+    chips.append(chip);
+  }
+}
+
+function syncSession() {
+  const s = sessionState;
+  const n = Object.values(nativeState.mods || {}).filter((m) => m.staged).length;
+  const modded = s.phase === "active_modded" || s.phase === "waiting_launcher";
+  const running = s.phase === "active_modded" || (gameUp && s.phase === "idle");
+  let label = "", alt = s.stale ? "clean" : n ? "vanilla" : "", busy = sessionBusy;
+  if (s.phase === "downloading") [label, alt, busy] = [t("Downloading Everlight…"), "", true];
+  else if (s.phase === "waiting_launcher") [label, alt, busy] = [t("Waiting for the launcher…"), "cancel", true];
+  else if (running) [label, alt, busy] = [t("Silver Palace is running"), "", true];
+  else if (s.phase === "cleaning") [label, alt, busy] = [t("Restoring the game folder…"), "", true];
+  if (!nativeState.gameFound) busy = true;
+  btnPlay.textContent = label || t("Play Silver Palace");
+  if (!label) {
+    const sub = document.createElement("span");
+    sub.textContent = n ? `${nMods(n)} · ${t("this session only")}` : t("Standard game");
+    btnPlay.append(sub);
+  }
+  btnPlay.disabled = busy;
+  const strip = $("sessionStrip");
+  strip.hidden = document.body.dataset.mode !== "overlay" || !running;
+  strip.textContent = `${t("Session")} · ${s.loadedModIds.length ? nMods(s.loadedModIds.length) : t("Standard game")}`;
+  strip.dataset.after = t("Restored on exit");
+  strip.classList.toggle("enhanced", s.phase === "active_modded");
+  btnPlay.closest(".launch-row").hidden = !strip.hidden;
+  btnAlt.hidden = !alt;
+  btnAlt.textContent = { vanilla: t("Standard Launch"), cancel: t("Cancel launch"), clean: t("Restore game folder") }[alt] || "";
+  btnAlt.dataset.action = alt;
+  btnAlt.disabled = sessionBusy || (alt !== "cancel" && busy);
+  $("exeBanner").hidden = !s.exeMismatch;
+
+  const note = $("launchNote");
+  note.className = s.lastError ? "native-note err" : "native-note";
+  note.textContent = s.exeMismatch ? "" : s.lastError ? t(s.lastError)
+    : s.phase === "waiting_launcher" ? t("Click Start Game in the Silver Palace launcher. The mods load for this session; the game folder is restored when the game closes.")
+    : s.stale ? t("Mod files from the last session are still in the game folder. Restore it before you play.")
+    : s.message ? t(s.message) : "";
+  $("everlightLoader").value = s.loaderDll;
+  $("loaderStatus").textContent = (s.everlight?.ready ? t("Everlight is downloaded.") : t("Everlight downloads on the first Play with mods."))
+    + (s.chksumMismatch ? " " + t("Everlight reported a checksum mismatch in this session.") : "");
+
+  const folder = $("folder");
+  folder.textContent = !nativeState.gameFound ? t("Silver Palace not found") : s.phase === "waiting_launcher" ? t("Waiting for the launcher")
+    : modded ? t("Mods loaded") : s.phase === "cleaning" ? t("Restoring the game folder") : s.stale ? t("Restore needed")
+    : s.exeMismatch ? t("Game updated") : t("Game folder stock");
+  folder.classList.toggle("attention", !nativeState.gameFound || !!(s.stale || s.exeMismatch || s.lastError));
+  $("version").textContent = nativeState.gameVersion || "";
+  $("version").hidden = !nativeState.gameVersion;
+  $("loadoutTitle").textContent = t(modded ? "Mods in this session" : "Mods for the next session");
+  renderChips(modded ? s.loadedModIds : Object.keys(nativeState.mods || {}).filter((id) => nativeState.mods[id].staged));
+  $("footPatch").textContent = modded ? `${nMods(s.loadedModIds.length)} ${t("loaded")}` : s.stale ? t("Restore needed")
+    : n ? `${nMods(n)} ${t("ready for Play")}` : t("Stock game files");
+}
+
+async function sessionAction(fn) {
+  if (!api || sessionBusy) return;
+  sessionBusy = true;
+  syncSession();
+  try {
+    const res = await fn();
+    if (res && !res.ok) sessionState = { ...sessionState, lastError: res.error || "" };
+  } finally {
+    sessionBusy = false;
+    const st = await api.getSession();
+    if (st) sessionState = st;
+    syncSession();
+  }
+}
+
+btnPlay.addEventListener("click", () => sessionAction(() => api.launchModded()));
+btnAlt.addEventListener("click", () => sessionAction(() =>
+  btnAlt.dataset.action === "vanilla" ? api.launchVanilla() : api.cleanSession()));
+$("everlightLoader").addEventListener("change", (e) => { if (api) api.saveSettings({ everlightLoader: e.target.value }); });
+$("btnAurora").addEventListener("click", () => api && api.open("aurora"));
+
 // ---------- game status ----------
 function updateGameStatus(status) {
   const found = !!(status && status.gameFound);
+  const mode = status?.mode || (found ? "overlay" : "launcher");
+  const changed = mode !== document.body.dataset.mode;
+  document.body.dataset.mode = mode;
+  gameUp = found;
+  if (mode === "launcher" && launchBar.parentElement !== $("deck")) $("deck").append(launchBar);
+  if (mode === "overlay" && launchBar.parentElement !== drawer) drawer.querySelector("nav").after(launchBar);
+  fitDrawer();
+  if (changed && !drawer.classList.contains("closing")) enter();
   $("footDot").classList.toggle("ok", found);
   $("footGame").textContent = found && status.bounds
     ? `${t("Silver Palace")} · ${status.bounds.width}×${status.bounds.height}`
-    : t("Waiting for Silver Palace…");
+    : `${hostSettings.hotkey} · ${t("in-game overlay")}`;
+  syncSession();
 }
 
 // ---------- boot ----------
@@ -514,7 +624,7 @@ function start(language, locale) {
   document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
   renderGifts();
   document.querySelectorAll("main details").forEach(restoreFold);
-  fitDrawer();
+  updateGameStatus({ gameFound: false });
   syncNativeMods();
   syncAutoStart();
   syncCoffee();
@@ -526,6 +636,10 @@ function start(language, locale) {
 if (!api) {
   start("", navigator.language);
   enter();
+  // design preview (opened as a file): switch between the launcher and the overlay
+  const foot = document.querySelector("footer");
+  foot.insertAdjacentHTML("beforeend", ' <span id="previewSwitch"><button data-preview="launcher">Launcher</button> / <button data-preview="overlay">Overlay</button></span>');
+  for (const b of foot.querySelectorAll("[data-preview]")) b.onclick = () => updateGameStatus({ mode: b.dataset.preview, gameFound: b.dataset.preview === "overlay" });
 }
 
 if (api) {
@@ -548,6 +662,8 @@ if (api) {
     }
   });
   api.onUpdate((u) => { updateState = u; syncBanners(); });
+  api.onSession((st) => { if (st) { sessionState = st; syncSession(); } });
+  api.getSession().then((st) => { if (st) { sessionState = st; syncSession(); } });
 
   api.getMeta().then((meta) => {
     hostSettings = meta.settings;

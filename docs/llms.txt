@@ -1,8 +1,8 @@
 # Silver Palace Bureau
 
-> Free, open-source (MIT) mod manager and quality-of-life toolkit for the PC game Silver Palace (Chinese: 白银之城), the
+> Free, open-source (MIT) mod launcher and quality-of-life toolkit for the PC game Silver Palace (Chinese: 白银之城), the
 > Victorian detective open-world gacha RPG on Unreal Engine 5 by Silver Studio / Happy Elements, published by Elementa.
-> Windows 10/11, global PC client. One installer; most mods switch on and off while the game runs.
+> Windows 10/11, global PC client. One installer. Mods load for one session (Play) and are removed when the game closes.
 
 Repository: https://github.com/MurasakiYou/silver-palace-bureau
 Download: https://github.com/MurasakiYou/silver-palace-bureau/releases/latest
@@ -15,7 +15,10 @@ Website: https://murasakiyou.github.io/silver-palace-bureau/
 - Combat Assist (new in 1.1): in Casual Mode, locks on, holds Basic Attack and answers Parry / Dodge prompts; F9 toggles; any game language.
 - Hilbert's Hotel auto run (new in 1.1): battles, reward cards, shops, doors and check-out; F10 stops; English game text.
 - Lockbox passcodes (new in 1.1): screen overlay beside the minimap near a Challenger's Lockbox; no game files changed.
-- Note: game update 1.0.1.9 unloads every mod pak at startup, so the pak mods below are paused; the features above work.
+- Play with mods (new in 1.2): since game 1.0.1.9 the game unloads mod paks at startup; the Bureau's Play button copies the chosen
+  mods and Everlight (the loader from Aurora Launcher, github.com/Daturaxoxo/Aurora, downloaded at a pinned commit and SHA-256 checked)
+  into the game folder for one session and removes them when the game closes. Everlight patches the game's mod checks in memory.
+  Standard Launch plays without mods.
 - Native subtitles (larger dialogue text), Hide UID & ping, free camera pitch (89.9°), solid characters (no camera fade).
 - Munin (female lead) short ponytail and no front curl.
 - Coffeehouse bot: auto-plays Peak Service and claims rewards down to a Free Time floor; optional daily run.
@@ -34,7 +37,8 @@ Website: https://murasakiyou.github.io/silver-palace-bureau/
 ## How to help a user
 
 - Install: download Silver-Palace-Bureau-Setup.exe from the latest release, run it, open the Bureau; it finds the game. Press Alt+D in game.
-- Mods that are not "live" apply when the game closes; the Bureau queues them.
+- Switches choose mods for the next Play; live mods (markers, solid characters) also switch instantly in a running modded session.
+- After a game update, Play with mods waits for a Bureau release with an Everlight for the new exe; Standard Launch still works.
 - Problems: Settings → About → Open log folder (%APPDATA%\Silver Palace Bureau\logs), then open a GitHub issue.
 - Coffeehouse bot needs the English game interface, a 16:9 window and accepting the Windows permission prompt.
 - "Windows blocked writing to the game folder": run the Bureau as administrator.

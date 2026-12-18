@@ -4,9 +4,9 @@
 
 # 白银之城 事务局 · Silver Palace Bureau
 
-**《白银之城》(Silver Palace) PC 版的模组管理器与便利工具箱。**<br>
-战斗辅助（自动化解与闪避）· 希尔伯特旅馆自动通关 · 锁箱密码 · 咖啡工坊自动游玩 · 礼物图鉴 · 探索清单 ·
-以及标记、字幕、镜头和雾宁短马尾等模组（自游戏 1.0.1.9 起暂停）。
+**《白银之城》(Silver Palace) PC 版的模组启动器与便利工具箱。**<br>
+游戏 1.0.1.11 上模组重新可用：只在本次游戏加载，游戏关闭即还原 · 战斗辅助（自动化解与闪避）·
+希尔伯特旅馆自动通关 · 锁箱密码 · 咖啡工坊自动游玩 · 礼物图鉴 · 探索清单。
 
 [![最新版本](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=%E4%B8%8B%E8%BD%BD&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
 [![下载量](https://img.shields.io/github/downloads/MurasakiYou/silver-palace-bureau/total?label=%E4%B8%8B%E8%BD%BD%E9%87%8F&color=80ddc3)](https://github.com/MurasakiYou/silver-palace-bureau/releases)
@@ -16,12 +16,15 @@
 
 [English](README.md) · **简体中文**
 
-<img src="docs/images/hero-zh.png" alt="事务局界面：战斗辅助与希尔伯特旅馆、玩法开关、探索清单" width="100%">
+<img src="docs/images/launcher-zh.png" alt="事务局启动器：带 5 个模组启动白银之城（仅限本次），以及模组开关" width="100%">
 
 </div>
 
-> [!WARNING]
-> **游戏更新 1.0.1.9（2026-12-16）会在启动时卸载所有模组，游戏内模组已暂停。** 各类标记、字幕增强、镜头解锁、隐藏 UID、角色不透明和雾宁发型在当前版本都不起作用，而且游戏会记录它发现的模组文件，所以事务局不再开启它们，并提供一键关闭已安装的模组。所有在游戏外运行的功能仍可正常使用：**战斗辅助、希尔伯特旅馆、锁箱密码、咖啡工坊自动游玩和图鉴**。进展见 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2)。
+> [!IMPORTANT]
+> **模组回来了（1.2.0）。** 自游戏更新 1.0.1.9 起，游戏启动时会卸载所有模组。现在由事务局来启动游戏：点击 **启动白银之城**，
+> 你选择的模组会通过 **Everlight**（Daturaxoxo 的 [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) 中的加载器）
+> 在本次游戏中加载。游戏关闭后，事务局会删除全部相关文件，游戏目录恢复为原版。Everlight 会在游戏运行时修改游戏内存中的模组检查，
+> 这比以前的模组更进一步：请先阅读[会被封号吗？](#常见问题)。**标准启动** 不带模组进入游戏。经过记录见 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2)。
 
 ## 下载
 
@@ -37,6 +40,7 @@
 
 | | 功能 | 说明 |
 |---|---|---|
+| ▶️ | **带模组启动** <sup>新</sup> | 选好模组，点击 **启动白银之城**。事务局把模组和 Everlight 复制进游戏目录，打开官方启动器，并在游戏关闭后清理（即使事务局先被关闭也会清理）。两次游戏之间游戏目录里不留任何东西。 |
 | 🧭 | **探索标记** | 在屏幕上（可穿墙）标出 100 米内最近的 5 个宝箱、迷失包裹、小游戏和未发现的思维图钉；附近没有时，标出全城最近的一个。在**集群噩梦**中（那里没有小地图）标出剩下的全部宝箱（需同时开启谜题道具标记）。打开后标记自动消失。 |
 | 🔌 | **谜题道具标记** <sup>测试</sup> | 谜题进行中，标出它要你寻找的每个物品：**电激核心**（关闭故障电网、打开误锁电门）、**重现街景**的物件、**古迹修复**的碎片、**重启极锥**的电胞。物品归位后标记消失。 |
 | ⚔️ | **战斗辅助** <sup>测试</sup> <sup>新</sup> | 适用于简化模式。战斗开始时自动锁定并按住普通攻击，在慢动作提示时自动**化解**和**闪避**，战斗结束后松开。切换到其他窗口时也能继续战斗。游戏中按 **F9** 开关。支持任意游戏语言。 |
@@ -61,18 +65,26 @@
 1. **下载并运行** `Silver-Palace-Bureau-Setup.exe`。Windows SmartScreen 可能提示“未知发布者”（程序未做代码签名）：
    点击 **更多信息 → 仍要运行**。
 2. **打开事务局。** 它会自动找到游戏。找不到时，在 **设置 → 游戏目录 → 更改目录** 中选择 `SilverPalaceLauncherGlobal` 文件夹。
-3. **打开你想要的功能。** 游戏中按 **Alt+D** 呼出面板（可在设置中更改快捷键）。
+3. **打开你想要的功能，然后点击“启动白银之城”**，在官方启动器中点击开始游戏。首次带模组启动时会从 Aurora 的 GitHub
+   下载 Everlight。游戏中按 **Alt+D** 呼出面板（可在设置中更改快捷键）。
 
 在 **设置 → 语言** 中可切换简体中文。开启 **设置 → 开机自启** 后，每次玩游戏快捷键都随时可用。
 
 ## 工作原理
 
-- 模组是普通的虚幻引擎 5 **pak / IoStore 文件**，游戏启动时从 `Content\Paks` 加载，和其他 UE5 模组一样。
-  事务局负责放入和移除，**每个文件复制前后都做 SHA-256 校验**，并且绝不删除不是它安装的文件。
-- **游戏运行时**的改动会排队，游戏一关闭就应用。即时开关的模组读取游戏 `Saved\Bureau` 目录中的一个小标记文件。
+- 模组是普通的虚幻引擎 5 **pak / IoStore 文件**。开关只负责选择。**启动** 时把它们复制到 `Content\Paks\BureauMods`，
+  把 Everlight 放进 `Binaries\Win64\Everlight`，再放一个加载它的小包装 DLL（默认 `dbghelp.dll`），然后打开官方启动器。
+  **每个文件复制前后都做 SHA-256 校验**。
+- **Everlight 不属于事务局。** 首次带模组启动时，事务局从 [Aurora 的 GitHub](https://github.com/Daturaxoxo/Aurora) 下载固定提交中的文件，
+  任一文件 SHA-256 不符就拒绝使用。游戏运行时，它修改游戏启动时的 pak 检查，让 `BureauMods` 文件夹保持加载。它遵循 Aurora 自己的许可协议，
+  加载器和方法的功劳归 Aurora 团队。
+- **游戏关闭时**，事务局删除模组、Everlight 和包装 DLL（只删与自己文件逐字节一致的）。如果事务局先被关闭，会由一个后台小脚本完成。
+  每次启动前它都会检查游戏 exe；游戏更新后，模组要等 Everlight 支持新版本，标准启动照常可用。
+- 即时开关的模组读取游戏 `Saved\Bureau` 目录中的一个小标记文件，所以在游戏中可以立即切换。
 - **脚本类模组**只替换游戏某个 Lua 脚本里的一个函数，脚本的其余部分保持原样。源码在 [`builder/`](builder/)。
 - **咖啡工坊机器人**读取屏幕画面，像玩家一样发送普通的鼠标点击和按键，不读写游戏内存。详见[它的玩法](docs/coffeehouse-notes.md)。
-- 事务局本身从不读写游戏内存、不注入游戏、不触碰网络通信。唯一的联网行为是可关闭的“检查 GitHub 上是否有新版本”。
+- 事务局本身从不读写游戏内存、不触碰网络通信。带模组启动时，Everlight 会修改游戏内存中的代码（仅限模组检查）。
+  事务局的联网行为只有可关闭的“检查 GitHub 上是否有新版本”和一次性的 Everlight 下载。
 
 ## 配合 AI 助手使用（MCP）
 
@@ -87,21 +99,22 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 <details>
 <summary><b>会被封号吗？</b></summary>
 
-在网络游戏中使用任何模组或自动化工具都可能违反用户协议，没有人能保证绝对不会被封号。我能说明的是：事务局不碰游戏内存和网络通信，
-模组只改变你自己的游戏画面，咖啡工坊机器人以接近真人的节奏操作。请自行判断，风险自负。
+在网络游戏中使用任何模组或自动化工具都可能违反用户协议，没有人能保证绝对不会被封号。我能说明的是：模组只改变你自己的游戏画面，
+自动化功能都在游戏外运行。**带模组启动是风险最高的部分**：自 1.0.1.9 起它需要 Everlight 在内存中修改游戏的模组检查，而游戏受 AntiCheatExpert 保护。
+我测试时可以正常使用，也没看到 pak 模组的封号报告，但这不是保证。想稳妥一些，就只用 **标准启动** 和游戏外的功能。风险自负。
 </details>
 
 <details>
 <summary><b>游戏更新后出现异常。</b></summary>
 
-当白银之城的版本高于模组的适配版本时，事务局会显示提示。请关闭受影响的模组（游戏关闭时会被移除），然后到
-[发布页](https://github.com/MurasakiYou/silver-palace-bureau/releases) 查看更新；事务局有新版本时也会提醒你。旧版本安装的文件会自动更新。
+游戏 exe 变化后，带模组启动会停止并给出提示：需要先等 Everlight 支持新版本。期间请用 **标准启动**，并到
+[发布页](https://github.com/MurasakiYou/silver-palace-bureau/releases) 查看更新；事务局有新版本时也会提醒你。若某个模组更新后显示异常，下次游戏前把它关掉即可。
 </details>
 
 <details>
 <summary><b>提示“Windows 阻止写入游戏目录”。</b></summary>
 
-游戏装在受保护的目录（例如 `C:\Program Files`）。退出事务局，右键选择 **以管理员身份运行**。这样咖啡工坊机器人启动时也不会再弹出权限提示。
+游戏装在受保护的目录（例如 `C:\Program Files`）。退出事务局，右键选择 **以管理员身份运行**。这样各个辅助程序启动时也不会再弹出权限提示。
 </details>
 
 <details>
@@ -114,17 +127,18 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 </details>
 
 <details>
-<summary><b>杀毒软件报 coffee-bot.exe。</b></summary>
+<summary><b>杀毒软件报 helper.exe。</b></summary>
 
-机器人是用 PyInstaller 打包的 Python 程序，部分杀毒软件习惯性误报。它由 [`automation/`](automation/) 通过
+辅助程序是用 PyInstaller 打包的 Python 程序，部分杀毒软件习惯性误报。它由 [`automation/`](automation/) 通过
 [`scripts/release.ps1`](scripts/release.ps1) 构建，每个版本都附带 SHA-256 校验值。
 </details>
 
 <details>
 <summary><b>如何卸载？</b></summary>
 
-先关闭所有模组（游戏关闭时会立即移除），再在 Windows 设置 → 应用 中卸载事务局。设置和日志在 `%APPDATA%\Silver Palace Bureau`。
-不用事务局时：从 `...\Silver Palace\SilverPalace\Content\Paks` 删除以 `pakchunk0-` 开头、`_99_P` 结尾的文件即可。
+先关闭游戏（游戏关闭时事务局会还原游戏目录），再在 Windows 设置 → 应用 中卸载事务局。设置、日志和下载的 Everlight 在 `%APPDATA%\Silver Palace Bureau`。
+手动清理（游戏关闭时）：删除 `Content\Paks\BureauMods`、`Binaries\Win64\Everlight`，以及事务局放在 `SilverPalaceClient-Win64-Shipping.exe` 旁和
+`Silver Palace` 文件夹中的 `dbghelp.dll`（或 `winhttp.dll` / `winmm.dll`）。事务局 1.0/1.1 安装的文件在 `Content\Paks` 中，以 `pakchunk0-` 开头、`_99_P` 结尾；1.2 会自动删除它们。
 </details>
 
 <details>
@@ -147,5 +161,5 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 ## 法律声明
 
 事务局是玩家自制的非官方工具，与 Silver Studio、乐元素 (Happy Elements)、Elementa 无关，也未获其认可或赞助。
-“白银之城 / Silver Palace”及全部游戏内容归其所有者。本仓库源码采用 MIT 许可，不包含游戏文件：机器人的识别模板只是游戏界面的小块截图，构建脚本也只引用它们修改的少数脚本函数。
+“白银之城 / Silver Palace”及全部游戏内容归其所有者。本仓库源码采用 MIT 许可。Everlight 归 Aurora 团队所有，由程序从其仓库下载，本仓库从不包含它。本仓库也不包含游戏文件：机器人的识别模板只是游戏界面的小块截图，构建脚本也只引用它们修改的少数脚本函数。
 如权利人希望修改或移除任何内容，请[提交 issue](https://github.com/MurasakiYou/silver-palace-bureau/issues)，我会尽快回应。

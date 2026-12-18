@@ -37,8 +37,8 @@ installed. From a source checkout you can use `node app/src/mcp/server.js` inste
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `get_status` | – | Game running/found, folder, game version and the version the mods were built for; every mod with `on`, `installed`, `queued`, `beta`, `live`; the Coffeehouse bot's state. |
-| `set_mod` | `mod` (id), `enabled` (bool) | What happened: switched live, applied (active next launch) or queued until the game closes. |
+| `get_status` | – | Game running/found, folder, game version and the version the mods were built for; every mod with `on` (chosen for the next Play), `inRunningSession`, `beta`, `live`; the Coffeehouse bot's state. |
+| `set_mod` | `mod` (id), `enabled` (bool) | Saved: the mod loads the next time the user presses Play in the Bureau. |
 | `exploration_left` | `district` (optional) | Chests, Lost Packages and open mini-games left per district, as last counted in game. |
 | `gift_guide` | `character`, `language` (`en`/`zh`), both optional | Each character's favourite gifts with Trust and Curio Exchange price. |
 | `coffee_bot` | `action` (`start`/`stop`/`status`), `floor` | Starts or stops the Coffeehouse bot. Starting shows a Windows permission prompt on the PC. |
@@ -56,7 +56,7 @@ Mod ids: `chestMarkers` (exploration markers), `coreMarker` (puzzle item markers
 
 ## Notes
 
-- Changes that need the game closed are queued; they apply when Silver Palace exits while the Bureau or this server runs.
+- Mods load only when the user starts the game with Play in the Bureau, for that session. The server cannot start the game.
 - The server reads the same settings as the Bureau (`%APPDATA%\Silver Palace Bureau\settings.json`) and finds the game
   the same way.
 - It speaks MCP over stdio (JSON-RPC 2.0, one message per line) and has no dependencies; see

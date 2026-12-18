@@ -7,11 +7,37 @@
   <title>Silver Palace Bureau</title>
   <link rel="stylesheet" href="styles/bureau.css">
 </head>
-<body>
+<body data-mode="launcher">
 <div id="backdrop">
+<section id="hero" aria-label="Silver Palace launcher">
+  <div class="archive">Silver Palace · The Bureau
+    <span id="folder"></span><span id="version"></span>
+  </div>
+  <svg class="backseal" viewBox="-32 -32 64 64" aria-hidden="true"><use href="#compass"/></svg>
+  <div class="engraving" aria-hidden="true">
+    <svg viewBox="0 0 80 80"><g id="filigree" fill="none" stroke="currentColor">
+      <path d="M0 77V0H77M5 50V5H50M0 30Q14 30 14 14Q30 14 30 0M5 23Q23 23 23 5"/>
+      <path d="M9 9L19 12L25 25L12 19ZM26 9C40 18 37 1 31 9M9 26C18 40 1 37 9 31"/>
+      <path fill="currentColor" d="M49 5l6-2 6 2-6 2ZM5 49l2 6-2 6-2-6ZM14 14l4 1 2 5-5-2Z"/>
+    </g></svg>
+    <svg><use href="#filigree"/></svg><svg><use href="#filigree"/></svg><svg><use href="#filigree"/></svg>
+  </div>
+  <div class="mast">
+    <div class="imprint"><svg class="seal" viewBox="-32 -32 64 64" aria-hidden="true"><use href="#compass"/></svg>The Bureau</div>
+    <h2>Silver Palace</h2>
+    <div class="divider" aria-hidden="true">✦</div>
+    <p>Mods, automation and a field guide, from one launcher</p>
+  </div>
+  <div id="deck">
+    <div id="loadoutTitle">Mods for the next session</div>
+    <div id="chips"></div>
+  </div>
+</section>
 <aside id="drawer" role="dialog" aria-label="Silver Palace Bureau">
   <header>
+    <div class="config"><svg viewBox="-32 -32 64 64" aria-hidden="true"><use href="#compass"/></svg>Bureau settings</div>
     <svg class="seal" viewBox="-32 -32 64 64" aria-hidden="true">
+      <g id="compass">
       <g fill="none" stroke="currentColor">
         <circle r="22" stroke-dasharray="31 3.558"/>
         <circle r="18" stroke-width=".6"/>
@@ -19,11 +45,13 @@
       </g>
       <path fill="currentColor" d="M0-24 Q2-2 20 0 Q2 2 0 24 Q-2 2-20 0 Q-2-2 0-24"/>
       <path fill="#112333" d="M0-9 4 0 0 9-4 0Z"/>
+      </g>
     </svg>
     <h1><small>Silver Palace</small>The Bureau</h1>
     <button id="btnSettings" title="Settings" aria-label="Settings">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M10.1 19.8 10.4 22.3 13.6 22.3 13.9 19.8 16.1 18.9 18.1 20.4 20.4 18.1 18.9 16.1 19.8 13.9 22.3 13.6 22.3 10.4 19.8 10.1 18.9 7.9 20.4 5.9 18.1 3.6 16.1 5.1 13.9 4.2 13.6 1.7 10.4 1.7 10.1 4.2 7.9 5.1 5.9 3.6 3.6 5.9 5.1 7.9 4.2 10.1 1.7 10.4 1.7 13.6 4.2 13.9 5.1 16.1 3.6 18.1 5.9 20.4 7.9 18.9Z"/></svg>
     </button>
+    <button id="btnMinimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M4 16H20"/></svg></button>
     <button id="btnClose" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m4 4 16 16M20 4 4 20"/></svg></button>
   </header>
   <nav aria-label="Modules">
@@ -33,6 +61,15 @@
     <button class="nav-tab" data-tab="automation">Automation</button>
     <button class="nav-tab" data-tab="compendium">Compendium</button>
   </nav>
+  <section id="launchBar" class="launch-bar" aria-label="Start Silver Palace">
+    <div id="sessionStrip" role="status" hidden></div>
+    <div class="launch-row">
+      <button id="btnPlay" class="play">Play Silver Palace</button>
+      <button id="btnLaunchAlt" class="flat" hidden></button>
+    </div>
+    <p id="launchNote" class="native-note" role="status"></p>
+    <div id="exeBanner" class="banner err" role="alert" hidden><span>Silver Palace was updated. Mods stay off until Everlight supports the new version; Standard Launch plays without them.</span></div>
+  </section>
   <main>
     <div id="banners"></div>
     <section id="view-interface" class="view controls active">
@@ -266,11 +303,24 @@
         <label class="toggle native-row">
           <span class="native-copy">
             <span class="native-title"><span>Close with Silver Palace</span></span>
-            <span class="native-desc">Applies queued mods and exits after the game closes</span>
+            <span class="native-desc">Exits after the game closes and the game folder is restored</span>
           </span>
           <input type="checkbox" id="closeWithGame"><i class="track"></i>
         </label>
         <p id="autoStartMsg" class="native-note" role="status"></p>
+      </details>
+      <details class="section" open>
+        <summary>Mod loader</summary>
+        <p class="native-desc">Since game 1.0.1.9, mods load only through Everlight, the loader from Aurora Launcher by Daturaxoxo. The first Play with mods downloads it from Aurora's GitHub (pinned version, checked by SHA-256). It is copied into the game folder for that session only and removed when the game closes.</p>
+        <label class="runs loader">Wrapper DLL
+          <select id="everlightLoader">
+            <option value="dbghelp.dll">dbghelp.dll (default)</option>
+            <option value="winhttp.dll">winhttp.dll</option>
+            <option value="winmm.dll">winmm.dll</option>
+          </select>
+        </label>
+        <p id="loaderStatus" class="native-desc"></p>
+        <div class="pair"><button id="btnAurora" class="flat">Aurora on GitHub</button><span></span></div>
       </details>
       <details class="section" open>
         <summary>AI assistants</summary>

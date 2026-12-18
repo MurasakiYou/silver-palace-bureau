@@ -16,9 +16,11 @@ const DEMO = (lang) => `(() => {
     renderGifts();
   }
   const on = ["nativeSubtitles", "hideUid", "chestMarkers", "coreMarker", "safeCode", "muninHair"];
-  for (const [id, m] of Object.entries(nativeState.mods)) Object.assign(m, { installed: on.includes(id), desired: on.includes(id) });
-  Object.assign(nativeState, { gameDir: "E:\\\\SilverPalaceLauncherGlobal\\\\Silver Palace", gameVersion: "1.0.1.8", builtFor: "1.0.1.8" });
-  appVersion = "1.1.0";
+  for (const [id, m] of Object.entries(nativeState.mods)) Object.assign(m, { staged: on.includes(id), desired: on.includes(id), activeInSession: on.includes(id) });
+  Object.assign(nativeState, { gameDir: "C:\\\\Games\\\\Silver Palace", gameVersion: "1.0.1.11", builtFor: "1.0.1.8" });
+  appVersion = "1.2.0";
+  $("previewSwitch")?.remove();
+  sessionState = { ...sessionState, phase: "active_modded", loadedModIds: on.filter((id) => id !== "safeCode"), everlight: { ready: true } };
   syncNativeMods();
   const zh = ${JSON.stringify(lang)} === "zh";
   showChecklist([
@@ -51,6 +53,19 @@ app.whenReady().then(async () => {
     await wait(700);
     const image = await win.webContents.capturePage();
     fs.writeFileSync(path.join(OUT, `${view}-${lang}.png`), image.toPNG());
+  }
+  // the desktop launcher (no game running)
+  const big = new BrowserWindow({ width: 1320, height: 800, show: false, frame: false, webPreferences: { offscreen: true } });
+  for (const lang of ["en", "zh"]) {
+    await big.loadFile(PAGE);
+    await wait(300);
+    await big.webContents.executeJavaScript(DEMO(lang));
+    await big.webContents.executeJavaScript(`sessionState = { ...sessionState, phase: "idle", loadedModIds: [] };
+      for (const m of Object.values(nativeState.mods)) m.activeInSession = false;
+      syncNativeMods();
+      updateGameStatus({ gameFound: false }); switchView("interface"); document.getElementById("drawer").classList.remove("open")`);
+    await wait(900);
+    fs.writeFileSync(path.join(OUT, `launcher-${lang}.png`), (await big.webContents.capturePage()).toPNG());
   }
   app.quit();
 });

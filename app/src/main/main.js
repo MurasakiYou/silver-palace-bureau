@@ -1,6 +1,6 @@
-// Silver Palace Bureau: a tray app with an overlay drawer laid over the game window (Alt+D by default).
-// It installs the bundled mods (instantly while the game is closed, on game exit while it runs), flips
-// the live ones in the running game, and runs the Coffeehouse bot.
+// Silver Palace Bureau: a desktop launcher while the game is closed and an overlay drawer laid over the game
+// window while it runs (Alt+D by default). Play starts the game with the chosen mods for that session only
+// (mod-session.js), live mods switch in the running game, and the helpers run the out-of-game automation.
 "use strict";
 const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, screen, shell, Tray, Menu, nativeImage, powerMonitor } = require("electron");
 const { spawn } = require("node:child_process");
@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Settings = require("./settings");
 const { NativeMods } = require("./native-mods");
+const { ModSession } = require("./mod-session");
 const { findGameDir, normalize } = require("./game-dir");
 const coffeeBot = require("./coffee-bot");
 const combatBot = require("./combat-bot");
@@ -27,12 +28,13 @@ const LOG_FILE = path.join(USER_DIR, "logs", "bureau.log");
 
 const NO_GAME = process.argv.includes("--no-game");
 const BACKGROUND = process.argv.includes("--background"); // started with Windows: wait in the tray
-const OPEN_ON_START = process.argv.includes("--open") || !BACKGROUND;
+const launchArg = (argv) => (argv.includes("--launch-modded") ? "modded" : argv.includes("--launch-vanilla") ? "vanilla" : "");
+const OPEN_ON_START = process.argv.includes("--open") || !(BACKGROUND || launchArg(process.argv));
 const DEBUG = process.argv.includes("--debug");
 const HIDE_FALLBACK_MS = 350;
 const FOLLOW_MS = 250;
 const GAME_GONE_MS = 1000;
-const STANDALONE = { width: 1360, height: 860 };
+const STANDALONE = { width: 1320, height: 800 };
 
 function log(msg) {
   try {
@@ -52,6 +54,8 @@ if (!app.requestSingleInstanceLock()) {
 let game = null;
 let settings = null;
 let nativeMods = null;
+let modSession = null;
+let sessionNotice = ""; // shown in the exit toast instead of a toast of its own
 let coffee = null;
 let combat = null;
 let hilbert = null;
@@ -70,7 +74,7 @@ let followTimer = null;
 let prevForeground = 0;
 let placedFor = null;
 let placedRect = null;
-let status = { gameFound: false, gameTitle: "", bounds: null };
+let status = { mode: "launcher", gameFound: false, gameTitle: "", bounds: null };
 let gameSeen = false;
 let gameGoneAt = 0;
 let gameUp = false;
@@ -158,13 +162,16 @@ function placeStandalone() {
 function follow() {
   if (state === "hidden" || !alive()) { clearInterval(followTimer); followTimer = null; return; }
   const found = findGame();
-  if (found) {
+  if (!!found !== status.gameFound) {
+    if (found && (win.isMinimized() || !win.isFocused())) hideNow("game attached in background");
+    configureWindow(found);
+  } else if (found) {
     const mine = game.windowRect(ownHwnd);
     if (!sameRect(found.rect, placedFor) || (mine && placedRect && !sameRect(mine, placedRect))) {
       placeOnGame(found.rect);
     }
   }
-  const next = { gameFound: !!found, gameTitle: found ? found.title : "", bounds: win.getBounds() };
+  const next = windowStatus(found);
   if (next.gameFound !== status.gameFound || !sameRect(next.bounds, status.bounds)) {
     status = next;
     win.webContents.send("bureau:game", status);
@@ -194,8 +201,6 @@ function notifyWindows(title, message) {
     log(`notify failed: ${e.message}`);
   }
 }
-
-let appliedSinceLastQuit = [];
 
 // Lockbox passcodes: `helper.exe lockbox --managed` reads the screen while the game is in front and shows the code
 // beside the minimap. Not elevated (it sends no input); it exits when its stdin closes.
@@ -232,20 +237,18 @@ async function watchGame() {
       await coffee.daily(settings.data, settings.save, powerMonitor.getSystemIdleTime());
       return;
     }
-    await nativeMods.flushPending().catch(() => null); // the game is closed: apply what was queued
     coffee.stop(); // nothing left to play
     combat.stop();
     hilbert.stop();
 
+    if (modSession.phase !== "idle") { gameGoneAt = 0; return; } // the session restores the game folder first
     if (BACKGROUND || !settings.data.closeWithGame || !gameSeen) return;
     const now = Date.now();
     if (!gameGoneAt) gameGoneAt = now;
     else if (now - gameGoneAt >= GAME_GONE_MS) {
       log("Silver Palace closed; showing exit notification");
-      const msg = appliedSinceLastQuit.length
-        ? `Mods applied: ${appliedSinceLastQuit.join(", ")}. Ready to relaunch.`
-        : "Silver Palace closed. The Bureau is closing.";
-      appliedSinceLastQuit = [];
+      const msg = sessionNotice ? `${sessionNotice} The Bureau is closing.` : "Silver Palace closed. The Bureau is closing.";
+      sessionNotice = "";
       await notifyWindows("Silver Palace Bureau", msg);
       if (quitting) return;
       if (!settings.data.closeWithGame || await nativeMods.checkGameRunning()) {
@@ -258,6 +261,14 @@ async function watchGame() {
   } finally {
     if (!quitting) setTimeout(watchGame, gameUp ? 1000 : 3000);
   }
+}
+
+// ---------- play ----------
+async function launchSession(kind) {
+  if (!modSession) return { ok: false, error: "The Bureau is still starting." };
+  const res = kind === "vanilla" ? await modSession.launchVanilla() : await modSession.launchModded();
+  if (!res.ok) open("launch"); // tray and command-line launches show why in the launch bar
+  return res;
 }
 
 // ---------- updates ----------
@@ -284,12 +295,14 @@ async function checkForUpdate() {
 function toggle(source) {
   if (!alive()) return;
   if (state === "hidden") show(source);
+  else if (win.isMinimized()) win.restore();
   else if (state === "shown") requestHide(source);
 }
 
 function open(source) {
   if (!alive()) return;
   if (state === "hidden") show(source);
+  else if (win.isMinimized()) win.restore();
   else if (state === "shown") win.focus();
 }
 
@@ -299,11 +312,12 @@ function show(source) {
   pendingShow = false;
   const found = findGame();
   prevForeground = game.foreground();
-  if (found) placeOnGame(found.rect); else placeStandalone();
+  configureWindow(found);
+  status = windowStatus(found);
   state = "shown";
+  if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
-  status = { gameFound: !!found, gameTitle: found ? found.title : "", bounds: win.getBounds() };
   win.webContents.send("bureau:show", status);
   clearInterval(followTimer);
   followTimer = setInterval(follow, FOLLOW_MS);
@@ -333,6 +347,22 @@ function hideNow(reason) {
 }
 
 // ---------- window & tray ----------
+// No game: a movable desktop window in the taskbar. Game found: the overlay laid over it.
+function configureWindow(found) {
+  const overlay = !!found;
+  win.setSkipTaskbar(overlay);
+  if (overlay) win.setAlwaysOnTop(true, "screen-saver");
+  else win.setAlwaysOnTop(false);
+  win.setMovable(!overlay);
+  win.setMinimizable(!overlay);
+  if (overlay) placeOnGame(found.rect);
+  else placeStandalone();
+}
+
+function windowStatus(found) {
+  return { mode: found ? "overlay" : "launcher", gameFound: !!found, gameTitle: found ? found.title : "", bounds: win.getBounds() };
+}
+
 function createWindow() {
   win = new BrowserWindow({
     show: false,
@@ -341,12 +371,12 @@ function createWindow() {
     backgroundColor: "#00000000",
     hasShadow: false,
     resizable: false,
-    movable: false,
-    minimizable: false,
+    movable: true,
+    minimizable: true,
     maximizable: false,
     fullscreenable: false,
-    skipTaskbar: true,
-    alwaysOnTop: true,
+    skipTaskbar: false,
+    alwaysOnTop: false,
     title: "Silver Palace Bureau",
     ...STANDALONE,
     webPreferences: {
@@ -360,9 +390,10 @@ function createWindow() {
   });
   ownHwnd = game.handleOf(win.getNativeWindowHandle());
   game.excludeFromCapture(ownHwnd);
-  win.setAlwaysOnTop(true, "screen-saver");
-
-  win.on("blur", () => requestHide("blur"));
+  const found = findGame();
+  configureWindow(found);
+  status = windowStatus(found);
+  win.on("blur", () => { if (status.mode === "overlay") requestHide("blur"); });
   win.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -380,11 +411,19 @@ function createTray() {
   tray.setToolTip(`Silver Palace Bureau (${activeHotkey || settings.data.hotkey})`);
   const rebuildMenu = async () => {
     const nm = await nativeMods.getState();
+    const ss = modSession.getState();
+    const idle = ss.phase === "idle" && !nm.gameRunning;
     const menu = Menu.buildFromTemplate([
       { label: `Open Bureau  (${activeHotkey || settings.data.hotkey})`, click: () => open("tray") },
       { type: "separator" },
+      { label: `Play Silver Palace (${nm.stagedCount} ${nm.stagedCount === 1 ? "mod" : "mods"})`, enabled: idle && nm.gameFound, click: () => launchSession("modded") },
+      { label: "Standard Launch", enabled: idle && nm.gameFound, click: () => launchSession("vanilla") },
+      ...(ss.stale || ss.phase === "waiting_launcher"
+        ? [{ label: ss.phase === "waiting_launcher" ? "Cancel launch" : "Restore game folder", enabled: !nm.gameRunning, click: () => modSession.cleanup() }]
+        : []),
+      { type: "separator" },
       ...Object.values(nm.mods).map((m) => ({
-        label: m.label + (m.pending ? " (applies on exit)" : ""),
+        label: m.label + (m.nextLaunch ? " (next launch)" : ""),
         type: "checkbox",
         checked: m.desired,
         enabled: m.available && nm.gameFound,
@@ -409,9 +448,9 @@ function autoStartState() {
 function setGameDir(dir) {
   settings.save({ gameDir: dir });
   nativeMods.setGameDir(dir);
-  nativeMods.queueUpdates();
   log(`game folder: ${dir || "not found"}`);
-  nativeMods.flushPending().catch(() => {}).finally(() => nativeMods.startWatcher());
+  // mods the Bureau 1.0/1.1 installed straight into Content/Paks: the game unloads them, so take them out
+  nativeMods.removeLegacy().then((r) => { if (!r.ok) log(`native-mods: legacy cleanup (${r.error})`); }).catch(() => {});
 }
 
 function mcpConfig() {
@@ -429,6 +468,7 @@ function wireIpc() {
     if (pendingShow || OPEN_ON_START) show("startup");
   });
   ipcMain.on("bureau:hide", () => hideNow("renderer"));
+  ipcMain.on("bureau:minimize", () => { if (alive() && status.mode === "launcher") win.minimize(); });
   ipcMain.handle("bureau:get-meta", () => ({
     version: app.getVersion(),
     locale: app.getLocale(),
@@ -454,10 +494,18 @@ function wireIpc() {
     if (rest.lockboxOverlay === false) syncLockbox(false);
     if (["combatParry", "combatDodge", "combatLock", "combatBg"].some((k) => k in rest) && combat.state().running) combat.restart();
     if (rest.checkUpdates) checkForUpdate();
+    if (modSession.loaderDll !== settings.data.everlightLoader) {
+      modSession.loaderDll = settings.data.everlightLoader;
+      modSession._emit();
+    }
     return { ok: true, settings: { ...settings.data }, activeHotkey };
   });
   ipcMain.handle("native-mods:get-state", () => nativeMods.getState());
   ipcMain.handle("native-mods:set", (_e, id, enable) => nativeMods.setDesired(id, enable));
+  ipcMain.handle("session:get", () => modSession.getState());
+  ipcMain.handle("session:launch-modded", () => launchSession("modded"));
+  ipcMain.handle("session:launch-vanilla", () => launchSession("vanilla"));
+  ipcMain.handle("session:clean", () => modSession.cleanup());
   ipcMain.handle("bureau:choose-game-dir", async () => {
     const res = await dialog.showOpenDialog(win, {
       title: "Choose the Silver Palace folder (e.g. SilverPalaceLauncherGlobal)",
@@ -479,6 +527,7 @@ function wireIpc() {
   ipcMain.handle("bureau:copy-mcp", () => { clipboard.writeText(mcpConfig()); return true; });
   ipcMain.handle("bureau:open", (_e, what) => {
     if (what === "logs") return shell.openPath(path.dirname(LOG_FILE));
+    if (what === "aurora") return shell.openExternal("https://github.com/Daturaxoxo/Aurora");
     const links = {
       home: `https://github.com/${REPO}`,
       issues: `https://github.com/${REPO}/issues/new/choose`,
@@ -524,7 +573,11 @@ function wireIpc() {
   ipcMain.on("bureau:quit", () => { quitting = true; app.quit(); });
 }
 
-app.on("second-instance", () => open("second-instance"));
+app.on("second-instance", (_e, argv) => {
+  const kind = launchArg(argv || []);
+  if (kind) launchSession(kind);
+  else open("second-instance");
+});
 
 app.whenReady().then(async () => {
   game = loadGameWindow();
@@ -536,13 +589,15 @@ app.whenReady().then(async () => {
     gameDir: settings.data.gameDir,
     stateDir: USER_DIR,
     onChange: (snap) => { if (alive()) win.webContents.send("bureau:native-mods", snap); },
-    onApplied: (applied) => {
-      for (const item of applied) appliedSinceLastQuit.push(`${item.label} (${item.enabled ? "on" : "off"})`);
-      if (!settings.data.closeWithGame || !gameSeen) {
-        const summary = appliedSinceLastQuit.join(", ");
-        appliedSinceLastQuit = [];
-        notifyWindows("Silver Palace Bureau", `Mods applied: ${summary}. Ready to relaunch.`);
-      }
+  });
+  modSession = new ModSession(USER_DIR, nativeMods, log, {
+    loaderDll: settings.data.everlightLoader,
+    cleanupScript: path.join(__dirname, "session_cleanup.ps1"),
+    onChange: (st) => { if (alive()) win.webContents.send("bureau:session", st); },
+    onNotice: (msg) => {
+      log(`mod-session notice: ${msg}`);
+      if (settings.data.closeWithGame && gameSeen && msg.startsWith("Mod session over")) sessionNotice = msg;
+      else notifyWindows("Silver Palace Bureau", msg);
     },
   });
   registerHotkey(settings.data.hotkey);
@@ -552,7 +607,10 @@ app.whenReady().then(async () => {
   log(`Bureau ${app.getVersion()} ready (hotkey=${activeHotkey || "none"}, background=${BACKGROUND})`);
 
   const dir = normalize(settings.data.gameDir) || await findGameDir();
+  // adopt a modded session that still runs, or restore the game folder after one that does not; then --launch-*
   setGameDir(dir);
+  await modSession.recoverStale().catch((e) => log(`mod-session: recovery failed (${e.message})`));
+  if (launchArg(process.argv)) launchSession(launchArg(process.argv));
   if (alive()) win.webContents.send("bureau:native-mods", await nativeMods.getState());
   watchGame();
   checkForUpdate();
@@ -562,7 +620,7 @@ app.whenReady().then(async () => {
 app.on("before-quit", () => {
   quitting = true;
   globalShortcut.unregisterAll();
-  if (nativeMods) nativeMods.stopWatcher(); // the queue stays on disk and applies next time
+  if (modSession) modSession.handoffCleanupOnExit(); // restores the game folder if the game outlives the Bureau
   syncLockbox(false);
   if (coffee) coffee.stop(); // the helpers are Bureau-managed
   if (combat) combat.stop();

@@ -31,12 +31,12 @@ const MOD_IDS = MOD_DEFS.map((d) => d.id);
 const TOOLS = [
   {
     name: "get_status",
-    description: "Silver Palace Bureau status: whether Silver Palace is running, its folder and version, every mod (on/off, installed, queued for game exit, beta) and the Coffeehouse bot. Call this first.",
+    description: "Silver Palace Bureau status: whether Silver Palace is running, its folder and version, every mod (chosen or not, loaded in the running session, beta) and the Coffeehouse bot. Call this first.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "set_mod",
-    description: "Switch one Silver Palace mod on or off. Live mods (exploration markers, puzzle item markers, safe passcodes, solid characters) switch instantly in the running game once installed; other changes apply at once while the game is closed, or are queued and applied when the game closes.",
+    description: "Choose whether one Silver Palace mod loads. Mods load only when the user starts the game with Play in the Bureau, and only for that session; the game folder is stock again when the game closes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -78,8 +78,7 @@ const TOOLS = [
 
 function modList(snap) {
   return Object.values(snap.mods).map((m) => ({
-    id: m.id, name: m.label, on: m.desired, installed: m.installed, queued: m.pending,
-    hiddenLive: m.hidden, beta: m.beta, live: m.live, needsUpdate: m.hashMismatch && !m.partial, unknownFiles: m.partial,
+    id: m.id, name: m.label, on: m.desired, inRunningSession: m.activeInSession, beta: m.beta, live: m.live,
   }));
 }
 
@@ -89,8 +88,8 @@ async function call(name, args = {}) {
     const s = await mods.getState();
     return {
       bureauVersion: VERSION,
-      game: { running: s.gameRunning, found: s.gameFound, folder: s.gameDir, version: s.gameVersion, modsBuiltFor: s.builtFor, updatedSinceBuild: s.gameNewer },
-      queuedForGameExit: s.pendingCount,
+      game: { running: s.gameRunning, found: s.gameFound, folder: s.gameDir, version: s.gameVersion, modsBuiltFor: s.builtFor },
+      note: "Mods load only when the game is started with Play in the Bureau, for that session.",
       lastError: s.lastError || undefined,
       mods: modList(s),
       coffeeBot: coffee.state(),
@@ -100,12 +99,10 @@ async function call(name, args = {}) {
     if (!MOD_IDS.includes(args.mod)) throw new Error(`Unknown mod: ${args.mod}. Known: ${MOD_IDS.join(", ")}`);
     const res = await mods.setDesired(args.mod, !!args.enabled);
     if (!res.ok) throw new Error(res.error);
-    if (res.queued) mods.startWatcher(); // applies when the game closes, while this server or the Bureau runs
     const m = res.state.mods[args.mod];
     return {
       mod: args.mod, on: m.desired,
-      result: res.queued ? "queued: applies when Silver Palace closes, active from the next launch"
-        : m.live && m.installed ? `switched ${m.desired ? "on" : "off"} live` : "applied: active from the next launch",
+      result: "saved: loads the next time the game is started with Play in the Bureau",
     };
   }
   if (name === "exploration_left") {

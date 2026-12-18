@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Silver Palace Bureau · Mod manager & QoL toolkit for Silver Palace (白银之城)</title>
-<meta name="description" content="Free quality-of-life toolkit for Silver Palace (白银之城) on PC: Combat Assist (auto parry and dodge), Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, hide UID, Munin short ponytail, Coffeehouse auto-play bot and gift guide. English and 简体中文.">
-<meta name="keywords" content="Silver Palace mod, Silver Palace mods, Silver Palace chest locations, Silver Palace chest finder, Silver Palace tool, Silver Palace Coffeehouse bot, Silver Palace safe code, Silver Palace hide UID, Silver Palace Munin ponytail, Silver Palace auto parry, Silver Palace auto battle, Silver Palace Hilbert's Hotel bot, Silver Palace lockbox code, 白银之城 自动战斗, 白银之城 希尔伯特旅馆, 白银之城 模组, 白银之城 宝箱, 白银之城 工具箱, 白银之城 咖啡工坊, 白银之城 保险箱密码">
+<meta name="description" content="Free mod launcher and quality-of-life toolkit for Silver Palace (白银之城) on PC: mods working again on 1.0.1.11, loaded for one session only; Combat Assist (auto parry and dodge), Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, hide UID, Munin short ponytail, Coffeehouse auto-play bot and gift guide. English and 简体中文.">
+<meta name="keywords" content="Silver Palace mod, Silver Palace mods, Silver Palace chest locations, Silver Palace chest finder, Silver Palace tool, Silver Palace Coffeehouse bot, Silver Palace safe code, Silver Palace hide UID, Silver Palace Munin ponytail, Silver Palace mods 1.0.1.11, Silver Palace mod loader, Silver Palace auto parry, Silver Palace auto battle, Silver Palace Hilbert's Hotel bot, Silver Palace lockbox code, 白银之城 自动战斗, 白银之城 希尔伯特旅馆, 白银之城 模组, 白银之城 宝箱, 白银之城 工具箱, 白银之城 咖啡工坊, 白银之城 保险箱密码">
 <link rel="canonical" href="https://murasakiyou.github.io/silver-palace-bureau/">
 <link rel="alternate" hreflang="en" href="https://murasakiyou.github.io/silver-palace-bureau/">
 <link rel="alternate" hreflang="zh-CN" href="https://murasakiyou.github.io/silver-palace-bureau/#zh">
 <link rel="icon" href="images/icon.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Silver Palace Bureau: mod manager & QoL toolkit for Silver Palace (白银之城)">
-<meta property="og:description" content="Combat Assist, Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, Coffeehouse bot and more. One click, open source.">
+<meta property="og:title" content="Silver Palace Bureau: mod launcher & QoL toolkit for Silver Palace (白银之城)">
+<meta property="og:description" content="Mods on game 1.0.1.11, one session at a time. Combat Assist, Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, Coffeehouse bot and more. One click, open source.">
 <meta property="og:url" content="https://murasakiyou.github.io/silver-palace-bureau/">
-<meta property="og:image" content="https://murasakiyou.github.io/silver-palace-bureau/images/hero.png">
+<meta property="og:image" content="https://murasakiyou.github.io/silver-palace-bureau/images/launcher-en.png">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -81,24 +81,28 @@
     <nav><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#zh">中文</a><a href="https://github.com/MurasakiYou/silver-palace-bureau">GitHub</a></nav>
   </header>
 
-  <p class="alert"><strong>New in 1.1: Combat Assist, Hilbert's Hotel auto run and lockbox passcodes.</strong> They work from outside the game, so they
-    work on the current version. Game update 1.0.1.9 unloads every mod at startup, so the in-game mods are paused: see <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>.<br>
-    <span lang="zh-CN">1.1 新增：战斗辅助、希尔伯特旅馆自动通关和锁箱密码，均在游戏外运行，当前版本可用。游戏更新 1.0.1.9 会在启动时卸载所有模组，游戏内模组已暂停，见 <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>。</span></p>
+  <p class="alert"><strong>New in 1.2: mods work again on game 1.0.1.11.</strong> Press Play in the Bureau and your mods load for that session
+    through Everlight, the loader from <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a>; the game folder is stock again when the game closes.
+    Everlight patches the game's mod checks in memory, so read the FAQ first. History in <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>.<br>
+    <span lang="zh-CN">1.2 新增：模组在游戏 1.0.1.11 上重新可用。在事务局点击“启动”，模组会通过 Aurora Launcher 的加载器 Everlight 在本次游戏中加载；游戏关闭后游戏目录恢复原版。
+    Everlight 会在内存中修改游戏的模组检查，请先阅读常见问题。经过见 <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>。</span></p>
 
   <section class="hero">
-    <h1>The mod manager and quality-of-life toolkit for <em>Silver Palace</em></h1>
-    <p class="lead">Let Combat Assist parry and dodge for you, have Hilbert's Hotel played for you, see every Lockbox passcode and let a bot
-      run the Coffeehouse. Plus chest markers, bigger subtitles, a free camera and Munin's short ponytail as mods. Free and open source.</p>
+    <h1>The mod launcher and quality-of-life toolkit for <em>Silver Palace</em></h1>
+    <p class="lead">Play with chest markers, bigger subtitles, a free camera and Munin's short ponytail, loaded for one session and gone
+      when the game closes. Let Combat Assist parry and dodge for you, have Hilbert's Hotel played for you, see every Lockbox passcode and let a bot
+      run the Coffeehouse. Free and open source.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">Download for Windows</a>
       <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau">View on GitHub</a>
     </div>
     <p class="note">Windows 10/11 · global PC client · English &amp; 简体中文 · MIT licensed</p>
-    <img class="shot" src="images/hero.png" alt="Silver Palace Bureau: gameplay mods, exploration checklist and the Chinese interface" width="1649" height="992">
+    <img class="shot" src="images/launcher-en.png" alt="Silver Palace Bureau launcher: Play Silver Palace with five mods for this session only" width="1320" height="800">
   </section>
 
   <h2 id="features">Features</h2>
   <div class="grid">
+    <div class="card"><h3>▶️ Play with mods <span class="beta">new</span></h3><p>Pick mods, press Play. They load for that session through Everlight and are removed when the game closes.</p></div>
     <div class="card"><h3>🧭 Exploration markers</h3><p>Markers through walls for the nearest chests, Lost Packages, mini-games and Cognito Pins, or the nearest one in the city. Every chest in Collective Nightmares.</p></div>
     <div class="card"><h3>🔌 Puzzle item markers <span class="beta">beta</span></h3><p>Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards and Spinotrode Voltacells, marked until each is in place.</p></div>
     <div class="card"><h3>⚔️ Combat Assist <span class="beta">new</span></h3><p>For Casual Mode: locks on, holds Basic Attack and answers every Parry and Dodge prompt. F9 toggles it. Any game language.</p></div>
@@ -117,20 +121,20 @@
   <ol class="steps">
     <li><b>Download and run the installer.</b> If SmartScreen warns about an unknown publisher, choose More info → Run anyway (the app is not code-signed).</li>
     <li><b>Open the Bureau.</b> It finds your game; otherwise pick your <code>SilverPalaceLauncherGlobal</code> folder in Settings.</li>
-    <li><b>Switch on what you like</b> and press <b>Alt+D</b> in game to open the drawer.</li>
+    <li><b>Switch on what you like and press Play Silver Palace.</b> In game, <b>Alt+D</b> opens the drawer.</li>
   </ol>
 
   <h2 id="faq">FAQ</h2>
-  <details><summary>Is it safe? Can I get banned?</summary><p>No one can promise that for any tool in an online game, and the game's rules forbid automation. The Bureau never reads or writes the game's memory or network traffic: Combat Assist, Hilbert's Hotel, lockbox passcodes and the Coffeehouse bot only read the screen and press keys. Use at your own risk.</p></details>
+  <details><summary>Is it safe? Can I get banned?</summary><p>No one can promise that for any tool in an online game, and the game's rules forbid automation. Combat Assist, Hilbert's Hotel, lockbox passcodes and the Coffeehouse bot only read the screen and press keys. Playing with mods is the riskiest part: since game 1.0.1.9 it needs Everlight, which patches the game's mod checks in memory in a game protected by AntiCheatExpert. I know of no ban reports for pak mods, but that is no guarantee; Standard Launch and the out-of-game features avoid it. Use at your own risk.</p></details>
   <details><summary>What happens after a game update?</summary><p>The Bureau warns when the game is newer than the version its mods were built for and tells you when a new release is out. Files from older releases update automatically.</p></details>
   <details><summary>Does the Coffeehouse bot need anything?</summary><p>The game in English, a 16:9 window or full screen, and accepting the Windows permission prompt (the game runs as administrator).</p></details>
   <details><summary>How do I report a problem?</summary><p><a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose">Open an issue</a> with the log from Settings → About → Open log folder. Never share your UID.</p></details>
 
   <section id="zh" lang="zh-CN">
     <h2>白银之城 事务局</h2>
-    <p class="lead">《白银之城》PC 版的模组管理器与便利工具箱：战斗辅助（自动化解与闪避）、希尔伯特旅馆自动通关、锁箱密码（在游戏外运行，当前版本可用），以及宝箱/探索标记（可穿墙，集群噩梦全宝箱）、谜题道具标记（电激核心、重现街景、古迹修复、重启极锥）、
+    <p class="lead">《白银之城》PC 版的模组启动器与便利工具箱。模组在游戏 1.0.1.11 上重新可用：点击启动，模组只在本次游戏加载，游戏关闭后自动还原。另有战斗辅助（自动化解与闪避）、希尔伯特旅馆自动通关、锁箱密码（在游戏外运行，当前版本可用），以及宝箱/探索标记（可穿墙，集群噩梦全宝箱）、谜题道具标记（电激核心、重现街景、古迹修复、重启极锥）、
       觅闻锁箱保险箱密码、字幕增强、隐藏 UID、解锁镜头俯仰、角色不透明、雾宁短马尾与去胸前卷发、咖啡工坊峰值营业自动游玩、探索清单与礼物图鉴。
-      一键安装，大部分模组可在游戏中即时开关，界面支持简体中文，免费开源。</p>
+      即时模组可在游戏中立刻开关，界面支持简体中文，免费开源。</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">下载 Windows 版</a>
       <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau/blob/main/README.zh-CN.md">中文说明</a>

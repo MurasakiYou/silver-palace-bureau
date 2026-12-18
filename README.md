@@ -4,9 +4,9 @@
 
 # Silver Palace Bureau
 
-**The mod manager and quality-of-life toolkit for _Silver Palace_ (白银之城) on PC.**<br>
-Combat Assist (auto parry and dodge) · Hilbert's Hotel auto run · lockbox passcodes · Coffeehouse auto-play · gift guide ·
-exploration checklist · plus mods for markers, subtitles, camera and Munin's short ponytail (paused since game 1.0.1.9).
+**The mod launcher and quality-of-life toolkit for _Silver Palace_ (白银之城) on PC.**<br>
+Mods again on game 1.0.1.11, loaded for one session and gone when the game closes · Combat Assist (auto parry and dodge) ·
+Hilbert's Hotel auto run · lockbox passcodes · Coffeehouse auto-play · gift guide · exploration checklist.
 
 [![Latest release](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=download&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/MurasakiYou/silver-palace-bureau/total?color=80ddc3)](https://github.com/MurasakiYou/silver-palace-bureau/releases)
@@ -16,15 +16,17 @@ exploration checklist · plus mods for markers, subtitles, camera and Munin's sh
 
 **English** · [简体中文](README.zh-CN.md)
 
-<img src="docs/images/hero-en.png" alt="The Bureau's drawer: Combat Assist and Hilbert's Hotel, gameplay switches, exploration checklist" width="100%">
+<img src="docs/images/launcher-en.png" alt="The Bureau's launcher: Play Silver Palace with five mods for this session only, and the mod switches" width="100%">
 
 </div>
 
-> [!WARNING]
-> **Game update 1.0.1.9 (16 Dec 2026) unloads every mod at startup, so the in-game mods are paused.** The markers, subtitles, camera,
-> hide UID, solid characters and Munin's hair do nothing on the current game, and the game logs the mod files it finds, so the Bureau
-> no longer turns them on and offers to switch off any you have. Everything that works from outside the game still works:
-> **Combat Assist, Hilbert's Hotel, lockbox passcodes, the Coffeehouse bot and the Compendium**. Updates in [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2).
+> [!IMPORTANT]
+> **Mods are back (1.2.0).** Since game update 1.0.1.9 the game unloads every mod at startup. The Bureau now starts the game
+> itself: press **Play Silver Palace** and the mods you chose load for that session through **Everlight**, the loader from
+> [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) by Daturaxoxo. When the game closes, the Bureau removes everything
+> and the game folder is stock again. Everlight patches the game's mod checks in memory while it runs, which is a bigger step
+> than the old mods took: read [Can I get banned?](#faq) first. **Standard Launch** starts the game without mods.
+> History in [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2).
 
 ## Download
 
@@ -40,6 +42,7 @@ Any screen size and window mode; Windows display scaling is handled.
 
 | | Feature | What it does |
 |---|---|---|
+| ▶️ | **Play with mods** <sup>new</sup> | Pick your mods, press **Play Silver Palace**. The Bureau copies them and Everlight into the game folder, opens the official launcher, and cleans up after the game closes (even if the Bureau was closed first). Nothing stays in the game folder between sessions. |
 | 🧭 | **Exploration markers** | On-screen markers, through walls, for the 5 nearest chests, Lost Packages, mini-games and undiscovered Cognito Pins within 100 m, or the single nearest one anywhere in the city. In **Collective Nightmares** (no minimap there) it marks every chest left (with Puzzle item markers on too). Each marker disappears once opened. |
 | 🔌 | **Puzzle item markers** <sup>beta</sup> | While a puzzle runs, marks every item it sends you to find: **Electrified Cores** (Grid Shutdown, Mislocked Electric Gate), **Streetscape Recreation** objects, **Ruins Restoration** shards and **Spinotrode Voltacells**. Each marker goes once its item is in place. |
 | ⚔️ | **Combat Assist** <sup>beta</sup> <sup>new</sup> | For Casual Mode. When a fight starts it locks on and holds Basic Attack, answers the slow-motion **Parry** and **Dodge** prompts, and lets go when the fight ends. Keeps fighting when you switch to another window. **F9** in game turns it on or off. Any game language. |
@@ -66,23 +69,31 @@ for administrator rights once per start, because the game runs as administrator 
    (the app is not code-signed): click **More info → Run anyway**.
 2. **Open the Bureau.** It finds your game automatically. If it can't, go to **Settings → Game folder → Change folder**
    and pick your `SilverPalaceLauncherGlobal` folder.
-3. **Switch on what you like.** Press **Alt+D** in game to open the drawer over the game (change the shortcut in Settings).
+3. **Switch on what you like, then press Play Silver Palace** and click Start Game in the official launcher. The first Play
+   with mods downloads Everlight from Aurora's GitHub. In game, **Alt+D** opens the drawer over the game (change it in Settings).
 
 That's all. Turn **Settings → Start with Windows** on if you want the shortcut ready whenever you play.
 
 ## How it works
 
-- The mods are ordinary Unreal Engine 5 **pak / IoStore files** that the game loads at start from `Content\Paks`, the same
-  way other UE5 mods work. The Bureau copies them in and takes them out; **every file is checked by SHA-256** before and
-  after it is copied, and it never deletes a file it did not install.
-- **While the game runs**, changes are queued and applied the moment it closes. Live mods read a small flag file in the
-  game's `Saved\Bureau` folder, which is how they switch instantly.
+- The mods are ordinary Unreal Engine 5 **pak / IoStore files**. Switches only choose them. **Play** copies them into
+  `Content\Paks\BureauMods`, puts Everlight in `Binaries\Win64\Everlight` with a small wrapper DLL (`dbghelp.dll` by
+  default) that loads it, and opens the official launcher. **Every file is checked by SHA-256** before and after it is copied.
+- **Everlight** is not part of the Bureau. The first Play with mods downloads it from
+  [Aurora's GitHub](https://github.com/Daturaxoxo/Aurora) at a pinned commit and refuses it unless every file's SHA-256
+  matches. While the game runs, it patches the game's startup pak check so the `BureauMods` folder stays loaded. It is
+  under Aurora's own license; credit for the loader and the approach goes to the Aurora team.
+- **When the game closes**, the Bureau removes the mods, Everlight and the wrapper DLL (only files that are byte-for-byte
+  its own). If the Bureau was closed first, a small background script does it. Before every Play it checks the game's exe;
+  after a game update, mods wait for an Everlight that supports it, and Standard Launch still works.
+- Live mods read a small flag file in the game's `Saved\Bureau` folder, which is how they switch instantly in a session.
 - The **script mods** each replace one function in one of the game's Lua scripts; every other byte of the script stays
   the game's own. Their sources are in [`builder/`](builder/).
 - The **Coffeehouse bot** reads the screen and sends ordinary mouse clicks and key presses, like a player would. It does
   not read or write game memory. See [how it plays](docs/coffeehouse-notes.md).
-- The Bureau itself never reads or writes the game's memory, never hooks the game and never touches its network traffic.
-  The only thing it sends anywhere is an optional "is there a newer release?" check to GitHub.
+- The Bureau itself never reads or writes the game's memory and never touches its network traffic. Everlight, when you
+  play with mods, does change the game's code in memory (only its mod checks). The Bureau sends nothing anywhere except an
+  optional "is there a newer release?" check to GitHub and the one-time Everlight download.
 
 ## Use it with your AI assistant (MCP)
 
@@ -99,23 +110,25 @@ AI models looking for a summary of this project can read [`llms.txt`](llms.txt).
 <summary><b>Can I get banned for using it?</b></summary>
 
 Using any mod or automation with an online game is against most terms of service, and nobody can promise you will never be
-banned. What I can tell you: the Bureau does not touch the game's memory or network traffic, the mods only change what
-your own game shows you, and the Coffeehouse bot plays at a human pace. Decide for yourself; use it at your own risk.
+banned. What I can tell you: the mods only change what your own game shows you, and the automation plays from outside the
+game. **Playing with mods is the riskiest part**: since 1.0.1.9 it needs Everlight, which patches the game's mod checks in
+memory, in a game protected by AntiCheatExpert. It worked in my tests, and I know of no ban reports for pak mods, but that
+is no guarantee. If you want to stay careful, use **Standard Launch** and the out-of-game features only. Use it at your own risk.
 </details>
 
 <details>
 <summary><b>The game was updated and something looks wrong.</b></summary>
 
-The Bureau shows a notice when Silver Palace is newer than the version its mods were built for. Switch the affected mod off
-(it is removed when the game closes) and check the [releases](https://github.com/MurasakiYou/silver-palace-bureau/releases)
-for an update; the Bureau also tells you when one is out. Files from older releases are updated automatically.
+When the game's exe changes, Play with mods stops and says so: Everlight has to be updated for the new game first. Use
+**Standard Launch** meanwhile and check the [releases](https://github.com/MurasakiYou/silver-palace-bureau/releases); the
+Bureau also tells you when one is out. If a mod looks wrong after a game update, switch it off for the next session.
 </details>
 
 <details>
 <summary><b>"Windows blocked writing to the game folder".</b></summary>
 
 Your game is installed in a protected folder such as `C:\Program Files`. Quit the Bureau, then right-click it and choose
-**Run as administrator**. (This also skips the permission prompt when the Coffeehouse bot starts.)
+**Run as administrator**. (This also skips the permission prompt when the helpers start.)
 </details>
 
 <details>
@@ -128,18 +141,20 @@ Your game is installed in a protected folder such as `C:\Program Files`. Quit th
 </details>
 
 <details>
-<summary><b>My antivirus flags coffee-bot.exe.</b></summary>
+<summary><b>My antivirus flags helper.exe.</b></summary>
 
-The bot is a Python program packed with PyInstaller, which some antivirus engines flag by habit. It is built from
+The helpers are a Python program packed with PyInstaller, which some antivirus engines flag by habit. It is built from
 [`automation/`](automation/) by [`scripts/release.ps1`](scripts/release.ps1); every release lists SHA-256 checksums.
 </details>
 
 <details>
 <summary><b>How do I uninstall?</b></summary>
 
-Switch every mod off (with the game closed they are removed at once), then uninstall the Bureau from Windows Settings →
-Apps. Your settings and logs are in `%APPDATA%\Silver Palace Bureau`. Without the Bureau: delete the files starting with
-`pakchunk0-` and ending in `_99_P` from `...\Silver Palace\SilverPalace\Content\Paks`.
+Close the game first (the Bureau restores the game folder when it closes), then uninstall the Bureau from Windows Settings →
+Apps. Your settings, logs and the downloaded Everlight are in `%APPDATA%\Silver Palace Bureau`. To clean by hand with the game
+closed: delete `Content\Paks\BureauMods`, `Binaries\Win64\Everlight` and the `dbghelp.dll` (or `winhttp.dll` / `winmm.dll`)
+the Bureau put next to `SilverPalaceClient-Win64-Shipping.exe` and in the `Silver Palace` folder. Files from Bureau 1.0/1.1
+start with `pakchunk0-` and end in `_99_P` in `Content\Paks`; 1.2 removes those by itself.
 </details>
 
 <details>
@@ -168,6 +183,7 @@ Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). AI coding age
 
 Silver Palace Bureau is a fan-made, unofficial tool. It is not affiliated with, endorsed or sponsored by Silver Studio,
 Happy Elements or Elementa. "Silver Palace" and all game content belong to their owners. The source code in this
-repository is MIT-licensed. It contains no game files: the bot's recognition templates are small crops of the
+repository is MIT-licensed. Everlight belongs to the Aurora team and is downloaded from their repository, never shipped
+in this one. It contains no game files: the bot's recognition templates are small crops of the
 game's interface, and the builders quote only the few script functions they change. Rights holders who want something changed or removed:
 please [open an issue](https://github.com/MurasakiYou/silver-palace-bureau/issues) and I will respond promptly.
