@@ -13,6 +13,7 @@ const { findGameDir, normalize } = require("./game-dir");
 const coffeeBot = require("./coffee-bot");
 const combatBot = require("./combat-bot");
 const hilbertBot = require("./hilbert-bot");
+const { createBgMute, gameFocused } = require("./bg-mute");
 
 const REPO = "MurasakiYou/silver-palace-bureau";
 const ROOT = path.join(__dirname, "..", "..");
@@ -34,6 +35,7 @@ const DEBUG = process.argv.includes("--debug");
 const HIDE_FALLBACK_MS = 350;
 const FOLLOW_MS = 250;
 const GAME_GONE_MS = 1000;
+const BG_MUTE_MS = 350;
 const STANDALONE = { width: 1320, height: 800 };
 
 function log(msg) {
@@ -61,6 +63,7 @@ let combat = null;
 let hilbert = null;
 let lockbox = null;
 let retryLockboxAt = 0;
+let bgMute = null;
 let win = null;
 let ownHwnd = 0;
 let tray = null;
@@ -91,7 +94,7 @@ function loadGameWindow() {
     return {
       locate: () => null, handleOf: () => 0, windowRect: () => null,
       setWindowRect: () => false, excludeFromCapture: () => false,
-      foreground: () => 0, activate: () => false,
+      foreground: () => 0, activate: () => false, minimized: () => false,
     };
   }
 }
@@ -224,6 +227,18 @@ function syncLockbox(running) {
   });
 }
 
+// "Mute in background": every BG_MUTE_MS, plus on the switch and on game exit.
+function syncMute() {
+  if (!bgMute) return;
+  const enabled = settings.data.muteInBackground && !quitting;
+  let focused = true;
+  if (enabled && gameUp) {
+    const found = findGame();
+    focused = gameFocused({ hwnd: found?.hwnd, fg: game.foreground(), ownHwnd, minimized: !found && game.minimized() });
+  }
+  bgMute.sync({ enabled, gameRunning: gameUp, focused });
+}
+
 // Every second while Silver Palace runs, every 3 s otherwise.
 async function watchGame() {
   if (quitting) return;
@@ -233,13 +248,14 @@ async function watchGame() {
     if (procAlive) {
       gameSeen = true;
       gameGoneAt = 0;
-      await combat.keep(settings.data, settings.save, { game: true, hilbert: hilbert.state().running });
+      await combat.keep(settings.data, settings.save, { game: true, hilbert: hilbert.busy() });
       await coffee.daily(settings.data, settings.save, powerMonitor.getSystemIdleTime());
       return;
     }
     coffee.stop(); // nothing left to play
     combat.stop();
     hilbert.stop();
+    syncMute();
 
     if (modSession.phase !== "idle") { gameGoneAt = 0; return; } // the session restores the game folder first
     if (BACKGROUND || !settings.data.closeWithGame || !gameSeen) return;
@@ -477,6 +493,7 @@ function wireIpc() {
     status,
     autoStart: autoStartState(),
     update,
+    bgMute: bgMute.state(),
   }));
   ipcMain.handle("bureau:save-settings", (_e, patch) => {
     if (patch && typeof patch.hotkey === "string" && patch.hotkey !== settings.data.hotkey) {
@@ -498,6 +515,7 @@ function wireIpc() {
       modSession.loaderDll = settings.data.everlightLoader;
       modSession._emit();
     }
+    if (patch && "muteInBackground" in patch) syncMute();
     return { ok: true, settings: { ...settings.data }, activeHotkey };
   });
   ipcMain.handle("native-mods:get-state", () => nativeMods.getState());
@@ -544,7 +562,7 @@ function wireIpc() {
   ipcMain.handle("coffee:get", () => coffee.state());
   ipcMain.handle("coffee:start", (_e, floor) => coffee.start(floor));
   ipcMain.handle("coffee:stop", () => coffee.stop());
-  const combatView = (st = combat.state()) => ({ ...st, desired: settings.data.combatEnabled, hilbertRunning: hilbert.state().running, gameRunning: gameUp });
+  const combatView = (st = combat.state()) => ({ ...st, desired: settings.data.combatEnabled, hilbertRunning: hilbert.busy(), gameRunning: gameUp });
   ipcMain.handle("combat:get", () => combatView());
   // The ON/OFF switch. A running Combat Assist stays alive either way (desired.txt), so F9 keeps working.
   ipcMain.handle("combat:set", async (_e, on) => {
@@ -563,7 +581,7 @@ function wireIpc() {
   ipcMain.handle("hilbert:start", () => {
     combat.stop(); // yields without touching combatEnabled; watchGame brings it back after the run
     const s = settings.data;
-    return hilbert.start({ avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout, autoShop: s.hilbertAutoShop });
+    return hilbert.start({ avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout, autoShop: s.hilbertAutoShop, spendVitality: s.hilbertSpendVitality === true });
   });
   ipcMain.handle("hilbert:stop", () => hilbert.stop());
   ipcMain.handle("bureau:open-log", (_e, which) => {
@@ -585,6 +603,9 @@ app.whenReady().then(async () => {
   coffee = coffeeBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   combat = combatBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   hilbert = hilbertBot(path.join(RESOURCES, "bot"), USER_DIR, log);
+  bgMute = createBgMute(__dirname, log, {
+    onChange: (st) => { if (alive()) win.webContents.send("bureau:bg-mute", st); },
+  });
   nativeMods = new NativeMods(path.join(RESOURCES, "mods"), log, {
     gameDir: settings.data.gameDir,
     stateDir: USER_DIR,
@@ -615,10 +636,12 @@ app.whenReady().then(async () => {
   watchGame();
   checkForUpdate();
   setInterval(checkForUpdate, 6 * 3600e3).unref();
+  setInterval(syncMute, BG_MUTE_MS);
 });
 
 app.on("before-quit", () => {
   quitting = true;
+  if (bgMute) bgMute.stop(); // the helper unmutes, even if the Bureau exits first
   globalShortcut.unregisterAll();
   if (modSession) modSession.handoffCleanupOnExit(); // restores the game folder if the game outlives the Bureau
   syncLockbox(false);

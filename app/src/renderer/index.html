@@ -88,7 +88,14 @@
         </span>
         <input type="checkbox" id="modHideUid"><i class="track"></i>
       </label>
-      <p class="native-note" role="status" data-note></p>
+      <label class="toggle native-row">
+        <span class="native-copy">
+          <span class="native-title">Mute in background <em class="pill" id="pillMuteBg">Off</em></span>
+          <span class="native-desc">Mutes Silver Palace automatically when you Alt-Tab away and unmutes when you return. Works without restarting the game.</span>
+        </span>
+        <input type="checkbox" id="muteInBackground"><i class="track"></i>
+      </label>
+            <p class="native-note" role="status" data-note></p>
     </section>
     <section id="view-gameplay" class="view controls">
       <h3>Gameplay</h3>
@@ -116,7 +123,7 @@
             <span class="native-title"><span>Lockbox passcodes</span> <em class="tag">Beta</em> <em class="pill" id="pillLockbox">Off</em></span>
             <span class="native-desc">Near a Challenger's Lockbox, the safe's code appears beside the minimap. Reads the screen only (minimap and objective), changes no game files. Any game language.</span>
           </span>
-          <input type="checkbox" id="lockboxOverlay"><i class="track"></i>
+          <input type="checkbox" id="modSafeCode"><i class="track"></i>
         </label>
       </details>
       <details class="section" open>
@@ -233,6 +240,13 @@
             <span class="native-desc">Doubled Chips first, then gold, purple, blue. Off: leaves shops without buying.</span>
           </span>
           <input type="checkbox" id="hilbertAutoShop" checked><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title">Spend Vitality for rewards</span>
+            <span class="native-desc">Claims Check-In Incentives in the final room (2× if enough Vitality, else 1×) before checking out. Never spends top-up items.</span>
+          </span>
+          <input type="checkbox" id="hilbertSpendVitality"><i class="track"></i>
         </label>
       </details>
       <details class="section" open>

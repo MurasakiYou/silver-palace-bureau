@@ -49,6 +49,13 @@ const ZH = {
   "Check out at the end": "最后自动结算",
   "Clicks Check Out on the final screen": "在最终画面点击结算",
   "Spend vouchers in shops": "在商店花掉招待券",
+  "Spend Vitality for rewards": "消耗体力领取奖励",
+  "Claims Check-In Incentives in the final room (2× if enough Vitality, else 1×) before checking out. Never spends top-up items.":
+    "退房前在最后一个房间领取入住奖励（体力够就领 2 倍，否则 1 倍）。绝不使用体力补充道具。",
+  "Mute in background": "后台静音",
+  "Mutes Silver Palace automatically when you Alt-Tab away and unmutes when you return. Works without restarting the game.":
+    "切到其他窗口时自动将白银之城静音，切回时恢复声音。无需重启游戏。",
+  "Muted": "已静音",
   "Doubled Chips first, then gold, purple, blue. Off: leaves shops without buying.": "先买翻倍的筹码，再按金、紫、蓝品质购买。关闭则不购买直接离开。",
   "Camera": "镜头",
   "Free camera pitch": "解锁镜头俯仰",

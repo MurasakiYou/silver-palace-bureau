@@ -27,3 +27,49 @@ test("state() surfaces the runner's room progress, vouchers and items bought", (
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Spend Vitality is off by default and passed to the launcher only when on", async () => {
+  const Settings = require("../src/main/settings");
+  assert.strictEqual(Settings.DEFAULTS.hilbertSpendVitality, false);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hilbert-"));
+  const calls = [];
+  const h = hilbertBot(root, root, () => {}, async (exe, args) => { calls.push(args); return 0; });
+  try {
+    await h.start({});
+    await h.start({ spendVitality: true });
+    assert.ok(!calls[0].includes("--spend-vitality"));
+    assert.ok(calls[1].includes("--spend-vitality"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Combat Assist stays out while Hilbert's Hotel is still launching (UAC, no pid.txt yet)", async () => {
+  const combatBot = require("../src/main/combat-bot");
+  const Settings = require("../src/main/settings");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hilbert-"));
+  let finish = null;
+  const h = hilbertBot(root, root, () => {}, () => new Promise((r) => { finish = r; }));
+  const s = { ...Settings.DEFAULTS, combatEnabled: true }; // off by default in the public build
+  const combat = { st: { available: true, running: false, enabled: true, toggledAt: 0 }, starts: 0 };
+  combat.state = () => ({ ...combat.st });
+  combat.start = async () => { combat.starts++; combat.st.running = true; return combat.state(); };
+  const { keep } = combatBot("nowhere", root);
+  try {
+    const started = h.start({}); // hilbert:start stopped Combat Assist; the launcher waits on the UAC prompt
+    assert.strictEqual(h.state().running, false);
+    assert.strictEqual(h.state().starting, true);
+    assert.strictEqual(h.busy(), true);
+    await keep(s, (p) => Object.assign(s, p), { game: true, hilbert: h.busy() }, 1e6, combat);
+    assert.strictEqual(combat.starts, 0); // the old bug: restarted 0.3 s after the click
+    assert.strictEqual((await h.start({})).starting, true); // a second click starts no second launcher
+
+    finish(0); // no run after all: Combat Assist comes back
+    await started;
+    assert.strictEqual(h.busy(), false);
+    await keep(s, (p) => Object.assign(s, p), { game: true, hilbert: h.busy() }, 1e6 + 20e3, combat);
+    assert.strictEqual(combat.starts, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

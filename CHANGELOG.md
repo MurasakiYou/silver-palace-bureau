@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 · 2026-12-18
+
+Tested on Silver Palace 1.0.1.11 (global PC client).
+
+- **Mute in background** (Interface): mutes Silver Palace while another window is in front and unmutes when you come back.
+  Uses the same Windows volume control as the Volume Mixer; no game files, no game memory. The game is unmuted again
+  when you switch it off, when the game closes and when the Bureau quits (even if it crashes).
+- **Combat Assist**: also answers Xbox and PlayStation Parry / Dodge prompts; recognises fights without the Casual Mode
+  badge (open-world fights) by the Lock-On / Dodge / Parry hints, also against bright backgrounds; presses Basic Attack
+  again after a Parry or Dodge so combos go on; a manual click no longer leaves the attack released.
+- **Hilbert's Hotel**: picks reward cards by key and only confirms once the button is lit; walks through doors without
+  circling (fixed turn rate, backs off swung-open doors); ignores the bonus door in the last room. New option **Spend
+  Vitality for rewards** (off by default): claims the Check-In Incentives in the last room before checking out, never using
+  top-up items. Combat Assist no longer restarts while Hilbert's Hotel is still starting.
+
 ## 1.2.0 · 2026-12-17
 
 Tested on Silver Palace 1.0.1.11 (global PC client).

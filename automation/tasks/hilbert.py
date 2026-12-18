@@ -10,7 +10,9 @@ Completes a Hilbert's Hotel run end-to-end once you are inside the Hotel lobby/f
      scrolling down for Mementos), then leaves for the doors (--skip-shop: leave without buying).
   5. Next-room navigation: locates official doorway markers (Boss > Battle > Event > Shop > Elite),
      steers camera to center the chosen door, and walks straight through (never presses F near doors).
-  6. Results screen ("Check Out" / "Cancel Room"): clicks Exit (never Try Again) and pops a desktop toast.
+  6. Last room: with --spend-vitality, claims the Check-In Incentives once (2x if the Vitality allows, else 1x; the
+     Vitality top-up is only ever closed), then Check Out. Without it, Give Up on that popup.
+  7. Results screen ("Check Out" / "Cancel Room"): clicks Exit (never Try Again) and pops a desktop toast.
   Unknown screens are logged and snapshotted to <log dir>/snaps/.
 
 Controls:
@@ -55,13 +57,16 @@ from automation.tasks.hilbert_vision import (
     ASSETS_DIR as HILBERT_ASSETS,
     CARD_CLICK_Y,
     CARD_CONFIRM_XY,
+    CARD_KEYWORDS,
     CARD_SLOTS_X,
+    DOOR_Y0,
     EVENT_DIALOGUE_XY,
     TIER_NAMES,
     BeaconTarget,
     DoorTarget,
     HilbertObservation,
     HilbertVision,
+    OcrBox,
     RewardCard,
     ShopCard,
     ShopScan,
@@ -79,28 +84,41 @@ BATTLE_GRACE_S = 2.5   # battle cues may vanish this long (OCR dropout, camera s
 MIN_BATTLE_S = 5.0     # shorter "battles" are not counted as cleared rooms
 SHOP_CLOSE_XY = (0.961, 0.057)  # Store's top-right close button (real 2000x1125 capture)
 DOOR_MOMENTUM_S = 2.5  # keep walking this long after the door label scrolls off the top, right at the archway
+# ... this long when the label was last seen high (a close door: its label leaves the top edge a few steps early)
+DOOR_MOMENTUM_HIGH_S, DOOR_HIGH_Y = 5.5, 0.22
 # Shop visit caps, so it always ends: items bought, failed buys/reads, shop ticks, scrolls without a buy in between.
 SHOP_MAX_BUYS, SHOP_MAX_FAILS, SHOP_MAX_TICKS, SHOP_MAX_SCROLLS = 25, 2, 80, 3
 SHOP_MAX_PROMPTS = 3          # F presses on the clerk's "Purchase" per room (F may hit "Restore HP" first)
 SHOP_SCROLL_XY = (0.35, 0.50)  # over the Store's item list
 SHOP_SCROLL_NOTCHES = 10      # wheel notches to reach the list's top or bottom
 # Unfocused game: menus are driven with PostMessageW to its window only (never SendInput, the user is in another app).
-BG_MENU_STATES = ("card_select", "shop", "event", "dismiss", "settlement", "pause_menu", "tally_confirm", "start_prompt")
+BG_MENU_STATES = ("card_select", "shop", "event", "dismiss", "settlement", "pause_menu", "tally_confirm", "start_prompt",
+                  "redeem_popup", "stamina_topup")
 BG_STALL_TICKS = 2  # background actions in a row that changed nothing: Slate may ignore unfocused clicks
 FOCUS_NEEDED = "Menu needs focus — refocus Silver Palace to continue"
 # The game turns its camera by raw mouse input only (no keyboard camera keys: docs/GAME.md, "Camera keys"), so an
 # unfocused game can walk straight at a lined-up door but not turn.
 FOCUS_TURN = "Turning the camera needs focus — refocus Silver Palace to go on"
-# Camera turns, in view widths. shortcut: counts per view width starts from coffee.py's ~0.85 px per count at 2560 and
-# the 19:00 run's circles (2400), then each door steer re-measures it (_calibrate, clamped 800..6000).
+# Camera turns, in view widths. shortcut: fixed from coffee.py's ~0.85 px per count at 2560 and the 19:00 run's circles;
+# re-measuring it from two steers read 0.01..0.02 OCR jitter as turn rate (5346, 2.2x overshoots in the 23:00 run).
 TURN_COUNTS_PER_VIEW, TURN_CHUNK = 2400, 30  # mouse counts per view width; counts per 10 ms step (a smooth turn)
 SCAN_STEP, SCAN_STEPS = 0.45, 9  # look-around step (views overlap, no label skipped) and steps per full turn
 TURN_AWAY = 1.25                 # about 110 degrees: off a wall the last walk could not pass
-STEER_GAIN, DOOR_TOL, BEACON_TOL = 0.7, 0.08, 0.055
+# Doors are walked through dead centre: at 0.08 the character grazed the frame and the swung-open door leaf (23:00 run).
+STEER_GAIN, DOOR_TOL, BEACON_TOL = 0.7, 0.04, 0.055
+DOOR_TOL_CLOSE, DOOR_CLOSE_Y = 0.025, 0.30  # tighter once the label is high on screen (the door is close)
+UNSTICK_S = 0.45  # blocked at a door: back off, then side-step, this long each
 # A walk burst that leaves the view above the character this unchanged (mean grey difference, 96x28) was blocked.
 # shortcut: a guess (blocked ~1, free walking well above); the log prints the value under 6, tune it from a live run.
 WALK_STILL_DIFF = 2.5
-CARD_SETTLE_S = 0.65  # cards fly in for about 0.6 s; Confirm stays grey and picks do not take meanwhile
+CARD_SETTLE_S = 0.65  # cards fly in for about 0.6 s and Timer_BanConfirm ignores Confirm for 0.5 s
+# After Confirm the picked card flies off for 5..8 s with Confirm hidden (HideButton): nothing is sent meanwhile.
+CARD_CLOSING_HOLD_S = 8.5
+CARD_CONFIRM_RETRY_S = 2.0  # Confirm still lit this long after F: click it
+CARD_BLIND_TRIES = 4        # picks that never lit Confirm (brightness misread?): confirm anyway while it shows
+DISMISS_SETTLE_S = 1.0      # reward tips / the Catalyst bonus "Click anywhere to close.": let the animation end first
+REDEEM_SEARCH_S = 60.0      # last room: look this long for the Check-In Incentives before checking out
+REDEEM_WAIT_S = 4.0         # after a Claim click: wait this long for the game (reward tip or Vitality top-up)
 
 
 def _view_thumb(frame: np.ndarray) -> np.ndarray:
@@ -109,6 +127,15 @@ def _view_thumb(frame: np.ndarray) -> np.ndarray:
     h, w = frame.shape[:2]
     band = cv2.cvtColor(frame[int(h * 0.04):int(h * 0.30), int(w * 0.25):], cv2.COLOR_BGR2GRAY)
     return cv2.GaussianBlur(cv2.resize(band, (96, 28), interpolation=cv2.INTER_AREA), (3, 3), 0)
+
+
+def _card_sig(obs: HilbertObservation) -> tuple:
+    """Which card set is on screen: the screen title and each card's quality and level."""
+    return next((k for k in CARD_KEYWORDS if k in obs.ocr), ""), tuple((c.slot, c.tier, c.level) for c in obs.cards)
+
+
+def _door_tol(door: DoorTarget) -> float:
+    return DOOR_TOL_CLOSE if door.ny < DOOR_CLOSE_Y else DOOR_TOL
 
 
 def _notify_toast(title: str, message: str) -> None:
@@ -138,6 +165,7 @@ class HilbertRunner:
         auto_checkout: bool = True,
         allow_background_combat: bool = True,
         auto_shop: bool = True,
+        spend_vitality: bool = False,
         dry_run: bool = False,
         no_game: bool = False,
         start_enabled: bool = True,
@@ -149,6 +177,7 @@ class HilbertRunner:
         self.auto_checkout = auto_checkout
         self.allow_background_combat = allow_background_combat
         self.auto_shop = auto_shop
+        self.spend_vitality = spend_vitality
         self.dry_run = dry_run
         self.no_game = no_game
         self.max_steps = max_steps
@@ -215,8 +244,25 @@ class HilbertRunner:
         self._thumb: np.ndarray | None = None      # view above the character, this tick
         self._walk_from: np.ndarray | None = None  # ... when the last walk burst started
         self._turn_sign = 1
-        self._counts_per_view = float(TURN_COUNTS_PER_VIEW)
-        self._last_steer: tuple[str, float, float] | None = None  # (door kind, label x, view widths turned)
+        self._turn_from: np.ndarray | None = None  # view before the last look-around turn
+        self._turn_dead = False                    # ... which changed nothing: the game may not have the mouse
+        self._turn_snapped = 0.0
+        self._door_seen_y = 1.0
+        self._door_shown = False
+        # Card picks: Confirm sent, the screen closing (see the card_select branch).
+        self._card_closing_until = 0.0
+        self._card_confirmed_at = 0.0
+        self._card_hidden = False
+        self._picked_sig: tuple = ()
+        self._dismiss_since = 0.0
+        self._dismiss_clicked = 0.0
+        # Check-In Incentives (last room): one claim per run at most.
+        self._redeem_done = False
+        self._redeem_step = ""       # "2x" / "1x": the last Claim clicked
+        self._redeem_clicks = 0
+        self._redeem_clicked_at = 0.0
+        self._redeem_topup = False   # the last Claim opened the Vitality top-up (not enough Vitality)
+        self._redeem_search_since = 0.0
 
     def _release_all(self) -> None:
         if self._w_held:
@@ -276,6 +322,7 @@ class HilbertRunner:
             "avoidElite": self.avoid_elite,
             "autoCheckout": self.auto_checkout,
             "autoShop": self.auto_shop,
+            "spendVitality": self.spend_vitality,
             "updatedAt": time.strftime("%H:%M:%S"),
         }
         tmp = self.status_file.with_suffix(".tmp")
@@ -313,18 +360,49 @@ class HilbertRunner:
             if obs.state in SNAP_STATES:
                 self._save_snap(obs.state, frame, obs)
             self._last_state = obs.state
-            self._unknown_since = now if obs.state == "unknown" else 0.0
+            self._unknown_since = now if obs.state in ("unknown", "select_door") else 0.0
             self._unknown_logged = self._unknown_snapped = 0.0
             self._unknown_escs = 0
-        if obs.state != "unknown":
+        if obs.state == "select_door" and (obs.door is not None) != self._door_shown:
+            self._door_shown = obs.door is not None
+            if obs.door:
+                logging.info("door seen: kind=%s nx=%.2f ny=%.2f", obs.door.kind, obs.door.nx, obs.door.ny)
+            else:
+                logging.info("door lost")
+            self._unknown_since, self._unknown_logged, self._unknown_snapped = now, 0.0, 0.0
+        elif obs.state != "select_door":
+            self._door_shown = False
+        self._check_turn(obs, frame)
+        # Long stretches with nothing to do: an unknown screen, or a door search that finds no door.
+        searching = obs.state == "select_door" and obs.door is None
+        if obs.state != "unknown" and not searching:
             return
         stuck = now - self._unknown_since
-        if stuck >= UNKNOWN_SNAP_S and now - self._unknown_snapped >= 20.0:
+        first_log, first_snap = (5.0, 20.0) if searching else (UNKNOWN_SNAP_S, UNKNOWN_SNAP_S)
+        if stuck >= first_snap and now - self._unknown_snapped >= 20.0:
             self._unknown_snapped = now
-            self._save_snap("unknown", frame, obs)
-        if stuck >= UNKNOWN_SNAP_S and now - self._unknown_logged >= 5.0:
+            self._save_snap(obs.state, frame, obs)
+        if stuck >= first_log and now - self._unknown_logged >= 5.0:
             self._unknown_logged = now
-            logging.info("stuck in unknown %.0fs (menu=%s) | %s", stuck, obs.menu, obs.ocr[:240])
+            logging.info("stuck in %s %.0fs (menu=%s%s) | %s", obs.state, stuck, obs.menu, ", no door" if searching else "",
+                         obs.ocr[:240])
+
+    def _check_turn(self, obs: HilbertObservation, frame: np.ndarray) -> None:
+        """A look-around turn that left the view unchanged: the mouse did not reach the game's camera (cursor not
+        captured, even when GetCursorInfo says hidden). _scan_room then clicks the view to give it back."""
+        before, self._turn_from = self._turn_from, None
+        if (before is None or self._thumb is None or before.shape != self._thumb.shape or obs.menu
+                or obs.state not in ("select_door", "find_target", "unknown")):
+            return
+        diff = float(cv2.absdiff(before, self._thumb).mean())
+        if diff >= WALK_STILL_DIFF:
+            return
+        self._turn_dead = True
+        logging.info("turn had no effect (view changed by %.1f): the game may not have the mouse", diff)
+        now = time.monotonic()
+        if now - self._turn_snapped >= 20.0:
+            self._turn_snapped = now
+            self._save_snap("turn_dead", frame, obs)
 
     def _battle_hysteresis(self, obs: HilbertObservation) -> HilbertObservation:
         """Keep fighting through short OCR dropouts; end the battle only on a real screen or a long gap."""
@@ -380,7 +458,6 @@ class HilbertRunner:
             time.sleep(0.12)
 
     def _walk_burst(self, duration: float, key: str = "w") -> None:
-        self._last_steer = None  # walking moves the labels too: no turn calibration across it
         if self.dry_run:
             return
         if self._bg_input:  # unfocused: the key goes to the game window only
@@ -402,7 +479,7 @@ class HilbertRunner:
     def _turn(self, views: float) -> int:
         """Turn the camera by `views` view widths (> 0: right) in small relative mouse steps; returns the counts.
         Never while unfocused: raw mouse input would go to the user's app."""
-        counts = int(round(views * self._counts_per_view))
+        counts = int(round(views * TURN_COUNTS_PER_VIEW))
         if self.dry_run or self._bg_input or not counts:
             return counts
         step = TURN_CHUNK if counts > 0 else -TURN_CHUNK
@@ -415,31 +492,14 @@ class HilbertRunner:
         time.sleep(0.08)  # let the view settle before the next capture
         return counts
 
-    def _steer_x(self, target_nx: float, tol: float = BEACON_TOL, kind: str = "") -> bool:
-        """Turn the camera toward target_nx (0..1). Returns True when centred within +-tol. kind: a door kind, so that
-        two steers in a row at the same door re-measure the turn rate."""
+    def _steer_x(self, target_nx: float, tol: float = BEACON_TOL) -> bool:
+        """Turn the camera toward target_nx (0..1). Returns True when centred within +-tol."""
         err = target_nx - 0.50
-        last, self._last_steer = self._last_steer, None
         if abs(err) <= tol:
             return True
-        if self._bg_input:
-            return False
-        if kind and last and last[0] == kind:
-            self._calibrate(last[2], last[1] - target_nx)
-        self._turn(err * STEER_GAIN)
-        self._last_steer = (kind, target_nx, err * STEER_GAIN) if kind else None
+        if not self._bg_input:
+            self._turn(err * STEER_GAIN)
         return False
-
-    def _calibrate(self, asked: float, moved: float) -> None:
-        """Counts per view width from one steer: the label moved `moved` views for `asked` views turned."""
-        if abs(asked) < 0.05 or moved * asked <= 0:
-            return
-        ratio = min(1.5, max(0.67, moved / asked))
-        cpv = min(6000.0, max(800.0, self._counts_per_view / ratio))
-        if abs(cpv - self._counts_per_view) >= 50:
-            logging.info("turn calibration: turned %.2f, label moved %.2f -> %d counts per view width",
-                         asked, moved, cpv)
-        self._counts_per_view = cpv
 
     def _blocked(self) -> bool:
         """The last walk burst left the view above the character unchanged: something is in the way (a pillar or
@@ -574,11 +634,19 @@ class HilbertRunner:
         if obs.state != "select_door":
             self._walk_from = None  # a walk is judged on the next door-search tick only
         if obs.state != "card_select":
-            if self._card_pending:
-                self._card_pending = False
-                self.cards_picked += 1
-                logging.info("card confirmed #%d (next=%s)", self.cards_picked, obs.state)
+            self._count_card(obs.state)
             self._card_tries, self._card_waited = 0, False
+            if obs.state not in ("dismiss", "unknown"):
+                self._card_closing_until = 0.0  # the card screen is gone
+            elif self._card_closing_until:
+                self._card_hidden = True  # it changed: a card screen with Confirm again is a new set
+        if obs.state != "dismiss":
+            self._dismiss_since = 0.0
+        # A Claim click that opened no Vitality top-up and left the popup: the claim went through. One per run.
+        if (self._redeem_step and not self._redeem_done and not self._redeem_topup
+                and obs.state not in ("redeem_popup", "stamina_topup", "unknown")):
+            self._redeem_done = True
+            logging.info("Check-In Incentives claimed (%s; next=%s)", self._redeem_step, obs.state)
         if obs.state != "shop":
             self._shop_tries = 0
             if self._shop_visit is not None and obs.state not in ("dismiss", "unknown"):  # buy tips, fades
@@ -589,6 +657,7 @@ class HilbertRunner:
             if self._last_progress:
                 logging.info("progress %s -> %s: new room", self._last_progress, obs.progress)
                 self._shop_done, self._shop_prompts = False, 0
+                self._door_aligned = False  # no door momentum into the next room
             self._last_progress = obs.progress
         if obs.state in ("card_select", "event") or (obs.state == "start_prompt" and obs.interact_label not in ("purchase", "restore hp")):
             self._shop_done, self._shop_prompts = False, 0
@@ -623,42 +692,43 @@ class HilbertRunner:
             return None
 
         if obs.state == "dismiss":
+            # Reward tip, or the Catalyst bonus ("Click anywhere to close." over Btn_Continue, which ignores clicks
+            # until its slot animation ends): let it settle, then one click; F does nothing there.
             self._release_all()
             self._write_status("menu", "Closing reward tip")
-            self._click_norm(rect, *(obs.click_pos or (0.50, 0.86)))
+            if not self._dismiss_since:
+                self._dismiss_since = now
+            if now - self._dismiss_since >= DISMISS_SETTLE_S and now - self._dismiss_clicked >= 1.5:
+                self._dismiss_clicked = now
+                logging.info("dismiss: click to close (%s)", obs.detail)
+                self._click_norm(rect, *(obs.click_pos or (0.50, 0.86)))
+            time.sleep(0.4)
+            return None
+
+        if obs.state == "stamina_topup":
+            # Opened by a Claim without enough Vitality. It spends items: close it, never confirm.
+            self._release_all()
+            self._redeem_topup = True
+            if self._redeem_step != "2x":
+                self._redeem_done = True
+            self._write_status("menu", "Not enough Vitality: closing the top-up", force=True)
+            if now - self._last_esc >= 1.5:
+                self._last_esc = now
+                logging.info("Vitality top-up after Claim (%s): Esc, never confirm%s", self._redeem_step or "-",
+                             "" if self._redeem_step == "2x" else "; no more claims this run")
+                self._press("esc")
             time.sleep(0.6)
+            return None
+
+        if obs.state == "redeem_popup":
+            self._release_all()
+            self._redeem_step_on(obs, rect, now)
             return None
 
         if obs.state == "card_select":
             self._release_all()
             self._door_walks = self._door_searches = self._hourglass_steps = 0
-            if not self._card_waited:
-                # The cards fly in (~0.6 s, Confirm grey, picks ignored): act on the next, settled frame.
-                self._card_waited = True
-                self._write_status("card_select", "Waiting for the cards to settle", force=True)
-                time.sleep(CARD_SETTLE_S)
-                return None
-            self._card_tries += 1
-            best = best_reward(obs.cards)
-            # Best quality, then the higher catalyst level; key 1 on a tie, and after two picks that did not take
-            # (a missing third card, or a misread).
-            slot = best.slot if best and self._card_tries <= 2 else 1
-            why = (f"{TIER_NAMES[best.tier]}{f' Lv. {best.level}' if best.level else ''}" if best and slot == best.slot
-                   else "fallback")
-            self._write_status("card_select", f"Picking card {slot} ({why}, try {self._card_tries})", force=True)
-            # Click the card (keys 1/2/3 only work while the game's input device is the keyboard, docs/GAME.md), press
-            # its key too, then click Confirm. No F: if the screen is already closing, F would hit a world prompt.
-            self._click_norm(rect, CARD_SLOTS_X[slot - 1], CARD_CLICK_Y)
-            self._press(str(slot))
-            time.sleep(0.25)
-            confirm = obs.confirm_pos or CARD_CONFIRM_XY
-            self._click_norm(rect, *confirm)
-            how = f"clicked card + Confirm at ({confirm[0]:.2f}, {confirm[1]:.2f})"
-            self._card_pending = True
-            logging.info("card pick: key %d (%s; %s) + %s (try %d)", slot, why,
-                         " ".join(f"{c.slot}={TIER_NAMES[c.tier]}/Lv{c.level}" for c in obs.cards) or "no scan", how,
-                         self._card_tries)
-            time.sleep(1.0 if self._card_tries <= 4 else 3.0)
+            self._card_step(obs, rect, now)
             return None
 
         if obs.state == "shop":
@@ -698,6 +768,8 @@ class HilbertRunner:
             if obs.interact_label == "purchase":
                 self._shop_prompts += 1
             self._write_status("starting_room", f"Pressing F ({obs.interact_label})", force=True)
+            if obs.interact_label == "incentives":
+                self._write_status("starting_room", "Opening the Check-In Incentives", force=True)
             if obs.prompt_index:
                 # The stack selects its top row when it opens: wheel up to the top, then down to the wanted row.
                 logging.info("prompt stack: wheel to row %d/%d (%s)", obs.prompt_index + 1, obs.prompt_count, obs.interact_label)
@@ -711,7 +783,14 @@ class HilbertRunner:
         if obs.state == "find_target":
             # Rest / last room: no beacon to steer by, so look around until the NPC's F prompt shows.
             self._release_all()
-            self._scan_room(obs.detail)
+            if self._redeem_pending and obs.final_room:  # Check Out is held back meanwhile (classify redeem=True)
+                if not self._redeem_search_since:
+                    self._redeem_search_since = now
+                    logging.info("last room: looking for the Check-In Incentives before Check Out")
+                elif now - self._redeem_search_since > REDEEM_SEARCH_S:
+                    self._redeem_done = True
+                    logging.info("Check-In Incentives not found in %.0fs: going to Check Out", REDEEM_SEARCH_S)
+            self._scan_room(obs.detail, rect)
             return None
 
         if obs.state == "approach_hourglass":
@@ -728,28 +807,30 @@ class HilbertRunner:
         if obs.state == "select_door":
             self._release_all()
             if self._blocked():
-                if obs.door:
-                    self._unstick()  # a rope or a pillar between us and the door: side-step
+                if obs.door or self._door_aligned:
+                    # The doorframe or the swung-open door leaf (23:00 run), a rope or a pillar: back off, side-step.
+                    self._unstick(obs.door, at_door=True)
+                    self._door_aligned = False  # no momentum walk into it again
                 else:
                     self._turn_away()
                 return None
             if obs.door:
                 self._door_searches = 0
-                self._door_seen_at = now
+                self._door_seen_at, self._door_seen_y = now, obs.door.ny
                 self._write_status("navigating", f"Heading to {obs.door.kind} door", force=True)
-                self._door_aligned = self._steer_x(obs.door.nx, tol=DOOR_TOL, kind=obs.door.kind)
+                self._door_aligned = self._steer_x(obs.door.nx, tol=_door_tol(obs.door))
                 if self._door_aligned:
                     self._door_walks += 1
                     # Never press F near doors (grapple hook prompt!); walk straight through
                     self._walk_burst(0.7, "w")
                     if self._door_walks >= 12:
-                        self._unstick()
-            elif self._door_aligned and now - self._door_seen_at < DOOR_MOMENTUM_S:
+                        self._unstick(obs.door, at_door=True)
+            elif self._door_aligned and now - self._door_seen_at < self._door_momentum:
                 self._write_status("navigating", "Walking through the door")
                 self._walk_burst(0.7, "w")
             else:
                 self._door_aligned = False
-                self._scan_room("Scanning room for next door")
+                self._scan_room("Scanning room for next door", rect)
             return None
 
         # Unknown: loading fade, door crossing, or a screen we do not know.
@@ -768,8 +849,115 @@ class HilbertRunner:
                 self._press("esc")
             time.sleep(0.4)
             return None
-        self._scan_room(f"Nothing recognised for {stuck:.0f}s: looking around")
+        self._scan_room(f"Nothing recognised for {stuck:.0f}s: looking around", rect)
         return None
+
+    def _count_card(self, next_state: str) -> None:
+        if self._card_pending:
+            self._card_pending = False
+            self.cards_picked += 1
+            logging.info("card confirmed #%d (next=%s)", self.cards_picked, next_state)
+
+    def _card_step(self, obs: HilbertObservation, rect: tuple[int, int, int, int], now: float) -> None:
+        """One card-pick step, keyboard first: the best card's key (1/2/3), then F once Confirm is lit. The OS cursor
+        stays put while keys work (a click would leave it parked over the world); the card is clicked from the second
+        try (keys only work while the game's input device is the keyboard). After F the screen closes for 5..8 s with
+        Confirm hidden: nothing is sent and no try counted until it is gone or a new set flies in."""
+        tag = "bg" if self._bg_input else "fg"
+        sig = _card_sig(obs)
+        if now < self._card_closing_until:
+            if not obs.confirm_visible:
+                self._card_hidden = True
+                self._write_status("card_select", "Card picked: the screen is closing")
+                time.sleep(0.3)
+                return
+            if not self._card_hidden and sig == self._picked_sig:  # Confirm still up right after F
+                if obs.confirm_enabled and now - self._card_confirmed_at >= CARD_CONFIRM_RETRY_S:
+                    confirm = obs.confirm_pos or CARD_CONFIRM_XY
+                    logging.info("card pick: Confirm still lit after F: clicking it at (%.2f, %.2f) [%s]", *confirm, tag)
+                    self._click_norm(rect, *confirm)
+                    self._card_confirmed_at, self._card_closing_until = now, now + CARD_CLOSING_HOLD_S
+                time.sleep(0.3)
+                return
+            logging.info("card pick: a new card set (%s) [%s]", obs.detail, tag)
+            self._count_card("card_select")
+            self._card_closing_until, self._card_tries, self._card_waited = 0.0, 0, False
+        if not self._card_waited:
+            # The cards fly in (~0.6 s) and Timer_BanConfirm ignores Confirm for 0.5 s: act on the next, settled frame.
+            self._card_waited = True
+            self._write_status("card_select", "Waiting for the cards to settle", force=True)
+            time.sleep(CARD_SETTLE_S)
+            return
+        if self._card_tries and (obs.confirm_enabled or (obs.confirm_visible and self._card_tries >= CARD_BLIND_TRIES)):
+            logging.info("card pick: Confirm by F%s (try %d) [%s]", "" if obs.confirm_enabled else " (Confirm not lit)",
+                         self._card_tries, tag)
+            self._write_status("card_select", "Confirming the card", force=True)
+            self._press("f")
+            self._card_pending, self._picked_sig, self._card_hidden = True, sig, False
+            self._card_confirmed_at, self._card_closing_until = now, now + CARD_CLOSING_HOLD_S
+            time.sleep(0.5)
+            return
+        self._card_tries += 1
+        best = best_reward(obs.cards)
+        # Best quality, then the higher catalyst level; key 1 on a tie, and after two picks that did not take
+        # (a missing third card, or a misread).
+        slot = best.slot if best and self._card_tries <= 2 else 1
+        why = (f"{TIER_NAMES[best.tier]}{f' Lv. {best.level}' if best.level else ''}" if best and slot == best.slot
+               else "fallback")
+        self._write_status("card_select", f"Picking card {slot} ({why}, try {self._card_tries})", force=True)
+        self._press(str(slot))
+        how = "key"
+        if self._card_tries >= 2:  # the key did not light Confirm (gamepad input device?): click the card too
+            self._click_norm(rect, CARD_SLOTS_X[slot - 1], CARD_CLICK_Y)
+            how = "key + clicked card"
+        logging.info("card pick: key %d (%s; %s) %s (try %d) [%s]", slot, why,
+                     " ".join(f"{c.slot}={TIER_NAMES[c.tier]}/Lv{c.level}" for c in obs.cards) or "no scan", how,
+                     self._card_tries, tag)
+        time.sleep(0.35 if self._card_tries <= 4 else 2.0)
+
+    @property
+    def _redeem_pending(self) -> bool:
+        return self.spend_vitality and not self._redeem_done
+
+    def _redeem_step_on(self, obs: HilbertObservation, rect: tuple[int, int, int, int], now: float) -> None:
+        """Check-In Incentives popup: Claim (2x), else Claim (1x) once 2x opened the Vitality top-up; Give Up when
+        Vitality is off, used, short for both, or nothing is claimable. Never two claims in a run."""
+        if not self._redeem_pending:
+            self._write_status("menu", "Check-In Incentives: Give Up", force=True)
+            if obs.give_up_pos:
+                logging.info("Check-In Incentives: Give Up at (%.2f, %.2f)%s", *obs.give_up_pos,
+                             "" if self.spend_vitality else " (Spend Vitality is off)")
+                self._click_norm(rect, *obs.give_up_pos)
+            elif now - self._last_esc >= 1.5:
+                self._last_esc = now
+                logging.info("Check-In Incentives: Give Up not read: Esc")
+                self._press("esc")
+            time.sleep(0.8)
+            return
+        if self._redeem_topup:  # the last Claim needed more Vitality than there is
+            self._redeem_topup = False
+            step = "1x" if self._redeem_step == "2x" else ""
+        elif self._redeem_step:  # clicked; no reward tip and no top-up yet
+            if now - self._redeem_clicked_at < REDEEM_WAIT_S:
+                self._write_status("menu", f"Check-In Incentives: claiming ({self._redeem_step})")
+                time.sleep(0.4)
+                return
+            step = self._redeem_step if self._redeem_clicks < 2 else ""  # the click missed: once more
+        else:
+            step = "2x" if obs.claim_2x_pos else "1x"
+        pos = obs.claim_2x_pos if step == "2x" else obs.claim_1x_pos if step == "1x" else None
+        if pos is None:
+            self._redeem_done = True
+            logging.info("Check-In Incentives: nothing more to claim (%s)", obs.detail)
+            self._redeem_step_on(obs, rect, now)  # Give Up
+            return
+        self._redeem_clicks = self._redeem_clicks + 1 if step == self._redeem_step else 1
+        self._redeem_step, self._redeem_clicked_at = step, now
+        logging.info("Check-In Incentives: Claim (%s) at (%.2f, %.2f), click %d (%s)", step, *pos, self._redeem_clicks,
+                     obs.detail)
+        self._write_status("menu", f"Check-In Incentives: Claim ({step})", force=True)
+        self._click_norm(rect, *pos)
+        time.sleep(1.0)
 
     def _shop_step(self, obs: HilbertObservation, rect: tuple[int, int, int, int]) -> bool:
         """One step of spending the vouchers, best quality first. An item takes two ticks: click its card, then click
@@ -854,7 +1042,10 @@ class HilbertRunner:
         BG_STALL_TICKS actions in a row left the screen unchanged (UE may ignore some unfocused clicks); a tick that
         sent nothing (the card settle wait) is no such action."""
         scan = obs.shop
-        sig = (obs.state, obs.ocr, scan and (scan.balance, scan.selected_price, scan.buy_enabled))
+        if obs.state == "card_select":  # its OCR flickers between frames; the cards and Confirm do not
+            sig = (obs.state, obs.confirm_enabled, tuple((c.slot, c.tier, c.level) for c in obs.cards))
+        else:
+            sig = (obs.state, obs.ocr, scan and (scan.balance, scan.selected_price, scan.buy_enabled))
         if sig != self._bg_sig:
             self._bg_stalls = 0
         elif self._bg_acted:
@@ -879,8 +1070,8 @@ class HilbertRunner:
         """Unfocused, W can go by PostMessageW but nothing turns the camera: walk only at a lined-up door or beacon."""
         if obs.state == "select_door":
             if obs.door:
-                return abs(obs.door.nx - 0.5) <= DOOR_TOL
-            return self._door_aligned and time.monotonic() - self._door_seen_at < DOOR_MOMENTUM_S
+                return abs(obs.door.nx - 0.5) <= _door_tol(obs.door)
+            return self._door_aligned and time.monotonic() - self._door_seen_at < self._door_momentum
         return obs.state == "approach_hourglass" and obs.beacon is not None and abs(obs.beacon.nx - 0.5) <= BEACON_TOL
 
     def _bg_tick(self, hwnd: int, rect: tuple[int, int, int, int], frame: np.ndarray) -> str | None:
@@ -892,7 +1083,7 @@ class HilbertRunner:
         fighting = self._in_battle
         obs = self._door_lock(self._battle_hysteresis(self.vision.classify(
             frame, cursor_visible=not fighting, prefer_safe_doors=self.avoid_elite,
-            shop_prompt=self._shop_prompt, door_search=bool(self._cleared))))
+            shop_prompt=self._shop_prompt, door_search=bool(self._cleared), redeem=self._redeem_pending)))
         self._note_state(obs, frame)
         if fighting and not self._in_battle:
             return None  # the battle just ended on a world read of what may be a menu: read it as one next tick
@@ -921,17 +1112,25 @@ class HilbertRunner:
         else:
             inputs.scroll(sx, sy, notches)
 
-    def _unstick(self) -> None:
-        """Side-step past whatever blocks the way. Never S: it turns the character round to run at the camera."""
-        logging.info("stall recovery: side-step %s", self._strafe)
-        self._walk_burst(0.3, self._strafe)
+    def _unstick(self, door: DoorTarget | None = None, at_door: bool = False) -> None:
+        """Get past whatever blocks the way. At a door (the doorframe or the swung-open door leaf, 23:00 run): a short
+        S to pull clear, then a side-step toward the doorway's middle (the side its label is on), and the next ticks
+        re-centre and walk on. Elsewhere a side-step only: a long S turns the character round to run at the camera."""
+        if at_door:
+            side = ("a" if door.nx < 0.5 else "d") if door and abs(door.nx - 0.5) > 0.01 else self._strafe
+            logging.info("blocked at the door: back off, side-step %s%s", side, f" (label x {door.nx:.2f})" if door else "")
+            self._walk_burst(UNSTICK_S, "s")
+            self._walk_burst(UNSTICK_S, side)
+        else:
+            logging.info("stall recovery: side-step %s", self._strafe)
+            self._walk_burst(0.3, self._strafe)
         self._strafe = "d" if self._strafe == "a" else "a"
         self._door_walks = self._hourglass_steps = 0
 
-    def _recapture_cursor(self, rect: tuple[int, int, int, int]) -> None:
-        """World on screen but the OS cursor shows (focus came back without the game taking the mouse), so mouse
-        moves cannot turn the camera: click the middle of the view, at most every 3 s, and only if the cursor is
-        over the game (the user may be using it elsewhere)."""
+    def _recapture_cursor(self, rect: tuple[int, int, int, int], why: str = "cursor shown in world") -> None:
+        """World on screen but the OS cursor shows (focus came back without the game taking the mouse), or a turn
+        changed nothing, so mouse moves cannot turn the camera: click the middle of the view, at most every 3 s, and
+        only if the cursor is over the game (the user may be using it elsewhere)."""
         now = time.monotonic()
         if now - self._recapture_at < 3.0:
             return
@@ -940,22 +1139,32 @@ class HilbertRunner:
         ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
         x, y, w, h = rect
         if not (x <= pt.x < x + w and y <= pt.y < y + h):
-            logging.info("cursor shown in world but outside the game window: not clicking")
+            logging.info("%s but the cursor is outside the game window: not clicking", why)
             return
-        logging.info("cursor shown in world: clicking the view centre to give the mouse back to the game")
+        logging.info("%s: clicking the view centre to give the mouse back to the game", why)
         self._click_norm(rect, 0.50, 0.60)
 
-    def _scan_room(self, detail: str) -> None:
+    def _scan_room(self, detail: str, rect: tuple[int, int, int, int] | None = None) -> None:
         """Look around in steps of SCAN_STEP view widths (about 40 degrees: consecutive views overlap, so no label is
-        skipped); after a full turn with nothing found, walk on into the room."""
+        skipped); after a full turn with nothing found, walk on into the room. A step that turned nothing (see
+        _check_turn) first clicks the view to give the mouse back to the game."""
+        if self._turn_dead and rect is not None:
+            self._turn_dead = False
+            self._recapture_cursor(rect, "turn had no effect")
         self._door_searches += 1
-        self._last_steer = None
         self._write_status("navigating", detail)
         if self._door_searches <= SCAN_STEPS:
+            logging.info("look-around step %d/%d (%s)", self._door_searches, SCAN_STEPS, detail)
+            self._turn_from = None if self._bg_input else self._thumb
             self._turn(SCAN_STEP)
         else:
+            logging.info("look-around: full turn, walking on")
             self._door_searches = 0
             self._walk_burst(1.0, "w")
+
+    @property
+    def _door_momentum(self) -> float:
+        return DOOR_MOMENTUM_HIGH_S if self._door_seen_y < DOOR_HIGH_Y else DOOR_MOMENTUM_S
 
     def _door_lock(self, obs: HilbertObservation) -> HilbertObservation:
         """A room that showed "Select a room door to enter." stays in the door search until its "Progress N/M" moves
@@ -983,8 +1192,9 @@ class HilbertRunner:
 
     def run(self) -> str:
         logging.info(
-            "hilbert runner started (avoid_elite=%s checkout=%s bg_combat=%s shop=%s dry_run=%s no_game=%s)",
-            self.avoid_elite, self.auto_checkout, self.allow_background_combat, self.auto_shop, self.dry_run, self.no_game,
+            "hilbert runner started (avoid_elite=%s checkout=%s bg_combat=%s shop=%s spend_vitality=%s dry_run=%s "
+            "no_game=%s)", self.avoid_elite, self.auto_checkout, self.allow_background_combat, self.auto_shop,
+            self.spend_vitality, self.dry_run, self.no_game,
         )
         self._write_status("starting", "Looking for Silver Palace", force=True)
         steps = 0
@@ -1056,7 +1266,7 @@ class HilbertRunner:
                 obs = self._door_lock(self._battle_hysteresis(
                     self.vision.classify(
                         frame, cursor_visible=cursor_vis, prefer_safe_doors=self.avoid_elite,
-                        shop_prompt=self._shop_prompt, door_search=bool(self._cleared),
+                        shop_prompt=self._shop_prompt, door_search=bool(self._cleared), redeem=self._redeem_pending,
                     )
                 ))
                 self._note_state(obs, frame)
@@ -1176,13 +1386,30 @@ def run_self_test() -> None:
                    ("Press anywhere to close", 430, 600, 0.7), ("Try Again", 800, 670, 0.8), ("Exit", 1100, 670, 0.8)])
     assert settle.state == "settlement" and near(settle.confirm_pos, 1130, 660), f"Settlement: {settle}"
     # The lobby's "Finish & Check Out" ends an ongoing run: recognised, never clicked.
-    lobby = menu([("Hilbert's Hotel", 60, 50, 0.9), ("Extend Stay", 900, 600, 0.8), ("Finish & Check Out", 860, 670, 0.8)])
+    lobby = menu([("Hilbert's Hotel", 60, 50, 0.9), ("Check-In Incentives", 900, 520, 0.7), ("Extend Stay", 900, 600, 0.8),
+                  ("Finish & Check Out", 860, 670, 0.8)])
     assert lobby.state == "entrance" and lobby.click_pos is None and lobby.confirm_pos is None, f"Lobby: {lobby}"
+
+    # 4b. Last room's Check-In Incentives popup: Give Up, Claim (1x), Claim (2x) left to right. The Vitality top-up a
+    #     Claim may open is its own state (only ever closed). cv2 has no "×": "x" stands in.
+    redeem_lines = [("Check-In Incentives", 480, 70, 0.9), ("Use Vitality to obtain Check-In Incentives.", 330, 160, 0.7),
+                    ("Weekly free rewards remaining: 2", 120, 560, 0.6), ("Give Up", 260, 640, 0.75),
+                    ("Claim (1x)", 590, 640, 0.75), ("Claim (2x)", 920, 640, 0.75)]
+    rp = menu(redeem_lines)
+    assert (rp.state == "redeem_popup" and near(rp.give_up_pos, 310, 630) and near(rp.claim_1x_pos, 650, 630)
+            and near(rp.claim_2x_pos, 980, 630)), f"Check-In Incentives popup: {rp}"
+    rp1 = menu(redeem_lines[:3] + [("Give Up", 400, 640, 0.75), ("Claim (1x)", 760, 640, 0.75)])
+    assert rp1.state == "redeem_popup" and rp1.claim_2x_pos is None and near(rp1.claim_1x_pos, 820, 630), f"1x only: {rp1}"
+    topup = menu([("Check-In Incentives", 480, 70, 0.9), ("Replenish Vitality", 500, 200, 0.9), ("Exchanges: 1", 520, 450, 0.7),
+                  ("Cancel", 420, 640, 0.8), ("Confirm", 780, 640, 0.8)])
+    assert topup.state == "stamina_topup" and topup.click_pos is None and topup.confirm_pos is None, f"Top-up: {topup}"
 
     # 5. Real card pick: title + tip + Refresh/Confirm buttons -> Confirm is the target.
     card = menu([("Select Catalysts", 60, 50, 0.9), ("Select 1 Catalyst.", 480, 120, 0.8),
                  ("Refresh", 800, 665, 0.8), ("Confirm", 1060, 665, 0.85)])
     assert card.state == "card_select" and near(card.confirm_pos, 1110, 655), f"Card select: {card}"
+    assert card.confirm_visible and not card.confirm_enabled, f"Dark Confirm read as lit: {card.detail}"
+    assert HilbertVision._find_button([OcrBox("FConfirm", 1, 0.894, 0.916, 0.86, 0.9, 0.93, 0.93)], ("confirm",)), "FConfirm"
     tip = menu([("Catalysts Obtained", 440, 200, 1.1), ("Click anywhere to close.", 430, 650, 0.8)])
     assert tip.state == "dismiss", f"Reward tip: {tip}"
     pause = menu([("Leave for Now", 520, 300, 0.9), ("End and Tally", 520, 380, 0.9), ("Settings", 520, 460, 0.9)])
@@ -1241,6 +1468,24 @@ def run_self_test() -> None:
     o = vis.classify(ui(fin + [("Check Out", 700, 450, 0.7)], bg=base))
     assert (o.state, o.interact_label) == ("start_prompt", "check out"), f"Check Out prompt: {o}"
     assert vis.classify(ui(fin, bg=base)).state == "find_target", "Last room without its prompt"
+    # Room 12/12: its optional bonus-challenge door is no next door, in a door search too (the lock from room 11).
+    bonus = ui(fin + [("(Optional) Select a room door to enter,", 20, 266, 0.4), ("and take on a bonus challenge.", 20, 286, 0.4),
+                      ("Battle", 620, 225, 0.6)], bg=base)
+    for ds in (False, True):
+        o = vis.classify(bonus, door_search=ds)
+        assert o.state == "find_target" and o.final_room and o.door is None, f"Bonus door taken (door_search={ds}): {o}"
+    o = vis.classify(ui([("(Optional) Select a room door to enter,", 20, 205, 0.4), ("and take on a bonus challenge.", 20, 225, 0.4),
+                         ("Battle", 620, 225, 0.6)], bg=base))
+    assert o.state == "find_target" and o.final_room, f"Bonus line alone: {o}"
+    # The Check-In Incentives prompt: taken first while the runner wants it (Check Out held back), else never; in a
+    # stack with Check Out the wanted row's index.
+    inc = ui(fin + [("Check-In Incentives", 700, 420, 0.7), ("Check Out", 700, 470, 0.7)], bg=base)
+    o = vis.classify(inc, redeem=True)
+    assert (o.state, o.interact_label, o.prompt_index, o.prompt_count) == ("start_prompt", "incentives", 0, 2), f"Redeem: {o}"
+    o = vis.classify(inc)
+    assert (o.state, o.interact_label, o.prompt_index, o.prompt_count) == ("start_prompt", "check out", 1, 2), f"No redeem: {o}"
+    o = vis.classify(ui(fin + [("Check Out", 700, 450, 0.7)], bg=base), redeem=True)
+    assert o.state == "find_target" and o.final_room, f"Check Out taken before the incentives: {o}"
 
     # 6e. Random Event panel (UMG_WP_AdventurePanel_V2): options column on the right, dialogue at the bottom centre.
     ev = menu([("Random Event", 60, 50, 0.9), ("Progress", 40, 120, 0.6), ("Accept the deal", 930, 340, 0.7),
@@ -1345,6 +1590,16 @@ def run_self_test() -> None:
     if img is not None:
         o = vis.classify(img)
         assert not o.menu and o.state != "event", f"Event room entrance: {o}"
+    # Confirm lit only once a card is selected (230957, "FConfirm"); dark (231225); hidden mid-animation (231127).
+    for name, lit, shown in (("card_confirm_on.jpg", True, True), ("card_confirm_off.jpg", False, True),
+                             ("card_hidden.jpg", False, False)):
+        img = real_img(name)
+        if img is None:
+            continue
+        o = vis.classify(img, cursor_visible=True)
+        assert (o.state, o.confirm_enabled, o.confirm_visible) == ("card_select", lit, shown), f"{name}: {o.detail}"
+        assert not lit or near(o.confirm_pos, 1145, 660), f"{name}: FConfirm not read: {o.confirm_pos}"
+        regress.append(f"{name} Confirm {'lit' if lit else 'shown' if shown else 'hidden'}")
     for name, slot in (("card_settled.jpg", 1), ("card_anim.jpg", 2), ("card_privilege_anim.jpg", 1)):
         img = real_img(name)  # 185609 settled, 185645 flying in ("Lv. 1 > Lv. 2" in the middle), 190414 Privilege Cards
         if img is None:
@@ -1354,7 +1609,7 @@ def run_self_test() -> None:
         anim_obs = o if name == "card_anim.jpg" else anim_obs
         regress.append(f"{name} slot {slot}")
 
-    # 8. Runner actions: shops get Esc then the close button, card picks get 1 + Confirm/F; no other click.
+    # 8. Runner actions: shops get Esc then the close button, card picks the key then F once Confirm is lit.
     sleep, live = time.sleep, Path(tempfile.mkdtemp())
     runner = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
     clicks: list[tuple[float, float]] = []
@@ -1447,29 +1702,112 @@ def run_self_test() -> None:
         assert runner.vouchers == 14, f"Voucher status: {runner.vouchers}"
         runner._click_norm = lambda rect, nx, ny: clicks.append((round(nx, 3), round(ny, 3)))
         keys.clear()
-        # Card picks: the first frame only waits for the cards to settle; then click the card, its key, Confirm (the
-        # default spot when OCR did not read it); never F.
-        runner._act_on_observation(HilbertObservation("card_select", menu=True), 0, rect)
+        # Card picks, keyboard first: the first frame waits for the cards to settle; then the best card's key (no click:
+        # the OS cursor stays put); F once Confirm is lit; nothing at all while the screen closes (Confirm hidden).
+        def card_obs(lit: bool, shown: bool = True, cards: tuple = ()) -> HilbertObservation:
+            return HilbertObservation("card_select", menu=True, ocr="select catalysts", cards=list(cards),
+                                      confirm_enabled=lit, confirm_visible=shown, confirm_pos=CARD_CONFIRM_XY if shown else None)
+
+        runner._act_on_observation(card_obs(False), 0, rect)
         assert keys == [] and clicks == [], f"Card pick during the fly-in: {keys} {clicks}"
-        runner._act_on_observation(HilbertObservation("card_select", menu=True), 0, rect)
-        assert keys == ["1"] and clicks == [(CARD_SLOTS_X[0], CARD_CLICK_Y), CARD_CONFIRM_XY], f"Card, no Confirm box: {keys} {clicks}"
-        keys.clear(), clicks.clear()
-        runner._act_on_observation(card, 0, rect)
-        assert keys == ["1"] and clicks == [(CARD_SLOTS_X[0], CARD_CLICK_Y), tuple(round(v, 3) for v in card.confirm_pos)], \
-            f"Card: {keys} {clicks}"
+        runner._act_on_observation(card_obs(False), 0, rect)
+        assert keys == ["1"] and clicks == [], f"Card key: {keys} {clicks}"
+        runner._act_on_observation(card_obs(True), 0, rect)
+        assert keys == ["1", "f"] and clicks == [], f"Confirm by F once lit: {keys} {clicks}"
+        tries = runner._card_tries
+        for _ in range(4):  # the picked card flies off, Confirm hidden: no retry, no try counted
+            runner._act_on_observation(card_obs(False, shown=False), 0, rect)
+        assert keys == ["1", "f"] and clicks == [] and runner._card_tries == tries, f"Closing hold: {keys} {clicks}"
+        # A second set flies in (Confirm back): a new screen, the first pick counted.
+        set2 = (RewardCard(1, 2, 0), RewardCard(2, 4, 0), RewardCard(3, 2, 0))
+        runner._act_on_observation(card_obs(False, cards=set2), 0, rect)
+        assert runner.cards_picked == 1 and keys == ["1", "f"], f"New set: {runner.cards_picked} {keys}"
+        runner._act_on_observation(card_obs(False, cards=set2), 0, rect)
+        assert keys[-1] == "2" and clicks == [], f"New set, gold card: {keys} {clicks}"
+        # A key that did not light Confirm (gamepad input device?): the next try clicks the card too.
+        runner._act_on_observation(card_obs(False, cards=set2), 0, rect)
+        assert keys[-1] == "2" and clicks == [(CARD_SLOTS_X[1], CARD_CLICK_Y)], f"Card click fallback: {keys} {clicks}"
+        runner._act_on_observation(card_obs(True, cards=set2), 0, rect)
+        assert keys[-1] == "f", f"Second set Confirm: {keys}"
+        runner._act_on_observation(card_obs(True, cards=set2), 0, rect)  # Confirm still lit right after F: wait
+        assert keys[-1] == "f" and len(clicks) == 1, f"Confirm re-sent too early: {keys} {clicks}"
+        runner._card_confirmed_at -= CARD_CONFIRM_RETRY_S  # ... and 2 s later: F did not take, click Confirm
+        runner._act_on_observation(card_obs(True, cards=set2), 0, rect)
+        assert clicks[-1] == CARD_CONFIRM_XY and keys.count("f") == 2, f"Confirm retry: {keys} {clicks}"
         runner._act_on_observation(HilbertObservation("select_door", door=None), 0, rect)
-        assert runner.cards_picked == 1, "Card not counted once the screen closed"
+        assert runner.cards_picked == 2 and runner._card_closing_until == 0.0, "Card not counted once the screen closed"
         keys.clear(), clicks.clear()
         runner._act_on_observation(bless, 0, rect)
         runner._act_on_observation(bless, 0, rect)
-        assert keys == ["3"] and clicks[0] == (CARD_SLOTS_X[2], CARD_CLICK_Y), f"Gold card (slot 3) not picked: {keys} {clicks}"
+        assert keys == ["3"] and clicks == [], f"Gold card (slot 3) not picked: {keys} {clicks}"
         runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
-        if anim_obs is not None:  # real frame: Lv. 2 in the middle; Confirm (grey, not read) at its default spot
+        if anim_obs is not None:  # real frame: Lv. 2 in the middle; Confirm dark
             keys.clear(), clicks.clear()
             runner._card_waited = True
             runner._act_on_observation(anim_obs, 0, rect)
-            assert keys == ["2"] and clicks == [(CARD_SLOTS_X[1], CARD_CLICK_Y), CARD_CONFIRM_XY], f"card_anim: {keys} {clicks}"
+            assert keys == ["2"] and clicks == [], f"card_anim: {keys} {clicks}"
             runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
+        # Reward tips (and the Catalyst bonus' "Click anywhere to close."): one click after ~1 s, never F.
+        keys.clear(), clicks.clear()
+        tip_obs = HilbertObservation("dismiss", "Reward tip", menu=True, click_pos=(0.50, 0.86))
+        runner._act_on_observation(tip_obs, 0, rect)
+        assert clicks == [] and keys == [], f"Tip clicked before it settled: {clicks}"
+        runner._dismiss_since -= DISMISS_SETTLE_S
+        runner._act_on_observation(tip_obs, 0, rect)
+        runner._act_on_observation(tip_obs, 0, rect)
+        assert clicks == [(0.5, 0.86)] and keys == [], f"Tip: {clicks} {keys}"
+        runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
+
+        # Last room, Spend Vitality on: Claim (2x); the top-up it opens (not enough Vitality) is closed with Esc, never
+        # confirmed; Claim (1x); a top-up again: no more claims, Give Up.
+        def at(pos: tuple[float, float]) -> tuple[float, float]:
+            return round(pos[0], 3), round(pos[1], 3)
+
+        keys.clear(), clicks.clear()
+        runner.spend_vitality = True
+        runner._act_on_observation(rp, 0, rect)
+        assert clicks == [at(rp.claim_2x_pos)] and keys == [], f"Claim (2x): {clicks} {keys}"
+        runner._act_on_observation(topup, 0, rect)
+        assert keys == ["esc"] and len(clicks) == 1 and runner._redeem_pending, f"Top-up after 2x: {keys} {clicks}"
+        runner._act_on_observation(rp, 0, rect)
+        assert clicks[-1] == at(rp.claim_1x_pos), f"Claim (1x) after the 2x top-up: {clicks}"
+        runner._last_esc -= 2.0
+        runner._act_on_observation(topup, 0, rect)
+        assert keys == ["esc", "esc"] and not runner._redeem_pending, f"Top-up after 1x: {keys}"
+        runner._act_on_observation(rp, 0, rect)
+        assert clicks[-1] == at(rp.give_up_pos) and len(clicks) == 3, f"Give Up when short of Vitality: {clicks}"
+        # Enough Vitality: Claim (2x), the reward tip ends it; one claim per run, a later popup gets Give Up.
+        rr = HilbertRunner(no_game=True, dry_run=True, live_dir=live, spend_vitality=True)
+        rc: list[tuple[float, float]] = []
+        rk: list[str] = []
+        rr._click_norm, rr._press = (lambda rect, nx, ny: rc.append((round(nx, 3), round(ny, 3)))), rk.append
+        rr._act_on_observation(rp1, 0, rect)  # no 2x button (rate 1): 1x
+        assert rc == [at(rp1.claim_1x_pos)], f"Claim (1x) only: {rc}"
+        rr._act_on_observation(rp1, 0, rect)  # the game is still working on it: no second click
+        assert len(rc) == 1, f"Claim clicked twice: {rc}"
+        rr._act_on_observation(HilbertObservation("dismiss", "Reward tip", menu=True, click_pos=(0.5, 0.86)), 0, rect)
+        assert not rr._redeem_pending, "Claim not marked done after its reward tip"
+        rr._act_on_observation(rp, 0, rect)
+        assert rc[-1] == at(rp.give_up_pos) and rk == [], f"Second claim in a run: {rc} {rk}"
+        # Not found within REDEEM_SEARCH_S: Check Out after all.
+        last = HilbertObservation("find_target", "Last room: find the Check-In Incentives", final_room=True)
+        rr2 = HilbertRunner(no_game=True, dry_run=True, live_dir=live, spend_vitality=True)
+        rr2._act_on_observation(last, 0, rect)
+        assert rr2._redeem_pending and rr2._redeem_search_since, "Incentives search not started"
+        rr2._redeem_search_since -= REDEEM_SEARCH_S + 1
+        rr2._act_on_observation(last, 0, rect)
+        assert not rr2._redeem_pending, "Incentives search never gave up"
+        # Spend Vitality off: Give Up at once, nothing claimed.
+        off = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
+        oc: list[tuple[float, float]] = []
+        off._click_norm = lambda rect, nx, ny: oc.append((round(nx, 3), round(ny, 3)))
+        off._act_on_observation(rp, 0, rect)
+        assert oc == [at(rp.give_up_pos)], f"Spend Vitality off: {oc}"
+        for r in (rr, rr2, off):
+            r._win_cap.close()
+        runner.spend_vitality = False
+        keys.clear(), clicks.clear()
+
         # Door lock: a cleared room stays in the door search (never the hourglass finder: blue sconces) until its
         # Progress moves on or its objective asks for a target; a door crossing (no HUD) is left alone.
         lock = runner._door_lock
@@ -1493,7 +1831,9 @@ def run_self_test() -> None:
         assert wheels == [2, -1] and keys == ["f"], f"Prompt stack: {wheels} {keys}"
         runner._act_on_observation(HilbertObservation("find_target", "Rest room: find the healer"), 0, rect)
         assert keys == ["f"], f"Keys while looking for the healer: {keys}"
-        # Doors: walk when lined up, keep walking once the label scrolls off the top, side-step on a stall; never S.
+        # Doors: walk when lined up, keep walking once the label scrolls off the top; stuck at a door: back off (S),
+        # side-step toward the label's side; stuck at the hourglass: side-step only, never S.
+        assert DOOR_Y0 == 0.0, "Door tiles must start at the top edge (close doors)"
         walks.clear(), keys.clear(), clicks.clear()
         at_door = HilbertObservation("select_door", door=DoorTarget("shop", 0.53, 0.30, 0.99, 0))
         runner._act_on_observation(at_door, 0, rect)
@@ -1501,10 +1841,27 @@ def run_self_test() -> None:
         assert walks == ["w", "w"], f"Door walk + momentum: {walks}"
         for _ in range(12):
             runner._act_on_observation(at_door, 0, rect)
+        i = walks.index("s")
+        assert walks[i + 1] == "d" and walks.count("s") == 1, f"Door stall (label x 0.53: back off, then right): {walks}"
+        walks.clear()
         for _ in range(14):
             runner._act_on_observation(HilbertObservation("approach_hourglass", beacon=BeaconTarget(0.5, 0.5, 120, "blue")), 0, rect)
-        assert "s" not in walks and {"a", "d"} <= set(walks), f"Stall recovery: {walks}"
+        assert "s" not in walks and walks[-1] in ("a", "d"), f"Stall recovery: {walks}"
         assert keys == [] and clicks == [], f"Unexpected keys/clicks while walking: {keys} {clicks}"
+        # Dead centre: 0.04 off is lined up far away, 0.025 once the door is close (label high); 0.06 is not.
+        walks.clear()
+        for nx, ny, walk in ((0.53, 0.25, False), (0.535, 0.40, True), (0.56, 0.40, False), (0.52, 0.25, True)):
+            runner._act_on_observation(HilbertObservation("select_door", door=DoorTarget("shop", nx, ny, 0.99, 0)), 0, rect)
+            assert walks == (["w"] if walk else []), f"Door x {nx} y {ny}: {walks}"
+            walks.clear()
+        # A close door's label leaves the top edge early: 5.5 s of momentum; a far one keeps 2.5 s.
+        for ny, momentum in ((0.12, True), (0.35, False)):
+            runner._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.5, ny, 1, 0)), 0, rect)
+            runner._door_seen_at -= 4.0
+            walks.clear()
+            runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
+            assert walks == (["w"] if momentum else []), f"Momentum after a label at y {ny}: {walks}"
+        runner._door_aligned = False
 
         # Camera turns: small mouse steps; a look-around of SCAN_STEPS steps, then a walk; a walk that changed
         # nothing turns about 110 degrees away (side-steps at a door); two steers at one door re-measure the rate.
@@ -1527,12 +1884,37 @@ def run_self_test() -> None:
             assert abs(sum(moves)) == round(TURN_AWAY * TURN_COUNTS_PER_VIEW) and tw == ["w"], f"Blocked walk: {sum(moves)} {tw}"
             moves.clear(), tw.clear()
             tr._thumb = tr._walk_from = _view_thumb(base)
-            tr._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.52, 0.3, 1, 0)), 0, rect)
-            assert moves == [] and tw and tw[0] in "ad", f"Blocked at a door: {moves} {tw}"
+            tr._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.47, 0.3, 1, 0)), 0, rect)
+            assert moves == [] and tw == ["s", "a"], f"Blocked at a door (swung-open leaf): {moves} {tw}"
+            tw.clear()
+            tr._door_aligned, tr._door_seen_at = True, time.monotonic()  # momentum walk, label already off the top
+            tr._thumb = tr._walk_from = _view_thumb(base)
+            tr._act_on_observation(HilbertObservation("select_door"), 0, rect)
+            assert moves == [] and tw[0] == "s" and len(tw) == 2 and not tr._door_aligned, f"Blocked in the doorway: {tw}"
+            # Steers use the fixed turn rate (no re-measuring from OCR jitter).
             moves.clear()
             tr._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.80, 0.3, 1, 0)), 0, rect)
             tr._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.65, 0.3, 1, 0)), 0, rect)
-            assert sum(moves[:1]) > 0 and tr._counts_per_view > TURN_COUNTS_PER_VIEW, f"Calibration: {tr._counts_per_view}"
+            assert moves and sum(moves) == round(0.30 * STEER_GAIN * TURN_COUNTS_PER_VIEW) + round(0.15 * STEER_GAIN * TURN_COUNTS_PER_VIEW), \
+                f"Fixed-rate steers: {sum(moves)}"
+            # A look-around turn that left the view unchanged (the game did not take the mouse): logged, snapshot,
+            # and the next step clicks the view first; a turn that moved the view does not.
+            recaps: list[str] = []
+            tr._recapture_cursor = lambda rect, why="": recaps.append(why)
+            tr._door_aligned, tr._door_searches, tr._walk_from = False, 0, None
+            tr._thumb = _view_thumb(base)
+            searching = HilbertObservation("select_door", "Next door (searching)")
+            tr._act_on_observation(searching, 0, rect)
+            assert tr._turn_from is not None, "Look-around turn not recorded"
+            tr._note_state(searching, base)  # next frame: the same view
+            assert tr._turn_dead, "Dead turn not noticed"
+            tr._act_on_observation(searching, 0, rect)
+            assert recaps == ["turn had no effect"] and not tr._turn_dead, f"Recapture: {recaps}"
+            turned = base.copy()  # a wall came into view above the character
+            cv2.rectangle(turned, (420, 40), (900, 200), (205, 210, 215), -1)
+            tr._thumb = _view_thumb(turned)
+            tr._note_state(searching, turned)
+            assert not tr._turn_dead, "A turn that moved the view taken for a dead one"
             tr._win_cap.close()
         finally:
             inputs.move_rel = move_rel
@@ -1558,16 +1940,23 @@ def run_self_test() -> None:
             assert posts == [], f"Background card pick during the fly-in: {posts}"
             bg._bg_step(gold3, 4242, bg_rect)
             card3 = (round(CARD_SLOTS_X[2] * 1280), round(CARD_CLICK_Y * 720))
-            conf = (round(CARD_CONFIRM_XY[0] * 1280), round(CARD_CONFIRM_XY[1] * 720))
-            assert ([p[2] for p in posts if p[0] == "post_key_tap"] == ["3"] and ("post_mouse_tap", 4242, "left", *card3) in posts
-                    and ("post_mouse_tap", 4242, "left", *conf) in posts and {p[1] for p in posts} == {4242}), \
-                f"Background card pick: {posts}"
-            bg._bg_step(gold3, 4242, bg_rect)  # unchanged screen: one more try
+            assert ([p[2] for p in posts if p[0] == "post_key_tap"] == ["3"] and not any(p[0] == "post_mouse_tap" for p in posts)
+                    and {p[1] for p in posts} == {4242}), f"Background card pick (key only): {posts}"
+            # OCR flicker with the same cards is no new screen: a stall, one more try (key + card click)
+            bg._bg_step(dataclasses.replace(gold3, ocr="select privilege cards | 1"), 4242, bg_rect)
+            assert ("post_mouse_tap", 4242, "left", *card3) in posts, f"Background card click: {posts}"
             n_posts = len(posts)
             bg._bg_step(gold3, 4242, bg_rect)  # still unchanged: pause, send nothing
             st = json.loads((live / "status.json").read_text(encoding="utf-8"))
             assert len(posts) == n_posts and st["phase"] == "paused" and st["detail"] == FOCUS_NEEDED, f"Stall: {st} {posts}"
             posts.clear()
+            bg._bg_step(dataclasses.replace(gold3, confirm_enabled=True, confirm_visible=True), 4242, bg_rect)  # Confirm lit
+            assert [p[2] for p in posts if p[0] == "post_key_tap"] == ["f"], f"Background Confirm: {posts}"
+            posts.clear()
+            for _ in range(3):  # closing: nothing sent, and waiting is no stall
+                bg._bg_step(dataclasses.replace(gold3, confirm_visible=False), 4242, bg_rect)
+            assert posts == [] and bg._bg_stalls == 0, f"Background closing hold: {posts} {bg._bg_stalls}"
+            bg._dismiss_since = time.monotonic() - 5.0  # the tip has settled
             bg._bg_step(HilbertObservation("dismiss", "Reward tip", menu=True, ocr="click anywhere to close",
                                            click_pos=(0.50, 0.86)), 4242, bg_rect)
             assert ("post_mouse_move", 4242, 640, 619) in posts and ("post_mouse_tap", 4242, "left", 640, 619) in posts, \
@@ -1638,13 +2027,16 @@ def run_self_test() -> None:
         f"shop run bought {game['bought']} then Esc; clerk prompt gated; settlement Exit={settle.confirm_pos}; "
         f"lobby -> entrance; card Confirm={card.confirm_pos}; reward tip; pause menu; HUD fractions not battle; "
         f"{tested_doors} real door frames -> shop door (cursor shown or not); door labels boss first, elite last; "
-        f"no door before the room's battle; real battle frame; runner actions, door momentum, no S; "
+        f"no door before the room's battle; real battle frame; runner actions, door momentum, no S at the hourglass; "
         f"F-prompt stack (Purchase row 2 -> wheel up 2, down 1); rest/last room NPC prompts; event option column; "
         f"reward cards gold slot 3 / Lv. 3 slot 2 / tie key 1; Catalyst Shop scan + buys {cgame['bought']}; "
         f"Doubled Chips first {dgame['bought']}; Progress 9/12 -> 10/12 re-arms the shop; "
         f"background menus by PostMessageW only, paused after {BG_STALL_TICKS} dead actions; "
-        f"19:00 run: {', '.join(regress) or 'no real frames'}; door lock; stepped turns, scan, blocked walk, "
-        f"turn calibration; background frame-only reads {bg_seen}, F prompt, W at a lined-up door)"
+        f"19:00/23:00 runs: {', '.join(regress) or 'no real frames'}; door lock; stepped turns, scan, blocked walk, "
+        f"fixed-rate steers, dead-turn recapture; card key -> F when lit -> closing hold -> new set; dead-centre door "
+        f"tolerance, close-door momentum, back-off-then-strafe at doors; last room: bonus door ignored, Check-In "
+        f"Incentives 2x -> top-up Esc -> 1x -> Give Up, one claim per run, Give Up when off; "
+        f"background frame-only reads {bg_seen}, F prompt, W at a lined-up door)"
     )
 
 
@@ -1659,6 +2051,8 @@ def main() -> None:
     ap.add_argument("--no-checkout", action="store_true", help="Stop on Check Out screen without clicking Check Out")
     ap.add_argument("--no-background", action="store_true", help="Do not keep fighting when unfocused")
     ap.add_argument("--skip-shop", action="store_true", help="Leave shops without buying (default: spend the vouchers)")
+    ap.add_argument("--spend-vitality", action="store_true",
+                    help="Last room: claim the Check-In Incentives with Vitality (2x if enough, else 1x; never top-up items)")
     ap.add_argument("--stop-file", type=Path, default=None, help="Exit cleanly when this file appears")
     ap.add_argument("--log-file", type=Path, default=LIVE_DIR / "hilbert.log")
     ap.add_argument("--self-test", action="store_true", help="Run offline door + OCR + real-battle verification")
@@ -1681,6 +2075,7 @@ def main() -> None:
         auto_checkout=not args.no_checkout,
         allow_background_combat=not args.no_background,
         auto_shop=not args.skip_shop,
+        spend_vitality=args.spend_vitality,
         dry_run=args.dry_run,
         no_game=args.no_game,
         start_enabled=args.start_enabled,

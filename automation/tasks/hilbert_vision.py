@@ -48,13 +48,17 @@ DOOR_LABELS = {
 }
 # Door-label OCR tiles: two half-width tiles (one wide crop gets shrunk to the detector's 736 px and the small labels
 # vanish) from the left edge (a door at x 0.03 has its label there), overlapping by 0.08 so a label one tile cuts is
-# read whole by the other.
-DOOR_TILES, DOOR_Y0, DOOR_Y1 = ((0.0, 0.54), (0.46, 1.0)), 0.08, 0.62
+# read whole by the other. From the top edge: a close door's label sits above y 0.08 just before it scrolls off.
+DOOR_TILES, DOOR_Y0, DOOR_Y1 = ((0.0, 0.54), (0.46, 1.0)), 0.0, 0.62
 # Objective line under the left HUD (1911000003..18), at about (0.10, 0.285) of the client. Matched with the spaces
 # removed and typo tolerant: live OCR read "roomdoor", "roomdoo", "tom door", "rom door to", "room o o" (19:00 run).
 DOOR_OBJECTIVE_RE = re.compile(r"r[o0]+md|doorto|selecta?r[o0]+m|nextr[o0]+m")
 DOOR_OBJECTIVES = ("room door", "next room")
-TARGET_OBJECTIVES = ("interact with the target", "interact to heal", "interact to finish")
+# Last room (1911000008/09): "Interact to finish this run and tally the results. / (Optional) Use Vitality to receive
+# rewards. / (Optional) Select a room door to enter, and take on a bonus challenge." Any of its lines means the Check
+# Out NPC (and the Check-In Incentives), never the optional bonus door.
+FINISH_CUES = ("interact to finish", "finish this run", "tally the results", "bonus challenge", "use vitality to receive")
+TARGET_OBJECTIVES = ("interact with the target", "interact to heal") + FINISH_CUES
 INWORLD_OBJECTIVES = DOOR_OBJECTIVES + TARGET_OBJECTIVES + ("defeat", "survive")
 # Results screen (c_UMG_BW_WPUI_Settlement): title "Check Out" (cleared) or "Cancel Room" (failed) plus summary rows.
 SETTLE_TITLES = ("check out", "cancel room", "challenge failed")
@@ -76,7 +80,16 @@ CARD_KEYWORDS = (
 # Reward tips after a pick or an event ("Mementos Obtained" + "Click anywhere to close."): the title at the top, the
 # hint anywhere. Checked before shops; the results screen also says "Press anywhere to close", so not on it.
 DISMISS_KEYWORDS = ("click anywhere to close", "tap anywhere to close", "press anywhere to close")
-DISMISS_TITLES = ("mementos obtained", "catalysts obtained", "privilege cards obtained", "silvercrafts obtained")
+DISMISS_TITLES = ("mementos obtained", "catalysts obtained", "privilege cards obtained", "silvercrafts obtained",
+                  "items obtained")
+# Last room's Check-In Incentives popup (c_UMG_BW_WPU_RedeemPopup, 1910000053..55/249/250/259/333): "Give Up",
+# "Claim (1×)", "Claim (2×)" left to right. Claim without enough Vitality opens the Vitality top-up
+# (c_UMG_StaminaExchangeUI_Redeem_Popup: "Replenish {0}", "Exchanges: N", Confirm / Cancel), which spends items: never
+# confirmed, only closed.
+REDEEM_KEYWORDS = ("use vitality", "give up", "claim (", "weekly free rewards")
+STAMINA_KEYWORDS = ("replenish", "restore vitality", "insufficient vitality", "exchange vitality", "top up", "exchanges:")
+CLAIM_RE = re.compile(r"claim\W*(\d)?")
+FREE_RE = re.compile(r"weekly free rewards remaining\D{0,3}(\d+)")
 EVENT_KEYWORDS = ("event complete", "event ended", "decision", "random event", "the deal", "random rewards")
 # Never click these, whatever screen we think we are on.
 FORBIDDEN_BUTTONS = (
@@ -90,8 +103,9 @@ HORDE_CUES = ("total defeated", "hits taken")
 # F-prompt labels (1910000076..82). "Purchase" (shop clerk) only when the runner asks (classify shop_prompt), "Restore HP"
 # only in a rest room ("Interact to heal."); "Awaken Impression" is left alone.
 PROMPT_LABELS = ("start battle", "start event", "claim rewards", "check out")
-ALL_PROMPTS = PROMPT_LABELS + ("purchase", "restore hp", "awaken impression")
-HEAL_OBJECTIVE, FINISH_OBJECTIVE = "interact to heal", "interact to finish"
+REDEEM_PROMPT = "incentives"  # "Check-In Incentives" (1910000112) in the last room; OCR may drop the hyphen
+ALL_PROMPTS = PROMPT_LABELS + ("purchase", "restore hp", "awaken impression", REDEEM_PROMPT)
+HEAL_OBJECTIVE = "interact to heal"
 # Exploration HUD "Progress" with N and /M (lt_CSM_PUI_WP_HilbertHUDInfo): a new N means a new room.
 PROGRESS_RE = re.compile(r"progress\D{0,12}?(\d{1,2})\s*/\s*(\d{1,2})")
 # Reward cards, measured on real frames (185609/185645/190414 snapshots): centres x 0.26 / 0.50 / 0.74, cards about
@@ -100,6 +114,9 @@ PROGRESS_RE = re.compile(r"progress\D{0,12}?(\d{1,2})\s*/\s*(\d{1,2})")
 CARD_SLOTS_X = (0.26, 0.50, 0.74)
 CARD_HALF_W, CARD_Y0, CARD_Y1 = 0.065, 0.22, 0.68
 CARD_CLICK_Y, CARD_CONFIRM_XY = 0.30, (0.89, 0.92)
+# Confirm pill: lit (mean HSV V 210, real 230957 snapshot) once a card is selected and the 0.5 s Timer_BanConfirm is
+# over; dark outline (V 25..49 on 14 other real card frames) before that; hidden while the picked card flies off.
+CARD_CONFIRM_BOX, CONFIRM_LIT_V = (0.84, 0.90, 0.94, 0.94), 120
 DOUBLED_CHIPS = "doubled chips"  # Memento: +50% Hospitality Vouchers, bought before anything else
 # Store grid (real captures work/hilbert/real/store.png 2000x1125 and store_520.jpg 1280x720): each card's price pill sits at
 # its bottom, the name just above it, "Lv. N" (catalysts) at the top. The quality glow behind the name has hue 18 (gold),
@@ -228,6 +245,12 @@ class HilbertObservation:
     prompt_count: int = 0
     cards: list[RewardCard] = field(default_factory=list)
     objective: str = ""     # room objective read: 'door' (room done, pick a door), 'target' (interact first), ''
+    final_room: bool = False      # the last room's objective (Check Out, Check-In Incentives)
+    confirm_enabled: bool = False  # card pick: Confirm lit (a card is selected)
+    confirm_visible: bool = False  # card pick: Confirm on screen (read or lit); hidden while the screen closes
+    give_up_pos: tuple[float, float] | None = None   # Check-In Incentives popup buttons
+    claim_1x_pos: tuple[float, float] | None = None
+    claim_2x_pos: tuple[float, float] | None = None
 
 
 def _crop_icon(rgba: np.ndarray, alpha_thresh: int = 100) -> tuple[np.ndarray, np.ndarray]:
@@ -497,17 +520,27 @@ class HilbertVision:
 
     @staticmethod
     def _find_button(boxes: list[OcrBox], words: tuple[str, ...], min_y: float = 0.45) -> tuple[float, float] | None:
-        """Exact button label in the lower part of the screen; never a forbidden button (Purchase, Try Again...)."""
+        """Exact button label in the lower part of the screen; never a forbidden button (Purchase, Try Again...).
+        A key hint in front counts ("FConfirm", live 230957 snapshot)."""
         cands = [b for b in boxes if b.cy >= min_y and not any(f in _norm(b.text) for f in FORBIDDEN_BUTTONS)]
         for w in words:
             for b in cands:
-                if _norm(b.text).strip(" .") == w:
+                t = _norm(b.text).strip(" .")
+                if t == w or (t[:1] == "f" and t[1:].strip() == w):
                     return (b.cx, b.cy)
         return None
 
+    @staticmethod
+    def confirm_lit(frame_bgr: np.ndarray) -> bool:
+        """The card pick's Confirm pill is lit (enabled), from its brightness."""
+        h, w = frame_bgr.shape[:2]
+        x0, y0, x1, y1 = CARD_CONFIRM_BOX
+        patch = frame_bgr[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+        return patch.size > 0 and float(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)[:, :, 2].mean()) > CONFIRM_LIT_V
+
     def classify(
         self, frame_bgr: np.ndarray, *, cursor_visible: bool = False, prefer_safe_doors: bool = True,
-        shop_prompt: bool = False, door_search: bool = False,
+        shop_prompt: bool = False, door_search: bool = False, redeem: bool = False,
     ) -> HilbertObservation:
         """Classify a full Silver Palace client frame into the active Hilbert's Hotel state.
 
@@ -516,7 +549,9 @@ class HilbertVision:
         shop_prompt: the shop clerk's F prompt "Purchase" counts as a start prompt (the runner turns it off once the
         room's shop is done).
         door_search: the room is cleared (the runner saw "Select a room door to enter."): read only the door tiles
-        (they cover the left HUD too) and the F prompts, and never run the hourglass finder."""
+        (they cover the left HUD too) and the F prompts, and never run the hourglass finder.
+        redeem: the runner wants the last room's Check-In Incentives: its F prompt comes first and "Check Out" is not
+        taken meanwhile. Off: the Check-In Incentives prompt is never taken."""
         if cursor_visible:
             obs = self._classify_menu(frame_bgr)
             # The cursor also shows in the world after focus comes back to the game: the room objective decides.
@@ -525,10 +560,10 @@ class HilbertVision:
             if (obs.state not in ("unknown", "event", "shop")
                     or not is_inworld_hud(self.ocr_region(frame_bgr, 0.0, 0.10, 0.32, 0.40))):
                 return obs
-            world = self._classify_world(frame_bgr, prefer_safe_doors, shop_prompt, door_search)
+            world = self._classify_world(frame_bgr, prefer_safe_doors, shop_prompt, door_search, redeem)
             world.detail += " [cursor shown in world]"
             return world
-        return self._classify_world(frame_bgr, prefer_safe_doors, shop_prompt, door_search)
+        return self._classify_world(frame_bgr, prefer_safe_doors, shop_prompt, door_search, redeem)
 
     def _classify_menu(self, frame_bgr: np.ndarray) -> HilbertObservation:
         # Whole frame: the screen titles sit in the top-left corner ("Store", "Catalyst Shop", "Select Catalysts").
@@ -542,6 +577,19 @@ class HilbertVision:
         def obs(state: str, detail: str, **kw) -> HilbertObservation:
             return HilbertObservation(state, detail, menu=True, ocr=joined[:160], boxes=boxes, **kw)
 
+        # The Vitality top-up spends items: recognised first, so it is only ever closed.
+        if any(k in joined for k in STAMINA_KEYWORDS) and not has(EVENT_KEYWORDS) and not any(t in SHOP_TITLES for t in texts):
+            return obs("stamina_topup", "Vitality top-up (closing, never confirmed)")
+        if "incentives" in joined and has(REDEEM_KEYWORDS) and not has(("finish & check out", "extend stay")):
+            claims: dict[int, tuple[float, float]] = {}
+            cl = sorted((b for b, t in zip(boxes, texts) if t.startswith("claim")), key=lambda b: b.cx)
+            for i, b in enumerate(cl):  # left to right: 1x, 2x; the multiplier when OCR read it
+                m = CLAIM_RE.match(_norm(b.text))
+                claims.setdefault(int(m.group(1)) if m and m.group(1) in ("1", "2") else i + 1, (b.cx, b.cy))
+            give_up = next(((b.cx, b.cy) for b, t in zip(boxes, texts) if "give up" in t), None)
+            free = FREE_RE.search(joined)
+            return obs("redeem_popup", f"Check-In Incentives (claims {sorted(claims)}, free {free.group(1) if free else '?'})",
+                       give_up_pos=give_up, claim_1x_pos=claims.get(1), claim_2x_pos=claims.get(2))
         cues = sum(c in joined for c in SETTLE_CUES)
         settle = (any(t in SETTLE_TITLES for t in texts) and cues >= 1) or cues >= 3
         tip_title = any(t in DISMISS_TITLES for b, t in zip(boxes, texts) if b.cy < 0.15)
@@ -560,9 +608,12 @@ class HilbertVision:
             return obs("pause_menu", "Pause menu (closing)")
         if has(CARD_KEYWORDS):
             cards = self.card_scan(frame_bgr, boxes)
+            confirm = self._find_button(boxes, ("confirm",), min_y=0.6)
+            lit = self.confirm_lit(frame_bgr)
             return obs("card_select", "Card selection: " + " ".join(
-                f"{c.slot}={TIER_NAMES[c.tier]}{f'/Lv{c.level}' if c.level else ''}" for c in cards),
-                confirm_pos=self._find_button(boxes, ("confirm",), min_y=0.6), cards=cards)
+                f"{c.slot}={TIER_NAMES[c.tier]}{f'/Lv{c.level}' if c.level else ''}" for c in cards)
+                + (" [Confirm lit]" if lit else " [Confirm off]" if confirm else " [Confirm hidden]"),
+                confirm_pos=confirm, cards=cards, confirm_enabled=lit, confirm_visible=lit or confirm is not None)
         if has(EVENT_KEYWORDS) or "progress" in texts:
             # Random Event panel (UMG_WP_AdventurePanel_V2): options in List_Select, a column centred at about
             # (0.78, 0.52); the dialogue (SizeBox 308 px) at the bottom centre, y 0.79..0.94; Btn_Click covers the whole
@@ -579,7 +630,7 @@ class HilbertVision:
         return obs("unknown", f"menu ({joined[:60]})")
 
     def _classify_world(self, frame_bgr: np.ndarray, prefer_safe_doors: bool, shop_prompt: bool = False,
-                        door_search: bool = False) -> HilbertObservation:
+                        door_search: bool = False, redeem: bool = False) -> HilbertObservation:
         doors: list[DoorTarget] | None = None
         label_boxes: list[OcrBox] = []
         if door_search:
@@ -609,18 +660,21 @@ class HilbertVision:
         # The F prompts are one vertical list (UMG_BigWorld_InteractingObject_MultiList): rows sorted by action id,
         # the top row is selected whenever the list opens, F runs the selected row, each wheel notch moves one row.
         rows = sorted((b for b in inter_boxes if any(p in _norm(b.text) for p in ALL_PROMPTS)), key=lambda b: b.cy)
-        wanted = PROMPT_LABELS + (("purchase",) if shop_prompt else ()) + (("restore hp",) if HEAL_OBJECTIVE in obj_txt else ())
+        final = any(c in obj_txt for c in FINISH_CUES)
+        labels = (REDEEM_PROMPT,) + tuple(p for p in PROMPT_LABELS if p != "check out") if redeem else PROMPT_LABELS
+        wanted = labels + (("purchase",) if shop_prompt else ()) + (("restore hp",) if HEAL_OBJECTIVE in obj_txt else ())
         for kw in wanted:
             i = next((i for i, b in enumerate(rows) if kw in _norm(b.text)), 0 if kw in inter_txt else None)
             if i is not None:  # 0 when the label was split over two OCR boxes
                 return HilbertObservation("start_prompt", f"Interact: {kw} (row {i + 1}/{len(rows)})", interact_label=kw,
-                                          ocr=ocr, boxes=boxes, progress=progress, prompt_index=i, prompt_count=len(rows))
+                                          ocr=ocr, boxes=boxes, progress=progress, prompt_index=i, prompt_count=len(rows),
+                                          final_room=final)
 
         # "Interact with the target..." wants the hourglass (the doors stay locked until then); "Select a room door
         # to enter." wants a door and never the hourglass finder, which lights up on the glowing floor and thresholds.
         # A rest room ("Interact to heal.") or the last room ("Interact to finish this run ...") wants its NPC.
         target_mode = any(c in obj_txt for c in TARGET_OBJECTIVES)
-        npc = next((c for c in (HEAL_OBJECTIVE, FINISH_OBJECTIVE) if c in obj_txt), "")
+        npc = HEAL_OBJECTIVE if HEAL_OBJECTIVE in obj_txt else "finish" if final else ""
         door_mode = not target_mode and bool(DOOR_OBJECTIVE_RE.search(obj_txt.replace(" ", "")))
         objective = "target" if target_mode else "door" if door_mode else ""
         if not target_mode:
@@ -630,14 +684,16 @@ class HilbertVision:
                                                  prefer_safe=prefer_safe_doors)
             boxes += [b for b in label_boxes if b not in obj_boxes]
             ocr += f" doors[{' | '.join(b.text for b in label_boxes if b not in obj_boxes)[:60]}]"
-        if doors or door_mode or (door_search and not target_mode and not npc):
+        # The door tiles run in a door search whatever the objective: the last room's optional bonus door is no next door.
+        if not target_mode and (doors or door_mode or door_search):
             return HilbertObservation("select_door", f"Next door ({doors[0].kind if doors else 'searching'})",
                                       door=doors[0] if doors else None, ocr=ocr, boxes=boxes, progress=progress,
                                       objective=objective)
         if npc:
             return HilbertObservation("find_target", "Rest room: find the healer" if npc == HEAL_OBJECTIVE
+                                      else "Last room: find the Check-In Incentives" if redeem
                                       else "Last room: find the Check Out NPC", ocr=ocr, boxes=boxes, progress=progress,
-                                      objective=objective)
+                                      objective=objective, final_room=final)
 
         beacon = self.find_hourglass_beacon(cv2.resize(frame_bgr, (NORM_W, NORM_H), interpolation=cv2.INTER_AREA))
         if beacon:

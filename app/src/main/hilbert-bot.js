@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { startElevated } = require("./elevated");
 
-module.exports = function hilbertBot(botDir, stateDir, log = () => {}) {
+// elevate: elevated.startElevated, replaceable in tests.
+module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate = startElevated) {
   const dir = path.join(stateDir, "hilbert");
   const exe = path.join(botDir, "helper.exe");
   const pidFile = path.join(dir, "pid.txt");
@@ -21,6 +22,8 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}) {
     try { return Number(fs.readFileSync(pidFile, "utf8")) || 0; } catch { return 0; }
   };
   const running = () => { const pid = readPid(); return !!pid && alive(pid); };
+  // From the click until the launcher answers (UAC prompt, then pid.txt): Combat Assist must not restart meanwhile.
+  let starting = false;
 
   function readStatus() {
     try { return JSON.parse(fs.readFileSync(statusFile, "utf8")); } catch { return null; }
@@ -43,6 +46,7 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}) {
     return {
       available: fs.existsSync(exe),
       running: isRunning,
+      starting: starting && !isRunning,
       stopping: isRunning && fs.existsSync(stopFile),
       phase: s ? s.phase : "off",
       detail: s ? (s.detail || "") : "",
@@ -59,17 +63,20 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}) {
   }
 
   function start(opts = {}) {
-    if (running()) return Promise.resolve(state());
+    if (running() || starting) return Promise.resolve(state());
     fs.mkdirSync(dir, { recursive: true });
     fs.rmSync(stopFile, { force: true });
     const args = ["hilbert", "--stop-file", stopFile, "--log-file", logFile];
     if (opts.avoidElite === false) args.push("--allow-elite");
     if (opts.autoCheckout === false) args.push("--no-checkout");
     if (opts.autoShop === false) args.push("--skip-shop");
-    return startElevated(exe, args, (m) => log(`hilbert runner ${m}`)).then((pid) => {
+    if (opts.spendVitality === true) args.push("--spend-vitality");
+    starting = true;
+    return elevate(exe, args, (m) => log(`hilbert runner ${m}`)).then((pid) => {
+      starting = false;
       if (!pid) return { ...state(), error: "Could not start Hilbert's Hotel (Windows permission prompt declined?)" };
       fs.writeFileSync(pidFile, String(pid));
-      log(`hilbert runner started (pid=${pid})`);
+      log(`hilbert runner started (pid=${pid}, spendVitality=${opts.spendVitality === true})`);
       return state();
     });
   }
@@ -83,5 +90,8 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}) {
     return state();
   }
 
-  return { state, start, stop };
+  // Running, or launching (no pid.txt yet): Combat Assist stays out of the way either way.
+  const busy = () => running() || starting;
+
+  return { state, start, stop, busy };
 };

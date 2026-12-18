@@ -286,7 +286,7 @@ for (const key of COMBAT_OPTIONS) $(key).addEventListener("change", (e) => { if 
 
 // ---------- automation: Hilbert's Hotel ----------
 const hilbertBtn = $("btnHilbert");
-const HILBERT_OPTIONS = ["hilbertAvoidElite", "hilbertAutoCheckout", "hilbertAutoShop"];
+const HILBERT_OPTIONS = ["hilbertAvoidElite", "hilbertAutoCheckout", "hilbertAutoShop", "hilbertSpendVitality"];
 let hilbertState = { available: true, running: false, stopping: false, phase: "off", detail: "", progress: "" };
 const HILBERT_PHASES = {
   fighting: "Fighting", fighting_bg: "Fighting", card_select: "Picking a card", navigating: "Walking", starting_room: "Starting a room",
@@ -488,6 +488,15 @@ async function handleHotkeyCapture(e) {
   }
 }
 
+const muteBg = document.getElementById("muteInBackground");
+function showMuteBg(muted = false) {
+  const pill = document.getElementById("pillMuteBg");
+  [pill.textContent, pill.className] = !muteBg.checked ? [t("Off"), "pill"] : muted ? [t("Muted"), "pill pending"] : [t("On"), "pill on"];
+}
+muteBg.addEventListener("change", () => {
+  showMuteBg();
+  if (api) api.saveSettings({ muteInBackground: muteBg.checked });
+});
 $("closeWithGame").addEventListener("change", (e) => {
   hostSettings.closeWithGame = e.target.checked;
   if (api) api.saveSettings({ closeWithGame: e.target.checked });
@@ -661,6 +670,7 @@ if (api) {
       syncNativeMods();
     }
   });
+  api.onBgMute((st) => showMuteBg(st?.muted));
   api.onUpdate((u) => { updateState = u; syncBanners(); });
   api.onSession((st) => { if (st) { sessionState = st; syncSession(); } });
   api.getSession().then((st) => { if (st) { sessionState = st; syncSession(); } });
@@ -676,7 +686,9 @@ if (api) {
     $("checkUpdates").checked = !!hostSettings.checkUpdates;
     $("coffeeDaily").checked = !!hostSettings.coffeeDaily;
     $("coffeeTime").value = hostSettings.coffeeTime;
-    for (const key of [...COMBAT_OPTIONS, ...HILBERT_OPTIONS]) $(key).checked = hostSettings[key] !== false;
+    for (const key of [...COMBAT_OPTIONS, ...HILBERT_OPTIONS]) $(key).checked = key === "hilbertSpendVitality" ? hostSettings[key] === true : hostSettings[key] !== false;
+    muteBg.checked = hostSettings.muteInBackground === true;
+    showMuteBg(meta.bgMute?.muted);
     syncLockbox();
     if (hostSettings.activeTab) switchView(hostSettings.activeTab);
     updateGameStatus(meta.status);

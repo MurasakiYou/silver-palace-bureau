@@ -9,6 +9,7 @@ const DEFAULTS = Object.freeze({
   language: "", // "en" or "zh"; empty follows Windows
   checkUpdates: true,
   closeWithGame: true,
+  muteInBackground: false,
   activeTab: "interface",
   coffeeDaily: false,
   coffeeTime: "12:00",
@@ -22,6 +23,7 @@ const DEFAULTS = Object.freeze({
   hilbertAvoidElite: true,
   hilbertAutoCheckout: true,
   hilbertAutoShop: true,
+  hilbertSpendVitality: false, // last room's Check-In Incentives cost Vitality: only when the user turns it on
   everlightLoader: "dbghelp.dll", // the wrapper DLL that loads Everlight for a modded session
 });
 const CHOICES = { everlightLoader: ["dbghelp.dll", "winhttp.dll", "winmm.dll"] };

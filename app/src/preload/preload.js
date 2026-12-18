@@ -36,4 +36,5 @@ contextBridge.exposeInMainWorld("bureau", {
   onGame: (fn) => ipcRenderer.on("bureau:game", (_e, status) => fn(status)),
   onNativeMods: (fn) => ipcRenderer.on("bureau:native-mods", (_e, state) => fn(state)),
   onUpdate: (fn) => ipcRenderer.on("bureau:update", (_e, update) => fn(update)),
+  onBgMute: (fn) => ipcRenderer.on("bureau:bg-mute", (_e, state) => fn(state)),
 });

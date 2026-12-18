@@ -54,6 +54,14 @@ function locate() {
   return fallback;
 }
 
+/** True when Silver Palace's window is minimized (locate() skips it then). */
+function minimized() {
+  for (let hwnd = FindWindowExW(0, 0, GAME_CLASS, null); hwnd; hwnd = FindWindowExW(0, hwnd, GAME_CLASS, null)) {
+    if (IsIconic(hwnd) && TITLE_RE.test(title(hwnd))) return true;
+  }
+  return false;
+}
+
 function handleOf(buf) {
   return buf.length >= 8 ? Number(buf.readBigInt64LE(0)) : buf.readInt32LE(0);
 }
@@ -80,7 +88,7 @@ function activate(hwnd) {
   return !!SetForegroundWindow(hwnd);
 }
 
-module.exports = { locate, handleOf, windowRect, setWindowRect, excludeFromCapture, foreground, activate };
+module.exports = { locate, minimized, handleOf, windowRect, setWindowRect, excludeFromCapture, foreground, activate };
 
 if (require.main === module) {
   try { user32.func("intptr_t __stdcall SetThreadDpiAwarenessContext(intptr_t ctx)")(-4); } catch {}

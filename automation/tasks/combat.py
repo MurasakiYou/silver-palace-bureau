@@ -8,6 +8,8 @@ SMC_Common_BattleDynamicUI.luac, and UMG_FoolProof_Pop.uasset):
     at bottom-center (anchor 0.5, 1.0; offset Top -363 at 1080p -> y ≈ 0.664):
       * Parry (yellow flash): RightMouseButton icon (`img_shortcutkey_pc_mouse_right`) + gold "Parry" -> RMB
       * Dodge (red flash):    LeftShift icon (`img_shortcutkey_pc_shift`) + gold "Dodge" -> Left Shift
+      * With a gamepad the same prompt shows Xbox LT / A or PlayStation L2 / Cross icons
+        (DT_RichImageData / DT_RichImageData_PS); they are matched too and answered with RMB / Shift.
 
 ON by default: the Bureau starts it with the game. While ON it waits for a fight:
   - In combat = the "Casual Mode ◎" badge at the top of the right-side key-hint column
@@ -16,7 +18,8 @@ ON by default: the Bureau starts it with the game. While ON it waits for a fight
     the column is gone and bottom-right shows Jump / Dash / Walk instead
     Only the badge's circle icon is matched, so any game text language works (checked by --self-test).
     Combat entry: Middle Mouse lock-on once, then hold LMB. Badge gone for 1.75 s: release LMB.
-  - Parry / Dodge prompts are answered whenever ON.
+  - Parry / Dodge prompts are answered whenever ON. A prompt also starts (or extends) the fight for 12 s,
+    since the badge is not matched in every fight (live 23:26-23:27: 9 Parries + 3 Dodges at hud 0.29-0.38).
   - Menu cursor (foreground) or minimised window: LMB released, resumes by itself.
 
 Controls:
@@ -66,24 +69,44 @@ ROI_Y0, ROI_Y1 = 0.58, 0.72
 SCALES_1080 = (0.46, 0.50, 0.53, 0.57, 0.62, 0.68)
 NORM_HEIGHT = 720.0
 
-SCORE_INSTANT = 0.74   # Verified live: real Parry prompts score 0.79-0.87; gameplay noise <0.66
-SCORE_ASSISTED = 0.74
-GOLD_MIN_RATIO = 1.0   # Pure BGR sprite correlation inside centered ROI avoids gold-floor false hits
+# Prompt icons per action: (device, template PNG stem, score threshold). The prompt shows the icon of the
+# last input device (our SendInput flips it to PC, a gamepad press flips it back). The device that matched
+# last is checked every frame, the other two take turns (one per frame): an idle frame matches 4 icons, not 6,
+# and a device switch costs one frame. PC verified live: real Parry prompts score 0.79-0.87, noise < 0.66.
+# Gamepad icons are scored masked (see _match_one), not yet seen live: synthetic hits at 3 resolutions x
+# 8 scales x 4 backgrounds score >= 0.68 (LT), >= 0.79 (L2, A, Cross); 137 real frames without them <= 0.51.
+PROMPTS: dict[str, tuple[tuple[str, str, float], ...]] = {
+    "parry": (("pc", "rmb", 0.74), ("xbox", "xbox_lt", 0.65), ("ps", "ps_lt", 0.65)),
+    "dodge": (("pc", "shift", 0.74), ("xbox", "xbox_a", 0.65), ("ps", "ps_a", 0.65)),
+}
+PAD_SNAP_SCORE = 0.55  # --dry-run: save the ROI when a gamepad icon scores this high (calibration frames)
+PROMPT_COMBAT_S = 12.0  # a Parry / Dodge prompt means a fight: hold LMB this long after the last one
 
-# Combat HUD cue: the "Casual Mode ◎" badge. Boxes are in client-height units because the widget is
-# right-anchored and scales with height: (left, right) measured from the right edge, then (top, bottom).
+# Combat HUD cue: the "Casual Mode ◎" badge (adaptive modes) plus the three right-side combat key-hint
+# labels ("Lock-On", "Dodge", "Parry" — always shown in InputState.Fighting on PC and controller, even
+# when Casual Mode ◎ is hidden in open-world fights). Masked to glyph + 1px dark outline so bright walls
+# and sky never pull the match down (204 combat frames >= 0.793 across 720p-4K; 47 non-combat <= 0.290).
+# Boxes are in client-height units because the widget is right-anchored and scales with height:
+# (left, right) measured from the right edge, then (top, bottom).
 HUD_TEMPLATE = ASSETS_DIR / "hud_casual.png"
+HUD_TEXT_TEMPLATES = ("hud_lockon.png", "hud_dodge.png", "hud_parry.png")
 HUD_BOX = (0.1764, 0.0597, 0.4583, 0.4889)  # the badge on a 2560x1440 combat frame (template crop)
-HUD_ROI = (0.24, 0.02, 0.40, 0.56)          # where to look for it
+HUD_ROI = (0.24, 0.02, 0.40, 0.65)          # covers Casual Mode ◎, Lock-On, Parry, and Dodge
 HUD_NORM = 1080.0
 HUD_SCALES = (0.95, 1.0, 1.05)
-HUD_SCORE = 0.60       # 51 real combat frames at 720p..2160p score 0.68-0.95; 40 out-of-combat/menu frames <= 0.48
-HUD_EVERY_S = 0.2      # ~5 Hz, ~3 ms a check
+HUD_SCORE = 0.60       # masked combat labels >= 0.79 (non-combat <= 0.29); Casual Mode >= 0.68 (non-combat <= 0.48)
+HUD_FAST_PASS = 0.72   # short-circuit remaining masked HUD templates once we have a decisive hit
+HUD_EVERY_S = 0.15     # ~6.7 Hz (~2.6 ms in combat, ~6 ms idle) -> 2 hits engage in 0.15-0.30 s
 HUD_HITS = 2           # consecutive hits before it counts as a fight
 COMBAT_END_S = 1.75    # badge gone this long = fight over, release LMB
 RELOCK_AFTER_S = 5.0   # MMB toggles lock-on: only tap it when the last fight ended this long ago
+REPRESS_LMB_AFTER_S = 0.55       # fresh LMB rising edge after Parry/Dodge counter finishes so Casual Mode resumes combos
+BG_SETTLE_DELAYS_S = (0.15, 0.45)  # fresh bg LMB edges after fg->bg focus loss (clears UE5 FlushPressedKeys / Alt-Tab release)
+BG_FOCUS_REPRESS_S = 0.15        # quick bg LMB refresh when another foreground window changes while fighting in bg
+LMB_WATCH_S = 0.35               # min interval between foreground VK_LBUTTON re-hold checks
 
 # Win32 virtual keys (avoid F1-F6 game binds, Alt cursor reveal, F11/F12)
+VK_LBUTTON = 0x01
 VK_ESCAPE = 0x1B
 VK_INSERT = 0x2D
 VK_F9 = 0x78
@@ -93,6 +116,8 @@ CURSOR_SHOWING = 0x00000001
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
 user32.GetAsyncKeyState.restype = ctypes.c_short
+user32.GetForegroundWindow.argtypes = []
+user32.GetForegroundWindow.restype = wintypes.HWND
 
 
 class CURSORINFO(ctypes.Structure):
@@ -133,9 +158,10 @@ class KeyEdge:
         return pressed
 
 
-def _crop_opaque(rgba: np.ndarray, alpha_thresh: int = 128) -> np.ndarray:
+def _crop_opaque(rgba: np.ndarray, alpha_thresh: int = 128) -> tuple[np.ndarray, np.ndarray]:
     """Tight-crop an RGBA sprite and composite onto UMG_FoolProof_Pop's dark halo (#161412)
-    so OpenCV's FFT-accelerated unmasked TM_CCOEFF_NORMED runs in <4 ms across all scales."""
+    so OpenCV's FFT-accelerated unmasked TM_CCOEFF_NORMED runs in <4 ms across all scales.
+    Returns (BGR composite, cropped alpha)."""
     alpha = rgba[:, :, 3]
     ys, xs = np.where(alpha >= alpha_thresh)
     if len(ys) == 0:
@@ -146,36 +172,62 @@ def _crop_opaque(rgba: np.ndarray, alpha_thresh: int = 128) -> np.ndarray:
     a = crop[:, :, 3:4].astype(np.float32) / 255.0
     bg = np.array([18.0, 20.0, 22.0], dtype=np.float32)  # dark BGR matching T_PreventErrors_Bg01
     comp = (crop[:, :, :3].astype(np.float32) * a + bg * (1.0 - a)).astype(np.uint8)
-    return comp
+    return comp, crop[:, :, 3]
+
+
+def _masked_ccoeff(patch: np.ndarray, tmpl: np.ndarray, mask: np.ndarray) -> float:
+    """TM_CCOEFF_NORMED over the icon's opaque pixels only."""
+    if patch.shape != tmpl.shape:
+        return -1.0
+    p = patch[mask].astype(np.float32)
+    t = tmpl[mask].astype(np.float32)
+    p -= p.mean(0)
+    t -= t.mean(0)
+    d = float(np.sqrt((p * p).sum() * (t * t).sum()))
+    return float((p * t).sum()) / d if d > 0 else 0.0
 
 
 class PromptDetector:
-    """Fast FFT BGR template matcher for Casual Mode's UMG_FoolProof_Pop (Parry / Dodge)."""
+    """Fast FFT BGR template matcher for Casual Mode's UMG_FoolProof_Pop (Parry / Dodge; PC, Xbox, PS icons)."""
 
     def __init__(self, assets_dir: Path = ASSETS_DIR) -> None:
         self.assets_dir = Path(assets_dir)
-        self._raw: dict[str, np.ndarray] = {}
-        for kind, fname in (("parry", "rmb.png"), ("dodge", "shift.png")):
-            p = self.assets_dir / fname
+        self._raw: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        self._pad: set[str] = set()
+        missing: list[str] = []
+        for dev, name, _ in (c for checks in PROMPTS.values() for c in checks):
+            p = self.assets_dir / f"{name}.png"
             if not p.is_file():
+                if dev != "pc":  # gamepad icons are optional: older asset folders only hold rmb/shift
+                    missing.append(name)
+                    continue
                 raise FileNotFoundError(
                     f"Missing combat template {p}."
                 )
             rgba = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
             if rgba is None or rgba.ndim != 3 or rgba.shape[2] != 4:
                 raise ValueError(f"Expected 4-channel RGBA PNG at {p}")
-            self._raw[kind] = _crop_opaque(rgba)
+            self._raw[name] = _crop_opaque(rgba)
+            if dev != "pc":
+                self._pad.add(name)
+        if missing:
+            logging.warning(
+                "gamepad prompt icons missing (%s): only keyboard prompts are answered", ", ".join(missing)
+            )
 
-        self._bank: dict[str, list[tuple[float, np.ndarray, np.ndarray]]] = {}
-        self._preferred_scale_idx: dict[str, int] = {"parry": 2, "dodge": 2}
+        self._bank: dict[str, list[tuple[float, np.ndarray, np.ndarray, np.ndarray | None]]] = {}
+        self._preferred_scale_idx: dict[str, int] = {name: 2 for name in self._raw}
+        self._last_device = "pc"
+        self._turn = 0
         self._build_bank()
 
     def _build_bank(self) -> None:
-        """Build templates once in normalized 720p space (gray for fast sweep + BGR verify)."""
+        """Build templates once in normalized 720p space (gray for fast sweep + BGR verify; gamepad icons also
+        get an opaque-pixel mask)."""
         scale_base = NORM_HEIGHT / 1080.0
-        bank: dict[str, list[tuple[float, np.ndarray, np.ndarray]]] = {}
-        for kind, bgr in self._raw.items():
-            items: list[tuple[float, np.ndarray, np.ndarray]] = []
+        bank: dict[str, list[tuple[float, np.ndarray, np.ndarray, np.ndarray | None]]] = {}
+        for name, (bgr, alpha) in self._raw.items():
+            items: list[tuple[float, np.ndarray, np.ndarray, np.ndarray | None]] = []
             oh, ow = bgr.shape[:2]
             for s in SCALES_1080:
                 f = s * scale_base
@@ -183,8 +235,9 @@ class PromptDetector:
                 interp = cv2.INTER_AREA if f < 1.0 else cv2.INTER_LINEAR
                 tb = cv2.resize(bgr, (nw, nh), interpolation=interp)
                 tg = cv2.cvtColor(tb, cv2.COLOR_BGR2GRAY)
-                items.append((s, tg, tb))
-            bank[kind] = items
+                m = cv2.resize(alpha, (nw, nh), interpolation=interp) >= 128 if name in self._pad else None
+                items.append((s, tg, tb, m))
+            bank[name] = items
         self._bank = bank
 
     @staticmethod
@@ -208,56 +261,57 @@ class PromptDetector:
         return float(gold.mean())
 
     def _match_one(
-        self, roi_gray: np.ndarray, roi_bgr: np.ndarray, kind: str
+        self, roi_gray: np.ndarray, roi_bgr: np.ndarray, name: str, thresh: float
     ) -> tuple[float, float, tuple[int, int, int, int], float]:
-        """Return (bgr_score, gold_ratio, (x, y, tw, th), matched_scale)."""
-        items = self._bank[kind]
-        pref = self._preferred_scale_idx.get(kind, 2)
+        """Return (bgr_score, gold_ratio, (x, y, tw, th), matched_scale) for one template."""
+        items = self._bank[name]
+        pref = self._preferred_scale_idx.get(name, 2)
         order = [pref] + [i for i in range(len(items)) if i != pref]
 
-        best_gray = -1.0
+        best_score = -1.0
         best_box = (0, 0, 0, 0)
         best_scale = 0.0
         best_idx = pref
         rh, rw = roi_gray.shape[:2]
 
         for idx in order:
-            s, tg, _ = items[idx]
+            s, tg, tb, m = items[idx]
             th, tw = tg.shape[:2]
             if th >= rh or tw >= rw:
                 continue
             res = cv2.matchTemplate(roi_gray, tg, cv2.TM_CCOEFF_NORMED)
-            _, max_val, _, max_loc = cv2.minMaxLoc(res)
-            if max_val > best_gray:
-                best_gray = float(max_val)
-                best_box = (int(max_loc[0]), int(max_loc[1]), tw, th)
+            _, sc, _, (x, y) = cv2.minMaxLoc(res)
+            patch = roi_bgr[y : y + th, x : x + tw]
+            if m is not None:
+                # Gamepad icons are round / slanted: their transparent corners show the game scene, which drags
+                # the unmasked score of a hit down to 0.52-0.66. Re-score this scale's peak on the opaque pixels.
+                sc = _masked_ccoeff(patch, tb, m)
+            elif sc >= thresh - 0.05 and patch.shape == tb.shape:
+                # Verify full BGR color correlation at this scale's peak (rejects non-gold shapes). Per scale, so
+                # a gray early exit can no longer hide the scale that verifies (live snap 232836: 0.73 vs 0.77).
+                sc = float(cv2.matchTemplate(patch, tb, cv2.TM_CCOEFF_NORMED)[0, 0])
+            if sc > best_score:
+                best_score = float(sc)
+                best_box = (int(x), int(y), tw, th)
                 best_scale = s
                 best_idx = idx
-            if idx == pref and best_gray >= SCORE_INSTANT + 0.04:
+            if idx == pref and best_score >= thresh + 0.04:
                 break
 
-        # Verify full BGR color correlation on the winning candidate patch (rejects non-gold shapes)
-        best_score = best_gray
-        if best_gray >= SCORE_ASSISTED - 0.05:
-            x, y, tw, th = best_box
-            _, _, tb = items[best_idx]
-            patch = roi_bgr[y : y + th, x : x + tw]
-            if patch.shape == tb.shape:
-                best_score = float(cv2.matchTemplate(patch, tb, cv2.TM_CCOEFF_NORMED)[0, 0])
-
         gold = 0.0
-        if best_score >= SCORE_ASSISTED:
-            gold = self._gold_caption_ratio(roi_bgr, *best_box)
-            if best_score >= SCORE_INSTANT or gold >= GOLD_MIN_RATIO:
-                self._preferred_scale_idx[kind] = best_idx
+        if best_score >= thresh:
+            gold = self._gold_caption_ratio(roi_bgr, *best_box)  # logged only
+            self._preferred_scale_idx[name] = best_idx
         return best_score, gold, best_box, best_scale
 
     def detect(
         self, roi_bgr: np.ndarray, client_h: int, *, check_parry: bool = True, check_dodge: bool = True
-    ) -> tuple[str | None, dict[str, float]]:
+    ) -> tuple[str | None, dict[str, float | str]]:
         """Detect active Casual Mode prompt in the bottom-center ROI.
 
-        Returns `(action, debug_scores)` where action is `'parry'`, `'dodge'`, or `None`.
+        Returns `(action, debug_scores)` where action is `'parry'`, `'dodge'`, or `None`. Per action the
+        scores hold the winning (or best) template's `_score/_gold/_scale/_dev`; `pad_score` is the best
+        gamepad icon score of this frame.
         """
         if client_h != int(NORM_HEIGHT):
             f = NORM_HEIGHT / float(client_h)
@@ -269,22 +323,39 @@ class PromptDetector:
             roi_720 = roi_bgr
 
         roi_gray = cv2.cvtColor(roi_720, cv2.COLOR_BGR2GRAY)
-        scores: dict[str, float] = {}
+        scores: dict[str, float | str] = {"pad_score": 0.0}
         winner: str | None = None
         winner_score = -1.0
+        winner_dev = self._last_device
+        self._turn ^= 1
+        other = [dev for dev, _, _ in PROMPTS["parry"] if dev != self._last_device][self._turn]
 
         for kind, enabled in (("parry", check_parry), ("dodge", check_dodge)):
             if not enabled:
                 continue
-            sc, gold, _, scale = self._match_one(roi_gray, roi_720, kind)
+            checks = [
+                c for dev in (self._last_device, other) for c in PROMPTS[kind] if c[0] == dev and c[1] in self._bank
+            ]
+            best: tuple[float, float, float, str] = (-1.0, 0.0, 0.0, "pc")
+            hit = False
+            for dev, name, thresh in checks:
+                sc, gold, _, scale = self._match_one(roi_gray, roi_720, name, thresh)
+                if dev != "pc":
+                    scores["pad_score"] = round(max(float(scores["pad_score"]), sc), 3)
+                hit = sc >= thresh
+                if hit or sc > best[0]:
+                    best = (sc, gold, scale, dev)
+                if hit:  # the active device's icon is checked first, so a hit usually costs one template
+                    break
+            sc, gold, scale, dev = best
             scores[f"{kind}_score"] = round(sc, 3)
             scores[f"{kind}_gold"] = round(gold, 4)
             scores[f"{kind}_scale"] = scale
-            triggered = sc >= SCORE_INSTANT or (sc >= SCORE_ASSISTED and gold >= GOLD_MIN_RATIO)
-            if triggered and sc > winner_score:
-                winner = kind
-                winner_score = sc
+            scores[f"{kind}_dev"] = dev
+            if hit and sc > winner_score:
+                winner, winner_score, winner_dev = kind, sc, dev
 
+        self._last_device = winner_dev
         return winner, scores
 
 
@@ -315,7 +386,8 @@ def hud_rect_local(w: int, h: int, box: tuple[float, float, float, float] = HUD_
 
 
 class CombatHud:
-    """In combat? Looks for the "Casual Mode ◎" badge that only the fighting HUD shows."""
+    """In combat? Matches masked "Lock-On" / "Dodge" / "Parry" text (every fight, PC & gamepad, bright-bg
+    immune via 3x3 glyph+outline mask) and falls back to the "Casual Mode ◎" badge (adaptive modes)."""
 
     def __init__(self, path: Path = HUD_TEMPLATE) -> None:
         tg = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
@@ -328,6 +400,18 @@ class CombatHud:
             cv2.resize(tg, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
             for s in HUD_SCALES
         ]
+        # Masked text+outline templates (glyph > 110 dilated 3x3 -> white letters + 1px dark stroke only)
+        self._masked_bank: list[tuple[np.ndarray, np.ndarray]] = []
+        kernel = np.ones((3, 3), np.uint8)
+        for name in HUD_TEXT_TEMPLATES:
+            tp = path.parent / name
+            if not tp.is_file():
+                continue
+            tm = cv2.imread(str(tp), cv2.IMREAD_GRAYSCALE)
+            if tm is None:
+                continue
+            mask = cv2.dilate((tm > 110).astype(np.uint8) * 255, kernel)
+            self._masked_bank.append((tm, mask))
 
     def score(self, roi_bgr: np.ndarray, client_h: int) -> float:
         g = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2GRAY)
@@ -335,9 +419,17 @@ class CombatHud:
         if abs(f - 1.0) > 1e-3:
             g = cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_LINEAR)
         best = -1.0
-        for t in self._bank:
+        for t, m in self._masked_bank:
             if t.shape[0] <= g.shape[0] and t.shape[1] <= g.shape[1]:
-                best = max(best, float(cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))[1]))
+                r = cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED, mask=m)
+                r = np.nan_to_num(r, nan=0.0, posinf=0.0, neginf=0.0)
+                best = max(best, float(r.max()))
+                if best >= HUD_FAST_PASS:
+                    return best
+        if best < HUD_SCORE:
+            for t in self._bank:
+                if t.shape[0] <= g.shape[0] and t.shape[1] <= g.shape[1]:
+                    best = max(best, float(cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))[1]))
         return best
 
     def frame_score(self, frame_bgr: np.ndarray) -> float:
@@ -379,6 +471,7 @@ class CombatAssist:
         stop_file: Path | None = None,
         live_dir: Path = LIVE_DIR,
         desired_file: Path | None = None,
+        assets_dir: Path = ASSETS_DIR,
     ) -> None:
         self.auto_parry = auto_parry
         self.auto_dodge = auto_dodge
@@ -393,8 +486,9 @@ class CombatAssist:
         self.status_file = self.live_dir / "status.json"
         self.desired_file = Path(desired_file) if desired_file else self.live_dir / "desired.txt"
 
-        self.detector = PromptDetector()
-        self.hud = None if always_hold else CombatHud()  # None: hold LMB whenever ON (--always-hold)
+        self.detector = PromptDetector(assets_dir)
+        # None: hold LMB whenever ON (--always-hold)
+        self.hud = None if always_hold else CombatHud(Path(assets_dir) / HUD_TEMPLATE.name)
         self.keys = KeyEdge((VK_F9, VK_INSERT))
         self._win_cap = capture.WindowRoiCapture()
         self._hud_cap = capture.WindowRoiCapture()  # own buffers: the HUD ROI has another size
@@ -410,6 +504,12 @@ class CombatAssist:
         self._hud_seen_at = 0.0
         self._hud_checked_at = 0.0
         self._combat_ended_at = float("-inf")
+        self._prompt_combat_until = 0.0  # a Parry / Dodge prompt keeps the fight on until then (HUD or not)
+        self._repress_times: list[float] = []  # sorted timestamps to re-tap LMB (post-Parry / fg->bg settle)
+        self._repress_count = 0
+        self._last_bg_fg_hwnd = 0
+        self._lmb_watch_at = 0.0
+        self._pad_snap_at = 0.0
 
         self.lmb_mode: str | None = None  # None | 'fg' | 'bg'
         self._bg_hwnd: int = 0
@@ -497,7 +597,7 @@ class CombatAssist:
             ms = int((time.time() % 1) * 1000)
             out = self.snaps_dir / f"{ts}_{ms:03d}_{tag}.png"
             cv2.imwrite(str(out), roi_bgr)
-            snaps = sorted(self.snaps_dir.glob("*.png"))
+            snaps = sorted(self.snaps_dir.glob("*.png"), key=lambda p: p.stat().st_mtime)
             for old in snaps[:-24]:
                 old.unlink(missing_ok=True)
             logging.info("snap %s scores=%s", out.name, scores)
@@ -599,26 +699,73 @@ class CombatAssist:
         else:
             self._hud_hits = 0
 
-    def _update_combat(self, mode: str, hwnd: int, cx: int, cy: int, now: float) -> None:
-        """Fight while the badge is up (2 hits to start, 1.75 s gone to stop); always with --always-hold."""
+    def _schedule_repress(self, at: float) -> None:
+        if any(abs(t - at) < 0.06 for t in self._repress_times):
+            return
+        self._repress_times.append(at)
+        self._repress_times.sort()
+        if len(self._repress_times) > 4:
+            self._repress_times = self._repress_times[:4]
+
+    def _repress_lmb(self, mode: str, hwnd: int, cx: int, cy: int) -> None:
+        self._release_lmb()
+        if not self.dry_run:
+            time.sleep(0.025)
+        self._hold_lmb(mode, hwnd, cx, cy)
+        self._repress_count += 1
+
+    def _update_combat(
+        self, mode: str, hwnd: int, cx: int, cy: int, now: float, fg_hwnd: int = 0
+    ) -> None:
+        """Fight while the combat HUD is up (2 hits to start, 1.75 s gone to stop) or within PROMPT_COMBAT_S
+        of the last Parry / Dodge prompt; always with --always-hold."""
         if self.hud is None:
+            fight = True
+        elif now < self._prompt_combat_until:
             fight = True
         elif self.in_combat:
             fight = now - self._hud_seen_at < COMBAT_END_S
         else:
             fight = self._hud_hits >= HUD_HITS
         if fight and not self.in_combat:
-            self._enter_combat(mode, hwnd, cx, cy)
+            self._enter_combat(mode, hwnd, cx, cy, now=now, fg_hwnd=fg_hwnd)
         elif not fight and self.in_combat:
             self._exit_combat()
         elif fight and self.lmb_mode != mode:
             logging.info("holding LMB again (%s)", mode)  # back from a menu, or fg <-> bg
             self._hold_lmb(mode, hwnd, cx, cy)
+            if mode == "bg":
+                self._last_bg_fg_hwnd = fg_hwnd
+                for delay in BG_SETTLE_DELAYS_S:
+                    self._schedule_repress(now + delay)
+            else:
+                self._last_bg_fg_hwnd = 0
+        elif fight and self._repress_times and now >= self._repress_times[0]:
+            while self._repress_times and now >= self._repress_times[0]:
+                self._repress_times.pop(0)
+            self._repress_lmb(mode, hwnd, cx, cy)
+        elif fight and mode == "bg" and fg_hwnd and fg_hwnd != self._last_bg_fg_hwnd:
+            self._last_bg_fg_hwnd = fg_hwnd
+            self._schedule_repress(now + BG_FOCUS_REPRESS_S)
+        elif (
+            fight and mode == "fg" and not self.dry_run
+            and now - self._lmb_watch_at >= LMB_WATCH_S
+            and not (user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+        ):
+            self._lmb_watch_at = now
+            self.lmb_mode = None
+            logging.info("re-holding LMB (fg released)")
+            self._hold_lmb(mode, hwnd, cx, cy)
 
-    def _enter_combat(self, mode: str, hwnd: int, cx: int, cy: int) -> None:
+    def _enter_combat(
+        self, mode: str, hwnd: int, cx: int, cy: int, prompt: str = "",
+        now: float | None = None, fg_hwnd: int = 0,
+    ) -> None:
         self.in_combat = True
-        relock = self.auto_lock and time.monotonic() - self._combat_ended_at >= RELOCK_AFTER_S
-        logging.info("combat started (hud=%.2f lock=%s %s)", self.hud_score, relock, mode)
+        now = time.monotonic() if now is None else now
+        relock = self.auto_lock and now - self._combat_ended_at >= RELOCK_AFTER_S
+        cause = f"prompt={prompt} " if prompt else ""
+        logging.info("combat started (%shud=%.2f lock=%s %s)", cause, self.hud_score, relock, mode)
         if relock and not self.dry_run:
             if mode == "fg":
                 inputs.mouse_tap("middle", hold=0.055)
@@ -627,10 +774,19 @@ class CombatAssist:
                 inputs.post_mouse_tap(hwnd, "middle", cx, cy, hold=0.055)
             time.sleep(0.04)
         self._hold_lmb(mode, hwnd, cx, cy)
+        if mode == "bg":
+            self._last_bg_fg_hwnd = fg_hwnd
+            for delay in BG_SETTLE_DELAYS_S:
+                self._schedule_repress(now + delay)
+        else:
+            self._last_bg_fg_hwnd = 0
         self._write_status("fighting_bg" if mode == "bg" else "fighting", force=True)
 
     def _exit_combat(self, quiet: bool = False) -> None:
         self._release_lmb()
+        self._prompt_combat_until = 0.0
+        self._repress_times.clear()
+        self._last_bg_fg_hwnd = 0
         if not self.in_combat:
             return
         self.in_combat = False
@@ -640,11 +796,10 @@ class CombatAssist:
             self._write_status("watching", force=True)
 
     def _trigger_defense(
-        self, action: str, roi_bgr: np.ndarray, scores: dict[str, float],
-        mode: str, hwnd: int, cx: int, cy: int,
+        self, action: str, roi_bgr: np.ndarray, scores: dict[str, float | str],
+        mode: str, hwnd: int, cx: int, cy: int, now: float,
     ) -> None:
-        now = time.monotonic()
-        was_holding = self.lmb_mode is not None
+        self._prompt_combat_until = now + PROMPT_COMBAT_S
         self._release_lmb()
         if not self.dry_run:
             time.sleep(0.016)
@@ -661,8 +816,11 @@ class CombatAssist:
                 else:
                     inputs.post_key_tap(hwnd, "lshift", hold=hold)
             time.sleep(0.025)
-            if was_holding and self.enabled and self.in_combat:
-                self._hold_lmb(mode, hwnd, cx, cy)
+        if self.in_combat:
+            self._hold_lmb(mode, hwnd, cx, cy)
+        else:  # the prompt is the proof of a fight even when the badge was not matched
+            self._enter_combat(mode, hwnd, cx, cy, prompt=action, now=now)
+        self._schedule_repress(now + REPRESS_LMB_AFTER_S)
 
         if action == "parry":
             self.parries += 1
@@ -718,7 +876,8 @@ class CombatAssist:
                     time.sleep(0.4)
                     continue
 
-                fg = window.is_foreground(hwnd)
+                fg_hwnd = int(user32.GetForegroundWindow() or 0)
+                fg = fg_hwnd == hwnd
                 if VK_F9 in pressed and fg:  # F9 typed in another app is not for us
                     self.set_enabled(not self.enabled, "f9")
                 if not self.enabled:
@@ -757,6 +916,7 @@ class CombatAssist:
                 if fg:
                     if is_cursor_visible():
                         self._release_lmb()
+                        self._repress_times.clear()
                         self.pause_reason = "menu / cursor visible"
                         self._write_status("paused")
                         time.sleep(0.08)
@@ -765,6 +925,7 @@ class CombatAssist:
                 else:
                     if not self.allow_background:
                         self._release_lmb()
+                        self._repress_times.clear()
                         self.pause_reason = "game unfocused"
                         self._write_status("paused")
                         time.sleep(0.12)
@@ -774,7 +935,7 @@ class CombatAssist:
                 self.pause_reason = ""
                 t0 = time.monotonic()
                 self._check_hud(mode, hwnd, rect, t0)
-                self._update_combat(mode, hwnd, cx, cy, t0)
+                self._update_combat(mode, hwnd, cx, cy, t0, fg_hwnd=fg_hwnd)
 
                 if mode == "fg":
                     rx, ry, rw, rh = roi_rect(rect)
@@ -793,6 +954,14 @@ class CombatAssist:
 
                 if VK_INSERT in pressed:
                     self._save_snap(f"manual_{mode}", roi, scores)
+                    hx, hy, hw, hh = hud_rect_local(rect[2], rect[3])
+                    hroi = (
+                        capture.capture_screen_bgr(rect[0] + hx, rect[1] + hy, hw, hh)
+                        if mode == "fg"
+                        else self._hud_cap.capture_roi_bgr(hwnd, rect[2], rect[3], hx, hy, hw, hh)
+                    )
+                    if hroi is not None:
+                        self._save_snap(f"manual_hud_{mode}", hroi, scores)
 
                 now = time.monotonic()
                 if self._active_prompt is not None:
@@ -807,7 +976,12 @@ class CombatAssist:
                             self._active_prompt = None
 
                 if action is not None and self._active_prompt is None:
-                    self._trigger_defense(action, roi, scores, mode, hwnd, cx, cy)
+                    self._trigger_defense(action, roi, scores, mode, hwnd, cx, cy, now)
+                elif (
+                    self.dry_run and float(scores["pad_score"]) >= PAD_SNAP_SCORE and now - self._pad_snap_at >= 1.0
+                ):  # gamepad calibration frames without Insert (a key press would flip the icons back to PC)
+                    self._pad_snap_at = now
+                    self._save_snap(f"pad_{mode}", roi, scores)
 
                 steps += 1
                 if self.max_steps and steps >= self.max_steps:
@@ -836,13 +1010,15 @@ class CombatAssist:
         return exit_reason
 
 
-def run_self_test() -> None:
-    """Synthesize 1080p, 1440p, and 2160p UMG_FoolProof_Pop frames and benchmark detection."""
-    det = PromptDetector()
-    bg_path = ASSETS_DIR / "bg01.png"
+def run_self_test(assets_dir: Path = ASSETS_DIR, work_dir: Path = FRAMES) -> None:
+    """Synthesize 1080p, 1440p, and 2160p UMG_FoolProof_Pop frames (PC, Xbox, PS icons) and benchmark detection."""
+    det = PromptDetector(assets_dir)
+    bg_path = assets_dir / "bg01.png"
     bg_rgba = cv2.imread(str(bg_path), cv2.IMREAD_UNCHANGED) if bg_path.is_file() else None
-    rmb_rgba = cv2.imread(str(ASSETS_DIR / "rmb.png"), cv2.IMREAD_UNCHANGED)
-    shift_rgba = cv2.imread(str(ASSETS_DIR / "shift.png"), cv2.IMREAD_UNCHANGED)
+    icons = [(kind, dev, name) for kind, checks in PROMPTS.items() for dev, name, _ in checks]
+    missing = [name for _, _, name in icons if not (assets_dir / f"{name}.png").is_file()]
+    assert not missing, f"templates missing in {assets_dir}: {missing} (run tools.extract.combat_templates)"
+    sprites = {name: cv2.imread(str(assets_dir / f"{name}.png"), cv2.IMREAD_UNCHANGED) for _, _, name in icons}
 
     rng = np.random.default_rng(42)
 
@@ -865,6 +1041,7 @@ def run_self_test() -> None:
 
     total = 0
     times_ms: list[float] = []
+    idle_ms: list[float] = []
     for res_w, res_h in ((1920, 1080), (2560, 1440), (3840, 2160)):
         scale_h = res_h / 1080.0
         rw = int(round(res_w * (ROI_X1 - ROI_X0)))
@@ -874,46 +1051,106 @@ def run_self_test() -> None:
         # 1. Clean noise / textured background -> must NOT false-trigger!
         blank = rng.integers(30, 190, size=(rh, rw, 3), dtype=np.uint8)
         blank = cv2.GaussianBlur(blank, (7, 7), 0)
-        act, sc = det.detect(blank, res_h)
-        assert act is None, f"False positive on blank {res_w}x{res_h}: {act} {sc}"
+        for _ in range(2):  # both turns of the idle devices
+            t0 = time.perf_counter()
+            act, sc = det.detect(blank, res_h)
+            idle_ms.append((time.perf_counter() - t0) * 1000.0)
+            assert act is None, f"False positive on blank {res_w}x{res_h}: {act} {sc}"
         total += 1
 
-        # 2. Composite Parry (RMB) & Dodge (Shift) at realistic live RichText scales (0.48..0.64)
-        for expected, sprite, caption in (("parry", rmb_rgba, "Parry"), ("dodge", shift_rgba, "Dodge")):
+        # 2. Composite every Parry / Dodge icon (PC, Xbox, PS) at realistic live RichText scales (0.48..0.64)
+        for expected, dev, name in icons:
+            caption = expected.capitalize()
             for sprite_scale in (0.48, 0.53, 0.62):
                 frame = blank.copy()
                 if bg_rgba is not None:
                     composite(frame, bg_rgba, cx, cy, scale_h * 0.95)
-                composite(frame, sprite, cx, cy - int(12 * scale_h), scale_h * sprite_scale)
+                composite(frame, sprites[name], cx, cy - int(12 * scale_h), scale_h * sprite_scale)
                 # Draw warm-gold caption underneath (#F0E5A6 -> BGR (166, 229, 240))
                 cv2.putText(
                     frame, caption, (cx - int(36 * scale_h), cy + int(42 * scale_h)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.85 * scale_h, (166, 229, 240), max(1, int(2 * scale_h)),
                     cv2.LINE_AA,
                 )
-                t0 = time.perf_counter()
-                act, sc = det.detect(frame, res_h)
-                times_ms.append((time.perf_counter() - t0) * 1000.0)
-                assert act == expected, f"Missed {expected} at {res_w}x{res_h} s={sprite_scale}: got {act} {sc}"
+                for _ in range(2):  # a prompt lasts many frames; another device's icon is found by the 2nd
+                    t0 = time.perf_counter()
+                    act, sc = det.detect(frame, res_h)
+                    times_ms.append((time.perf_counter() - t0) * 1000.0)
+                    if act is not None:
+                        break
+                assert act == expected and sc[f"{act}_dev"] == dev, (
+                    f"Missed {expected}/{name} at {res_w}x{res_h} s={sprite_scale}: got {act} {sc}"
+                )
                 total += 1
 
     print(
-        f"PASS: {total}/{total} synthetic prompt tests (1080p/1440p/2160p, 0 false positives) "
-        f"median={np.median(times_ms):.2f} ms  max={np.max(times_ms):.2f} ms"
+        f"PASS: {total}/{total} synthetic prompt tests ({len(icons)} icons: PC/Xbox/PS, 1080p/1440p/2160p, "
+        f"each found within 2 frames, 0 false positives) per frame median={np.median(times_ms):.2f} ms "
+        f"max={np.max(times_ms):.2f} ms, no prompt median={np.median(idle_ms):.2f} ms"
     )
-    _self_test_hud()
-    _self_test_engage()
-    _self_test_toggle()
+    _self_test_real_prompts(assets_dir, work_dir)
+    _self_test_hud(assets_dir, work_dir)
+    _self_test_engage(assets_dir, work_dir)
+    _self_test_toggle(assets_dir)
 
 
-def _self_test_hud() -> None:
+def _self_test_real_prompts(assets_dir: Path, work_dir: Path) -> None:
+    """Real frames: KB/M combat frames never trigger a gamepad icon, out-of-combat frames trigger nothing,
+    and every live Parry / Dodge snap (ROI crops in work/combat/live/snaps, if any) still detects its action."""
+    det = PromptDetector(assets_dir)
+    pad_min = min(t for checks in PROMPTS.values() for dev, _, t in checks if dev != "pc")
+    real = work_dir / "hilbert/real"
+    combat = sorted((work_dir / "combat/real_frames").glob("*.jpg"))
+    calm = sorted(real.glob("*.jpg")) + [real / "store.png"] + sorted((work_dir / "hilbert/live/snaps").glob("*.jpg"))
+    if not (combat and (real / "store.png").is_file()):
+        print(f"SKIP: real prompt frames (none under {work_dir})")
+        return
+
+    def roi(p: Path) -> tuple[np.ndarray, int]:
+        im = cv2.imread(str(p))
+        x, y, rw, rh = roi_rect_local(im.shape[1], im.shape[0])
+        return im[y : y + rh, x : x + rw], im.shape[0]
+
+    pad_max, prompts = 0.0, 0
+    for p in combat:
+        hit = False
+        for _ in range(2):  # both turns, so Xbox and PS icons are both checked
+            act, sc = det.detect(*roi(p))
+            assert act is None or sc[f"{act}_dev"] == "pc", f"gamepad icon on KB/M frame {p.name}: {act} {sc}"
+            pad_max, hit = max(pad_max, float(sc["pad_score"])), hit or act is not None
+        prompts += hit
+    for p in calm:
+        for _ in range(2):
+            act, sc = det.detect(*roi(p))
+            assert act is None, f"prompt false positive on out-of-combat frame {p.name}: {act} {sc}"
+            pad_max = max(pad_max, float(sc["pad_score"]))
+    assert pad_max < pad_min, f"gamepad icon score {pad_max:.2f} on a real frame without one (threshold {pad_min})"
+    # Live snaps in time order through a fresh detector, as live: the scale it tries first is the last hit's.
+    det, snaps = PromptDetector(assets_dir), 0
+    for p in sorted((work_dir / "combat/live/snaps").glob("*.png")):
+        want = next((k for k in PROMPTS if f"_{k}_fg." in p.name or f"_{k}_bg." in p.name), None)
+        im = cv2.imread(str(p))
+        h = next((h for h in (720, 1080, 1440, 2160) if roi_rect_local(16 * h // 9, h)[3] == im.shape[0]), 0)
+        if want is None or not h:  # manual / pad snaps, or a window size we cannot tell from the crop
+            continue
+        act, sc = det.detect(im, h)
+        assert act == want, f"live {want} snap {p.name} @{h}p: got {act} {sc}"
+        snaps += 1
+    print(
+        f"PASS: real frames: {len(combat)} KB/M combat frames ({prompts} PC prompts, no gamepad hit), "
+        f"{len(calm)} out-of-combat frames with no prompt, {snaps} live Parry/Dodge snaps re-detected; "
+        f"best gamepad icon score {pad_max:.2f} (thresholds >= {pad_min})"
+    )
+
+
+def _self_test_hud(assets_dir: Path, work_dir: Path) -> None:
     """The combat HUD cue on real frames: every combat frame in, every out-of-combat frame out."""
-    hud = CombatHud()
-    pos = sorted((FRAMES / "combat/real_frames").glob("*.jpg"))
-    real = FRAMES / "hilbert/real"
-    neg = sorted(real.glob("*.jpg")) + [real / "store.png"] + sorted((FRAMES / "hilbert/live/snaps").glob("*.jpg"))
+    hud = CombatHud(assets_dir / HUD_TEMPLATE.name)
+    pos = sorted((work_dir / "combat/real_frames").glob("*.jpg"))
+    real = work_dir / "hilbert/real"
+    neg = sorted(real.glob("*.jpg")) + [real / "store.png"] + sorted((work_dir / "hilbert/live/snaps").glob("*.jpg"))
     if not (pos and list(real.glob("door_*.jpg")) and (real / "store.png").is_file()):
-        print(f"SKIP: combat HUD cue (no real frames under {FRAMES})")
+        print(f"SKIP: combat HUD cue (no real frames under {work_dir})")
         return
     pos_scores, times_ms = [], []
     for p in pos:
@@ -937,37 +1174,89 @@ def _self_test_hud() -> None:
     )
 
 
-def _self_test_engage() -> None:
+def _self_test_engage(assets_dir: Path, work_dir: Path) -> None:
     """Hold LMB only in a fight: real combat / out-of-combat frames fed at the 5 Hz HUD rate."""
-    hud = CombatHud()
-    fight_p, calm_p = FRAMES / "combat/real_frames/f_0001.jpg", FRAMES / "hilbert/real/door_far.jpg"
+    hud = CombatHud(assets_dir / HUD_TEMPLATE.name)
+    fight_p, calm_p = work_dir / "combat/real_frames/f_0001.jpg", work_dir / "hilbert/real/door_far.jpg"
     if fight_p.is_file() and calm_p.is_file():
         fight, calm = hud.frame_score(cv2.imread(str(fight_p))), hud.frame_score(cv2.imread(str(calm_p)))
     else:
         fight, calm = HUD_SCORE + 0.2, HUD_SCORE - 0.2
     with tempfile.TemporaryDirectory() as td:
-        a = CombatAssist(dry_run=True, no_game=True, start_enabled=True, live_dir=Path(td))
+        a = CombatAssist(dry_run=True, no_game=True, start_enabled=True, live_dir=Path(td), assets_dir=assets_dir)
         held: list[bool] = []
-        for i, score in enumerate([calm] + [fight] * 2 + [calm] * 9 + [fight] * 2):
+        # With HUD_EVERY_S=0.15: 2 hits engage at 0.30, last badge at 0.30 -> release at 2.10 (>= 1.75 s);
+        # badge back at 2.25 (one hit) and 2.40 (hold again)
+        for i, score in enumerate([calm] + [fight] * 2 + [calm] * 12 + [fight] * 2):
             a._note_hud(score, i * HUD_EVERY_S)
             a._update_combat("fg", 0, 0, 0, i * HUD_EVERY_S)
             held.append(a.lmb_mode == "fg")
-        # t: 0.0 calm, 0.2 one hit, 0.4 second hit -> hold; last badge 0.4 -> release at 2.2 (>= 1.75 s);
-        # badge back at 2.4 (one hit) and 2.6 (hold again)
-        want = [False, False, True] + [True] * 8 + [False, False, True]
+        want = [False, False, True] + [True] * 11 + [False, False, True]
         assert held == want, f"LMB held {held} != {want}"
-        a._update_combat("bg", 0, 0, 0, 2.7)
-        assert a.lmb_mode == "bg", "fg -> bg switch keeps holding"
+        # fg -> bg transition schedules both fast settle re-presses (+0.15 s, +0.45 s), and switching
+        # foreground apps while in bg schedules a +0.15 s re-press so UE5 focus-loss flush never drops LMB.
+        t_bg = 2.50
+        a._update_combat("bg", 0, 0, 0, t_bg, fg_hwnd=101)
+        assert a.lmb_mode == "bg" and len(a._repress_times) == 2, f"fg -> bg settle timers missing: {a._repress_times}"
+        a._note_hud(fight, t_bg + 0.16)
+        a._update_combat("bg", 0, 0, 0, t_bg + 0.16, fg_hwnd=101)
+        assert a._repress_count == 1, f"first bg settle repress did not fire ({a._repress_count})"
+        a._note_hud(fight, t_bg + 0.46)
+        a._update_combat("bg", 0, 0, 0, t_bg + 0.46, fg_hwnd=101)
+        assert a._repress_count == 2, f"second bg settle repress did not fire ({a._repress_count})"
+        a._note_hud(fight, t_bg + 0.60)
+        a._update_combat("bg", 0, 0, 0, t_bg + 0.60, fg_hwnd=202)
+        assert len(a._repress_times) == 1, "bg foreground-window change should schedule repress"
+        a._note_hud(fight, t_bg + 0.76)
+        a._update_combat("bg", 0, 0, 0, t_bg + 0.76, fg_hwnd=202)
+        assert a._repress_count == 3, f"bg focus-change repress did not fire ({a._repress_count})"
         a.set_enabled(False, "test")
-        assert a.lmb_mode is None and not a.in_combat, "OFF releases LMB"
-    print("PASS: LMB held only while the combat HUD is up (2 hits in, 1.75 s out), OFF releases it")
+        assert a.lmb_mode is None and not a.in_combat and not a._repress_times, "OFF releases LMB and clears timers"
+    print("PASS: LMB held only while the combat HUD is up (2 hits in, 1.75 s out), bg settle/focus represses fire, OFF releases it")
+
+    # The badge unmatched (live 23:26-23:27: hud 0.29-0.38) but Parry / Dodge prompts firing: the prompt starts
+    # the fight and LMB stays held until PROMPT_COMBAT_S after the last prompt AND the badge is gone 1.75 s.
+    roi = np.zeros((64, 64, 3), np.uint8)
+    with tempfile.TemporaryDirectory() as td:
+        a = CombatAssist(dry_run=True, no_game=True, start_enabled=True, live_dir=Path(td), assets_dir=assets_dir)
+        held = []
+
+        def tick(t: float, score: float = calm) -> None:
+            a._note_hud(score, t)
+            a._update_combat("fg", 0, 0, 0, t)
+            held.append(a.lmb_mode == "fg")
+
+        tick(100.0)
+        a._trigger_defense("parry", roi, {"parry_score": 0.8}, "fg", 0, 0, 0, 100.1)
+        assert a.in_combat and a.lmb_mode == "fg", "a Parry with the badge unmatched starts the fight"
+        for t in (100.2, 105.0, 112.0):
+            tick(t)
+        a._trigger_defense("dodge", roi, {"dodge_score": 0.8}, "fg", 0, 0, 0, 112.05)  # window -> 124.05
+        tick(123.9, fight)  # one badge sighting just before the window ends
+        for t in (124.1, 125.6, 125.7):  # window over; badge gone 0.2 / 1.7 / 1.8 s
+            tick(t)
+        want = [False, True, True, True, True, True, True, False]
+        assert held == want, f"prompt combat: LMB held {held} != {want}"
+        a._trigger_defense("parry", roi, {"parry_score": 0.8}, "fg", 0, 0, 0, 130.0)
+        assert a.in_combat and a.lmb_mode == "fg", "next prompt starts the fight again"
+        a.set_enabled(False, "f9-test")
+        assert a.lmb_mode is None and not a.in_combat, "OFF releases LMB at once inside the prompt window"
+        a.set_enabled(True, "f9-test")
+        tick(130.5)
+        assert not held[-1], "OFF cleared the prompt window"
+    print(
+        f"PASS: Parry/Dodge with the badge unmatched engages and holds LMB for {PROMPT_COMBAT_S:.0f} s after the "
+        "last prompt (+1.75 s after a late badge), OFF releases at once"
+    )
 
 
-def _self_test_toggle() -> None:
+def _self_test_toggle(assets_dir: Path) -> None:
     """F9 flips ON/OFF without exiting, Esc changes nothing, desired.txt switches it too."""
     with tempfile.TemporaryDirectory() as td:
         live = Path(td)
-        a = CombatAssist(dry_run=True, no_game=True, start_enabled=True, max_steps=7, live_dir=live)
+        a = CombatAssist(
+            dry_run=True, no_game=True, start_enabled=True, max_steps=7, live_dir=live, assets_dir=assets_dir
+        )
         desired = live / "desired.txt"
         seen: list[bool] = []
         script = {1: {VK_ESCAPE}, 2: {VK_F9}, 3: {VK_F9}}
@@ -1013,10 +1302,12 @@ def main() -> None:
     ap.add_argument("--desired-file", type=Path, default=None, help="on/off control file (default <log dir>/desired.txt)")
     ap.add_argument("--self-test", action="store_true", help="Run synthetic prompt + real-frame HUD + ON/OFF tests")
     ap.add_argument("--build-hud-template", type=Path, metavar="FRAME", help="Write the HUD template from a combat frame")
+    ap.add_argument("--assets-dir", type=Path, default=ASSETS_DIR, help="Template PNGs (rmb, shift, xbox_*, ps_*, hud_casual)")
+    ap.add_argument("--work-dir", type=Path, default=FRAMES, help="--self-test: folder with the real frames")
     args = ap.parse_args()
 
     if args.self_test:
-        run_self_test()
+        run_self_test(args.assets_dir, args.work_dir)
         return
     if args.build_hud_template:
         print(CombatHud.build_template(args.build_hud_template))
@@ -1043,6 +1334,7 @@ def main() -> None:
         stop_file=args.stop_file,
         live_dir=args.log_file.parent,
         desired_file=args.desired_file,
+        assets_dir=args.assets_dir,
     )
     assist.run()
 
