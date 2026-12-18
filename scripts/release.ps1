@@ -22,10 +22,10 @@ $dist = Join-Path $repo 'build\dist'
 Remove-Item $res, $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $res, $dist | Out-Null
 
-# 1. helper.exe: the Coffeehouse bot, Combat Assist, Hilbert's Hotel and the lockbox overlay (one folder, so antivirus
+# 1. helper.exe: the Coffeehouse bot, Combat Assist, Hilbert's Hotel (one folder, so antivirus
 #    has less to complain about than a self-extracting exe). assets\ holds what is cut from the game and not kept in
-#    git: assets\combat\{rmb,shift,hud_casual,bg01,bg02}.png and assets\lockbox.npz (docs/building.md).
-foreach ($f in 'combat\rmb.png', 'combat\shift.png', 'combat\hud_casual.png', 'combat\hud_lockon.png', 'combat\xbox_lt.png', 'combat\ps_lt.png', 'lockbox.npz') {
+#    git: assets\combat\{rmb,shift,hud_casual,bg01,bg02}.png (docs/building.md).
+foreach ($f in 'combat\rmb.png', 'combat\shift.png', 'combat\hud_casual.png', 'combat\hud_lockon.png', 'combat\xbox_lt.png', 'combat\ps_lt.png') {
   if (-not (Test-Path "$repo\assets\$f")) { throw "assets\$f is missing (docs/building.md)" }
 }
 & .venv\Scripts\python.exe -c "from rapidocr import RapidOCR; RapidOCR()"  # fetches the OCR models before bundling

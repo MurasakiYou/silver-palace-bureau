@@ -20,7 +20,7 @@ const DEMO = (lang) => `(() => {
   Object.assign(nativeState, { gameDir: "C:\\\\Games\\\\Silver Palace", gameVersion: "1.0.1.11", builtFor: "1.0.1.8" });
   appVersion = "1.2.0";
   $("previewSwitch")?.remove();
-  sessionState = { ...sessionState, phase: "active_modded", loadedModIds: on.filter((id) => id !== "safeCode"), everlight: { ready: true } };
+  sessionState = { ...sessionState, phase: "active_modded", loadedModIds: on, everlight: { ready: true } };
   syncNativeMods();
   const zh = ${JSON.stringify(lang)} === "zh";
   showChecklist([

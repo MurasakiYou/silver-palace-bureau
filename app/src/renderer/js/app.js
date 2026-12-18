@@ -136,6 +136,7 @@ const SWITCHES = [
   ["solidCharacters", "modSolidCharacters", "pillSolid"],
   ["chestMarkers", "modChestMarkers", "pillChestMarkers"],
   ["coreMarker", "modCoreMarker", "pillCoreMarker"],
+  ["safeCode", "modSafeCode", "pillSafeCode"],
   ["muninHair", "modMuninHair", "pillMunin"],
   ["muninCurl", "modMuninCurl", "pillMuninCurl"],
 ];
@@ -324,19 +325,6 @@ hilbertBtn.addEventListener("click", async () => {
   refreshCombat();
 });
 for (const key of HILBERT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
-
-// ---------- gameplay: lockbox passcodes (screen overlay, no game files) ----------
-function syncLockbox() {
-  const on = hostSettings.lockboxOverlay !== false;
-  $("lockboxOverlay").checked = on;
-  $("pillLockbox").textContent = t(on ? "On" : "Off");
-  $("pillLockbox").className = on ? "pill on" : "pill";
-}
-$("lockboxOverlay").addEventListener("change", (e) => {
-  hostSettings.lockboxOverlay = e.target.checked;
-  syncLockbox();
-  if (api) api.saveSettings({ lockboxOverlay: e.target.checked });
-});
 
 // ---------- foldouts: remember which ones are open ----------
 const foldKey = (el) => `fold:${el.closest(".view").id}/${el.querySelector("summary").firstChild.textContent.trim()}`;
@@ -639,7 +627,6 @@ function start(language, locale) {
   syncCoffee();
   syncCombat();
   syncHilbert();
-  syncLockbox();
 }
 
 if (!api) {
@@ -689,7 +676,6 @@ if (api) {
     for (const key of [...COMBAT_OPTIONS, ...HILBERT_OPTIONS]) $(key).checked = key === "hilbertSpendVitality" ? hostSettings[key] === true : hostSettings[key] !== false;
     muteBg.checked = hostSettings.muteInBackground === true;
     showMuteBg(meta.bgMute?.muted);
-    syncLockbox();
     if (hostSettings.activeTab) switchView(hostSettings.activeTab);
     updateGameStatus(meta.status);
     refreshNativeMods();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1 · 2026-12-18
+
+- Fixed: in 1.3.0 most of the Bureau window stopped working (settings, Combat Assist and Hilbert's Hotel switches did
+  not load) because of a broken lockbox switch.
+- **Safe passcodes** is back as an in-game mod (Gameplay → Puzzles, and the tray): a Challenger's Lockbox objective shows
+  the safe's code. It loads with Play and switches on and off while you play. The screen-reading lockbox overlay is removed.
+
 ## 1.3.0 · 2026-12-18
 
 Tested on Silver Palace 1.0.1.11 (global PC client).

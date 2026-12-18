@@ -61,8 +61,6 @@ let sessionNotice = ""; // shown in the exit toast instead of a toast of its own
 let coffee = null;
 let combat = null;
 let hilbert = null;
-let lockbox = null;
-let retryLockboxAt = 0;
 let bgMute = null;
 let win = null;
 let ownHwnd = 0;
@@ -205,28 +203,6 @@ function notifyWindows(title, message) {
   }
 }
 
-// Lockbox passcodes: `helper.exe lockbox --managed` reads the screen while the game is in front and shows the code
-// beside the minimap. Not elevated (it sends no input); it exits when its stdin closes.
-function syncLockbox(running) {
-  if (!running || quitting || !settings.data.lockboxOverlay) {
-    if (lockbox) lockbox.stdin.end();
-    return;
-  }
-  const exe = path.join(RESOURCES, "bot", "helper.exe");
-  if (lockbox || Date.now() < retryLockboxAt || !fs.existsSync(exe)) return;
-  const child = spawn(exe, ["lockbox", "--managed"], { cwd: path.dirname(exe), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
-  lockbox = child;
-  child.stdin.on("error", () => {});
-  child.on("error", (err) => log(`lockbox: ${err.message}`));
-  child.stdout.on("data", (text) => log(`lockbox: ${String(text).trim()}`));
-  child.stderr.on("data", (text) => log(`lockbox: ${String(text).trim().slice(-300)}`));
-  child.once("close", (code) => {
-    lockbox = null;
-    if (code) retryLockboxAt = Date.now() + 60000;
-    log(`lockbox: stopped ${code}`);
-  });
-}
-
 // "Mute in background": every BG_MUTE_MS, plus on the switch and on game exit.
 function syncMute() {
   if (!bgMute) return;
@@ -244,7 +220,6 @@ async function watchGame() {
   if (quitting) return;
   try {
     const procAlive = gameUp = await nativeMods.checkGameRunning();
-    syncLockbox(procAlive);
     if (procAlive) {
       gameSeen = true;
       gameGoneAt = 0;
@@ -508,7 +483,6 @@ function wireIpc() {
     }
     const { gameDir: _ignored, ...rest } = patch || {}; // the folder only changes through choose-game-dir
     settings.save(rest);
-    if (rest.lockboxOverlay === false) syncLockbox(false);
     if (["combatParry", "combatDodge", "combatLock", "combatBg"].some((k) => k in rest) && combat.state().running) combat.restart();
     if (rest.checkUpdates) checkForUpdate();
     if (modSession.loaderDll !== settings.data.everlightLoader) {
@@ -644,7 +618,6 @@ app.on("before-quit", () => {
   if (bgMute) bgMute.stop(); // the helper unmutes, even if the Bureau exits first
   globalShortcut.unregisterAll();
   if (modSession) modSession.handoffCleanupOnExit(); // restores the game folder if the game outlives the Bureau
-  syncLockbox(false);
   if (coffee) coffee.stop(); // the helpers are Bureau-managed
   if (combat) combat.stop();
   if (hilbert) hilbert.stop();

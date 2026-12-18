@@ -24,9 +24,9 @@ const ZH = {
   "Puzzle item markers": "谜题道具标记",
   "Marks what a running puzzle sends you to find: Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards and Spinotrode Voltacells. Each marker goes once its item is in place. Switches instantly while you play.":
     "标出进行中的谜题要你寻找的物品：电激核心、重现街景的物件、古迹修复的碎片和重启极锥的电胞。物品归位后标记自动消失。游戏中即时开关。",
-  "Lockbox passcodes": "锁箱密码",
-  "Near a Challenger's Lockbox, the safe's code appears beside the minimap. Reads the screen only (minimap and objective), changes no game files. Any game language.":
-    "靠近觅闻锁箱时，保险箱密码会显示在小地图旁。只读取屏幕（小地图和任务目标），不改动任何游戏文件。支持任意游戏语言。",
+  "Safe passcodes": "保险箱密码",
+  "Shows the Challenger's Lockbox passcode right in the objective line. Switches instantly while you play.":
+    "在觅闻锁箱的任务目标里直接显示保险箱密码。游戏中即时开关。",
   "Combat Assist": "战斗辅助",
   "For Casual Mode (game Settings → Battle). Starts with the game once on. In a fight it locks on, holds Basic Attack and answers the slow-motion Parry and Dodge prompts; it lets go when the fight ends. F9 in game turns it on or off. Any game language.":
     "适用于简化模式（游戏设置 → 战斗）。开启后随游戏启动。战斗中自动锁定、按住普通攻击，并在慢动作提示时自动化解和闪避；战斗结束后松开。游戏中按 F9 开关。支持任意游戏语言。",

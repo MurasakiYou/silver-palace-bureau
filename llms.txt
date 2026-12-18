@@ -15,7 +15,7 @@ Website: https://murasakiyou.github.io/silver-palace-bureau/
 - Combat Assist (new in 1.1): in Casual Mode, locks on, holds Basic Attack and answers Parry / Dodge prompts; F9 toggles; any game language.
 - Mute in background (new in 1.3): mutes the game while another window has focus, through the Windows volume mixer; no game files or memory.
 - Hilbert's Hotel auto run (new in 1.1): battles, reward cards, shops, doors and check-out; F10 stops; English game text.
-- Lockbox passcodes (new in 1.1): screen overlay beside the minimap near a Challenger's Lockbox; no game files changed.
+- Safe passcodes (mod, loads with Play): a Challenger's Lockbox objective shows the safe's passcode; switches live.
 - Play with mods (new in 1.2): since game 1.0.1.9 the game unloads mod paks at startup; the Bureau's Play button copies the chosen
   mods and Everlight (the loader from Aurora Launcher, github.com/Daturaxoxo/Aurora, downloaded at a pinned commit and SHA-256 checked)
   into the game folder for one session and removes them when the game closes. Everlight patches the game's mod checks in memory.

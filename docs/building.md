@@ -69,14 +69,12 @@ public yet.
 pwsh -File scripts\release.ps1
 ```
 
-1. Builds `helper.exe` with PyInstaller (`helper.exe coffee|combat|hilbert|lockbox …`). It bundles the RapidOCR models and
+1. Builds `helper.exe` with PyInstaller (`helper.exe coffee|combat|hilbert …`). It bundles the RapidOCR models and
    `assets\`, which is not in git because it is cut from the game: `assets\combat\rmb.png`, `shift.png` (the Parry / Dodge
    prompt icons), `xbox_lt.png`, `xbox_a.png`, `ps_lt.png`, `ps_a.png` (the same prompts on a gamepad), `hud_casual.png`
    (the Casual Mode badge), `hud_lockon.png`, `hud_dodge.png`, `hud_parry.png` (the combat key hints), optional
-   `bg01.png` / `bg02.png`, and
-   `assets\lockbox.npz` (minimap features near every lockbox, with their positions and codes, built from the city map tiles
-   and the `c_safetable` / `c_tasktaskuitable_poi` tables). `python -m automation.tasks.combat --self-test`,
-   `python -m automation.tasks.hilbert --self-test` and `python -m unittest automation.tests.test_lockbox` check them.
+   `bg01.png` / `bg02.png`. `python -m automation.tasks.combat --self-test` and
+   `python -m automation.tasks.hilbert --self-test` check them.
 2. Copies every `build\mods\…\build` into `build\resources\mods`, adds the manifests of earlier releases
    (`release-manifests\`) so the Bureau recognises, updates and removes files older versions installed, and records the
    game version the mods were built for (`release.json`).

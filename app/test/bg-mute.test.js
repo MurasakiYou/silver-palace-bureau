@@ -34,6 +34,7 @@ const focusOf = (fg, hwnd = GAME, minimized = false) => gameFocused({ hwnd, fg, 
 
 test("off by default", () => {
   assert.strictEqual(Settings.DEFAULTS.muteInBackground, false);
+  assert.ok(!("lockboxOverlay" in Settings.DEFAULTS));
 });
 
 test("focus loss mutes, focus regain unmutes, each sent once", () => {

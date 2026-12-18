@@ -1,9 +1,9 @@
-"""Entry point for helper.exe (PyInstaller): `helper.exe <coffee|combat|hilbert|lockbox> [arguments]`."""
+"""Entry point for helper.exe (PyInstaller): `helper.exe <coffee|combat|hilbert> [arguments]`."""
 import sys
 
-from automation.tasks import coffee, combat, hilbert, lockbox
+from automation.tasks import coffee, combat, hilbert
 
-TASKS = {"coffee": coffee.main, "combat": combat.main, "hilbert": hilbert.main, "lockbox": lockbox.run}
+TASKS = {"coffee": coffee.main, "combat": combat.main, "hilbert": hilbert.main}
 
 if __name__ == "__main__":
     name = sys.argv.pop(1) if len(sys.argv) > 1 else ""
