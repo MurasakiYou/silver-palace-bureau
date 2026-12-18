@@ -69,11 +69,16 @@ public yet.
 pwsh -File scripts\release.ps1
 ```
 
-1. Builds `coffee-bot.exe` with PyInstaller.
+1. Builds `helper.exe` with PyInstaller (`helper.exe coffee|combat|hilbert|lockbox …`). It bundles the RapidOCR models and
+   `assets\`, which is not in git because it is cut from the game: `assets\combat\rmb.png`, `shift.png` (the Parry / Dodge
+   prompt icons), `hud_casual.png` (the Casual Mode badge from a combat screenshot), optional `bg01.png` / `bg02.png`, and
+   `assets\lockbox.npz` (minimap features near every lockbox, with their positions and codes, built from the city map tiles
+   and the `c_safetable` / `c_tasktaskuitable_poi` tables). `python -m automation.tasks.combat --self-test`,
+   `python -m automation.tasks.hilbert --self-test` and `python -m unittest automation.tests.test_lockbox` check them.
 2. Copies every `build\mods\…\build` into `build\resources\mods`, adds the manifests of earlier releases
    (`release-manifests\`) so the Bureau recognises, updates and removes files older versions installed, and records the
    game version the mods were built for (`release.json`).
-3. Packages the installer and the portable zip with electron-builder, the manual-install zip, and `SHA256SUMS.txt`.
+3. Packages the installer and the portable zip with electron-builder, and `SHA256SUMS.txt`.
 
 Commit `release-manifests\<version>` with the release. After a game update: rebuild the mods, bump `app/package.json`'s
 version, run the script, and publish the files in `build\dist`.

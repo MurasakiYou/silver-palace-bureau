@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Build a Silver Palace Bureau release: coffee-bot.exe, the staged mods, the installer, the portable zip,
-  the manual-install zip and SHA256SUMS.txt, all in build\dist.
+  Build a Silver Palace Bureau release: helper.exe, the staged mods, the installer, the portable zip
+  and SHA256SUMS.txt, all in build\dist.
 
 .DESCRIPTION
   Run the mod builders first (docs/building.md): they write build\mods\<mod>\build. This script copies
@@ -22,12 +22,21 @@ $dist = Join-Path $repo 'build\dist'
 Remove-Item $res, $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $res, $dist | Out-Null
 
-# 1. coffee-bot.exe (one folder, so antivirus has less to complain about than a self-extracting exe)
-& .venv\Scripts\pyinstaller.exe --noconfirm --clean --log-level WARN --onedir --name coffee-bot `
-  --paths $repo --add-data "$repo\automation\templates;templates" `
-  --distpath build\pyi\dist --workpath build\pyi\work --specpath build\pyi scripts\coffee_bot_entry.py
+# 1. helper.exe: the Coffeehouse bot, Combat Assist, Hilbert's Hotel and the lockbox overlay (one folder, so antivirus
+#    has less to complain about than a self-extracting exe). assets\ holds what is cut from the game and not kept in
+#    git: assets\combat\{rmb,shift,hud_casual,bg01,bg02}.png and assets\lockbox.npz (docs/building.md).
+foreach ($f in 'combat\rmb.png', 'combat\shift.png', 'combat\hud_casual.png', 'lockbox.npz') {
+  if (-not (Test-Path "$repo\assets\$f")) { throw "assets\$f is missing (docs/building.md)" }
+}
+& .venv\Scripts\python.exe -c "from rapidocr import RapidOCR; RapidOCR()"  # fetches the OCR models before bundling
+if ($LASTEXITCODE) { throw 'RapidOCR failed' }
+& .venv\Scripts\pyinstaller.exe --noconfirm --clean --log-level WARN --onedir --name helper `
+  --paths $repo --add-data "$repo\automation\templates;templates" --add-data "$repo\assets;assets" `
+  --add-data "$repo\app\src\main\notify_toast.ps1;app\src\main" `
+  --add-data "$repo\app\src\renderer\assets\tray.png;app\src\renderer\assets" --collect-data rapidocr `
+  --distpath build\pyi\dist --workpath build\pyi\work --specpath build\pyi scripts\helper_entry.py
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }
-Move-Item build\pyi\dist\coffee-bot (Join-Path $res 'bot')
+Move-Item build\pyi\dist\helper (Join-Path $res 'bot')
 
 # 2. mods: every <mod>\build (or <pack>\<variant>\build) the builders left in build\mods
 $mods = Join-Path $res 'mods'
@@ -69,17 +78,7 @@ npm run dist
 if ($LASTEXITCODE) { throw 'electron-builder failed' }
 Pop-Location
 
-# 5. manual install: the mod files alone, for people who do not want the Bureau
-$manual = Join-Path $repo 'build\manual'
-Remove-Item $manual -Recurse -Force -ErrorAction SilentlyContinue
-Copy-Item $mods $manual -Recurse
-Get-ChildItem $manual -Recurse -Filter SHA256SUMS.json | Remove-Item
-Get-ChildItem $manual -Recurse -Directory -Filter previous | Remove-Item -Recurse -Force
-Remove-Item (Join-Path $manual 'release.json')
-Copy-Item docs\manual-install.txt (Join-Path $manual 'README.txt')
-Compress-Archive -Path "$manual\*" -DestinationPath (Join-Path $dist "Silver-Palace-Bureau-mods-manual-install.zip") -Force
-
-# 6. checksums
+# 5. checksums
 Get-ChildItem $dist -File -Include *.exe, *.zip -Recurse | Where-Object { $_.DirectoryName -eq $dist } | ForEach-Object {
   "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
 } | Set-Content (Join-Path $dist 'SHA256SUMS.txt') -Encoding utf8NoBOM

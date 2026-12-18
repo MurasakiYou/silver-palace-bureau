@@ -5,8 +5,8 @@
 # Silver Palace Bureau
 
 **The mod manager and quality-of-life toolkit for _Silver Palace_ (白银之城) on PC.**<br>
-Exploration and chest markers · puzzle item finder · safe passcodes · better subtitles · free camera ·
-Munin's short ponytail · Coffeehouse auto-play · gift guide. One click, no files to copy, switch most mods while you play.
+Combat Assist (auto parry and dodge) · Hilbert's Hotel auto run · lockbox passcodes · Coffeehouse auto-play · gift guide ·
+exploration checklist · plus mods for markers, subtitles, camera and Munin's short ponytail (paused since game 1.0.1.9).
 
 [![Latest release](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=download&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/MurasakiYou/silver-palace-bureau/total?color=80ddc3)](https://github.com/MurasakiYou/silver-palace-bureau/releases)
@@ -16,15 +16,15 @@ Munin's short ponytail · Coffeehouse auto-play · gift guide. One click, no fil
 
 **English** · [简体中文](README.zh-CN.md)
 
-<img src="docs/images/hero-en.png" alt="The Bureau's drawer: gameplay mods, exploration checklist and settings" width="100%">
+<img src="docs/images/hero-en.png" alt="The Bureau's drawer: Combat Assist and Hilbert's Hotel, gameplay switches, exploration checklist" width="100%">
 
 </div>
 
 > [!WARNING]
-> **Game update 1.0.1.9 (16 Dec 2026) stops every in-game mod from loading.** The game now unloads mod files when it starts, so the markers,
-> safe passcodes, subtitles, camera, hide UID, solid characters, Munin's hair and the exploration checklist do nothing for now.
-> I'm looking for a solution and will post updates in [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2). Until then, switch the in-game mods off in the Bureau: they can't
-> load anyway, and the game now logs the mod files it finds. The Coffeehouse bot and the gift guide don't use mods and still work.
+> **Game update 1.0.1.9 (16 Dec 2026) unloads every mod at startup, so the in-game mods are paused.** The markers, subtitles, camera,
+> hide UID, solid characters and Munin's hair do nothing on the current game, and the game logs the mod files it finds, so the Bureau
+> no longer turns them on and offers to switch off any you have. Everything that works from outside the game still works:
+> **Combat Assist, Hilbert's Hotel, lockbox passcodes, the Coffeehouse bot and the Compendium**. Updates in [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2).
 
 ## Download
 
@@ -32,10 +32,9 @@ Munin's short ponytail · Coffeehouse auto-play · gift guide. One click, no fil
 |---|---|
 | [**Silver-Palace-Bureau-Setup.exe**](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe) | Most people. Installs the Bureau with a Start menu shortcut. |
 | [Silver-Palace-Bureau-portable.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-portable.zip) | No install: unzip anywhere and run `Silver Palace Bureau.exe`. |
-| [Silver-Palace-Bureau-mods-manual-install.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-mods-manual-install.zip) | Just the mod files, if you prefer to copy them into the game yourself. |
 
-Built for the **global PC client** of Silver Palace (launcher `SilverPalaceLauncherGlobal`), game version **1.0.1.8**.
-The Bureau tells you when the game has been updated past the version its mods were built for.
+Built for the **global PC client** of Silver Palace (launcher `SilverPalaceLauncherGlobal`), tested on game version **1.0.1.11**.
+Any screen size and window mode; Windows display scaling is handled.
 
 ## Features
 
@@ -43,7 +42,9 @@ The Bureau tells you when the game has been updated past the version its mods we
 |---|---|---|
 | 🧭 | **Exploration markers** | On-screen markers, through walls, for the 5 nearest chests, Lost Packages, mini-games and undiscovered Cognito Pins within 100 m, or the single nearest one anywhere in the city. In **Collective Nightmares** (no minimap there) it marks every chest left (with Puzzle item markers on too). Each marker disappears once opened. |
 | 🔌 | **Puzzle item markers** <sup>beta</sup> | While a puzzle runs, marks every item it sends you to find: **Electrified Cores** (Grid Shutdown, Mislocked Electric Gate), **Streetscape Recreation** objects, **Ruins Restoration** shards and **Spinotrode Voltacells**. Each marker goes once its item is in place. |
-| 🔐 | **Safe passcodes** <sup>beta</sup> | The "Challenger's Lockbox" objective shows the safe's 4-digit code. |
+| ⚔️ | **Combat Assist** <sup>beta</sup> <sup>new</sup> | For Casual Mode. When a fight starts it locks on and holds Basic Attack, answers the slow-motion **Parry** and **Dodge** prompts, and lets go when the fight ends. Keeps fighting when you switch to another window. **F9** in game turns it on or off. Any game language. |
+| 🏨 | **Hilbert's Hotel auto run** <sup>beta</sup> <sup>new</sup> | Plays a Hilbert's Hotel stay for you: starts battles, fights, picks the best reward card, spends Hospitality Vouchers in shops (best quality first), walks to the next door and checks out. **F10** stops it. Needs the game text in English. |
+| 🔐 | **Lockbox passcodes** <sup>beta</sup> <sup>new</sup> | Near a Challenger's Lockbox, the safe's 4-digit code appears beside the minimap. Works by recognising the minimap, so it changes no game files and works on the current game. Any game language. |
 | 💬 | **Native subtitles** | Larger dialogue text (120%) with a stacked gold speaker name on a soft dark backdrop. |
 | 🙈 | **Hide UID & ping** | Removes the UID and latency from the bottom-left corner, for streams, videos and screenshots. |
 | 🎥 | **Free camera pitch** <sup>beta</sup> | Look up and down to 89.9° instead of the 35° up / 60° down limit. |
@@ -54,8 +55,9 @@ The Bureau tells you when the game has been updated past the version its mods we
 | 🎁 | **Gift guide** | Every character's favourite gifts with the Trust they give and their price at the Curio Exchange, in English and Chinese. |
 | 🤖 | **AI-assistant ready** | A built-in [MCP server](docs/mcp.md) lets Claude, ChatGPT, Cursor and other assistants read and switch your mods. |
 
-Mods marked **live** in the app (exploration, puzzle items, passcodes, solid characters) switch on and off instantly in the
-running game. The others apply when the game closes and take effect on the next launch: the Bureau queues them for you.
+Combat Assist, Hilbert's Hotel, lockbox passcodes and the Coffeehouse bot only read the screen and press keys, like a person
+would; they never touch the game's files, memory or network traffic. Combat Assist, Hilbert's Hotel and the Coffeehouse bot ask
+for administrator rights once per start, because the game runs as administrator and Windows only lets an equal process send it input.
 <sup>beta</sup> = works in my tests, still waiting for wider feedback. [Tell me how it went.](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
 
 ## Quick start

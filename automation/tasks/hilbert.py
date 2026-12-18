@@ -1,0 +1,1695 @@
+"""Silver Palace Hilbert's Hotel Roguelike Auto-Runner (zero-injection external automation).
+
+Completes a Hilbert's Hotel run end-to-end once you are inside the Hotel lobby/first room:
+  1. Room start: steers toward the glowing hourglass and presses F on "Start Battle" / "Start Event".
+  2. Combat rooms: runs our proven 60 Hz Casual Mode Combat Assist (MMB lock-on, held LMB,
+     1.6 ms RMB Parry & Shift Dodge) — including seamless background fighting if you Alt-Tab.
+  3. Reward screens: selects Catalyst / Privilege Card / Memento / Silvercraft cards and clicks Confirm.
+  4. Random Events & Shops: resolves event dialogs; in a Supplies Shop room presses F on the clerk's "Purchase" once,
+     spends the Hospitality Vouchers best quality first (gold > purple > blue > catalyst, then the dearer item,
+     scrolling down for Mementos), then leaves for the doors (--skip-shop: leave without buying).
+  5. Next-room navigation: locates official doorway markers (Boss > Battle > Event > Shop > Elite),
+     steers camera to center the chosen door, and walks straight through (never presses F near doors).
+  6. Results screen ("Check Out" / "Cancel Room"): clicks Exit (never Try Again) and pops a desktop toast.
+  Unknown screens are logged and snapshotted to <log dir>/snaps/.
+
+Controls:
+  - F10:    Stop & exit immediately from anywhere (releases LMB/W cleanly)
+  - Insert: Save a diagnostic full-frame snapshot to <log dir>/snaps/
+
+Offline verification:
+  companion\\subtitles\\.venv\\Scripts\\python.exe -m automation.tasks.hilbert --self-test
+  companion\\subtitles\\.venv\\Scripts\\python.exe -m automation.tasks.hilbert --dry-run --no-game --start-enabled --max-steps 3
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+from ctypes import wintypes
+import dataclasses
+import json
+import logging
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+import cv2
+import numpy as np
+
+from automation.core import capture, inputs, window
+from automation.tasks.combat import (
+    KeyEdge,
+    PromptDetector,
+    VK_F10,
+    VK_INSERT,
+    is_cursor_visible,
+    roi_rect,
+    roi_rect_local,
+)
+from automation.tasks.hilbert_vision import (
+    ASSETS_DIR as HILBERT_ASSETS,
+    CARD_CLICK_Y,
+    CARD_CONFIRM_XY,
+    CARD_SLOTS_X,
+    EVENT_DIALOGUE_XY,
+    TIER_NAMES,
+    BeaconTarget,
+    DoorTarget,
+    HilbertObservation,
+    HilbertVision,
+    RewardCard,
+    ShopCard,
+    ShopScan,
+    best_reward,
+    pick_card,
+)
+
+REPO = Path(__file__).resolve().parents[2]
+BASE = Path(getattr(sys, "_MEIPASS", REPO))  # helper.exe (PyInstaller) unpacks its data here
+LIVE_DIR = Path.cwd() / "hilbert-logs"  # the log file's folder (--log-file)
+FRAMES = Path(os.environ.get("SP_FRAMES", REPO / "work"))  # real captures for --self-test, if present
+SNAP_STATES = ("shop", "settlement", "event", "card_select", "entrance", "pause_menu", "tally_confirm")
+UNKNOWN_SNAP_S = 2.5   # snapshot + log when nothing is recognised for this long
+BATTLE_GRACE_S = 2.5   # battle cues may vanish this long (OCR dropout, camera shake) before the battle ends
+MIN_BATTLE_S = 5.0     # shorter "battles" are not counted as cleared rooms
+SHOP_CLOSE_XY = (0.961, 0.057)  # Store's top-right close button (real 2000x1125 capture)
+DOOR_MOMENTUM_S = 2.5  # keep walking this long after the door label scrolls off the top, right at the archway
+# Shop visit caps, so it always ends: items bought, failed buys/reads, shop ticks, scrolls without a buy in between.
+SHOP_MAX_BUYS, SHOP_MAX_FAILS, SHOP_MAX_TICKS, SHOP_MAX_SCROLLS = 25, 2, 80, 3
+SHOP_MAX_PROMPTS = 3          # F presses on the clerk's "Purchase" per room (F may hit "Restore HP" first)
+SHOP_SCROLL_XY = (0.35, 0.50)  # over the Store's item list
+SHOP_SCROLL_NOTCHES = 10      # wheel notches to reach the list's top or bottom
+# Unfocused game: menus are driven with PostMessageW to its window only (never SendInput, the user is in another app).
+BG_MENU_STATES = ("card_select", "shop", "event", "dismiss", "settlement", "pause_menu", "tally_confirm", "start_prompt")
+BG_STALL_TICKS = 2  # background actions in a row that changed nothing: Slate may ignore unfocused clicks
+FOCUS_NEEDED = "Menu needs focus — refocus Silver Palace to continue"
+# The game turns its camera by raw mouse input only (no keyboard camera keys: docs/GAME.md, "Camera keys"), so an
+# unfocused game can walk straight at a lined-up door but not turn.
+FOCUS_TURN = "Turning the camera needs focus — refocus Silver Palace to go on"
+# Camera turns, in view widths. shortcut: counts per view width starts from coffee.py's ~0.85 px per count at 2560 and
+# the 19:00 run's circles (2400), then each door steer re-measures it (_calibrate, clamped 800..6000).
+TURN_COUNTS_PER_VIEW, TURN_CHUNK = 2400, 30  # mouse counts per view width; counts per 10 ms step (a smooth turn)
+SCAN_STEP, SCAN_STEPS = 0.45, 9  # look-around step (views overlap, no label skipped) and steps per full turn
+TURN_AWAY = 1.25                 # about 110 degrees: off a wall the last walk could not pass
+STEER_GAIN, DOOR_TOL, BEACON_TOL = 0.7, 0.08, 0.055
+# A walk burst that leaves the view above the character this unchanged (mean grey difference, 96x28) was blocked.
+# shortcut: a guess (blocked ~1, free walking well above); the log prints the value under 6, tune it from a live run.
+WALK_STILL_DIFF = 2.5
+CARD_SETTLE_S = 0.65  # cards fly in for about 0.6 s; Confirm stays grey and picks do not take meanwhile
+
+
+def _view_thumb(frame: np.ndarray) -> np.ndarray:
+    """Small grey copy of the view above the character and right of the left HUD (walls, ceiling), to tell a walk
+    that went nowhere."""
+    h, w = frame.shape[:2]
+    band = cv2.cvtColor(frame[int(h * 0.04):int(h * 0.30), int(w * 0.25):], cv2.COLOR_BGR2GRAY)
+    return cv2.GaussianBlur(cv2.resize(band, (96, 28), interpolation=cv2.INTER_AREA), (3, 3), 0)
+
+
+def _notify_toast(title: str, message: str) -> None:
+    script = BASE / "app/src/main/notify_toast.ps1"
+    if not script.is_file():
+        return
+    ps = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    try:
+        subprocess.Popen(
+            [
+                ps, "-STA", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
+                "-File", str(script), "-Title", title, "-Message", message, "-DurationMs", "5500",
+            ],
+            creationflags=0x08000000,  # CREATE_NO_WINDOW
+        )
+    except OSError:
+        pass
+
+
+class HilbertRunner:
+    """Full-run Hilbert's Hotel state machine built on top of Casual Mode Combat Assist."""
+
+    def __init__(
+        self,
+        *,
+        avoid_elite: bool = True,
+        auto_checkout: bool = True,
+        allow_background_combat: bool = True,
+        auto_shop: bool = True,
+        dry_run: bool = False,
+        no_game: bool = False,
+        start_enabled: bool = True,
+        max_steps: int = 0,
+        stop_file: Path | None = None,
+        live_dir: Path = LIVE_DIR,
+    ) -> None:
+        self.avoid_elite = avoid_elite
+        self.auto_checkout = auto_checkout
+        self.allow_background_combat = allow_background_combat
+        self.auto_shop = auto_shop
+        self.dry_run = dry_run
+        self.no_game = no_game
+        self.max_steps = max_steps
+        self.stop_file = stop_file
+        self.live_dir = Path(live_dir)
+        self.snaps_dir = self.live_dir / "snaps"
+        self.status_file = self.live_dir / "status.json"
+
+        self.vision = HilbertVision(use_ocr=not no_game)
+        self.prompt_det = PromptDetector()
+        self.keys = KeyEdge((VK_F10, VK_INSERT))
+        self._win_cap = capture.WindowRoiCapture()
+
+        self.lmb_mode: str | None = None
+        self._bg_hwnd = 0
+        self._bg_xy = (0, 0)
+        self._w_held = False
+
+        self.phase = "starting"
+        self.detail = ""
+        self.rooms_cleared = 0
+        self.parries = 0
+        self.dodges = 0
+        self.cards_picked = 0
+        self.last_status_write = 0.0
+
+        # Navigation tracking
+        self._in_battle = False
+        self._battle_started_at = 0.0
+        self._door_walks = 0
+        self._door_searches = 0
+        self._hourglass_steps = 0
+        self._last_battle_seen = 0.0
+        self._last_state = ""
+        self._unknown_since = 0.0
+        self._unknown_logged = 0.0
+        self._unknown_snapped = 0.0
+        self._unknown_escs = 0
+        self._last_esc = 0.0
+        self._card_tries = 0
+        self._card_pending = False
+        self._shop_tries = 0
+        self._shop_visit: dict | None = None  # per Store visit: see _shop_step
+        self._shop_done = False  # this room's shop was visited: no F on its "Purchase" prompt until a new room
+        self._shop_prompts = 0
+        self.items_bought = 0
+        self._door_seen_at = 0.0
+        self._door_aligned = False
+        self._strafe = "a"
+        self._recapture_at = 0.0
+        self._active_prompt: str | None = None
+        self._prompt_fired_at = 0.0
+        self._prompt_absent_since = 0.0
+        self._last_progress = ""   # exploration HUD "N/M"; a new value is a new room
+        self.vouchers: int | None = None
+        self._bg_input = 0         # game hwnd while a background step runs: inputs go by PostMessageW
+        self._bg_center = (0, 0)   # its client centre in screen coordinates (WM_MOUSEWHEEL)
+        self._bg_sig: tuple | None = None
+        self._bg_stalls = 0
+        self._bg_sends = 0         # PostMessageW actions sent; a tick that sent none is no stall
+        self._bg_acted = False
+        self._cleared = ""         # "Progress N/M" of a room that showed "Select a room door to enter." ("?": unread)
+        self._card_waited = False
+        self._thumb: np.ndarray | None = None      # view above the character, this tick
+        self._walk_from: np.ndarray | None = None  # ... when the last walk burst started
+        self._turn_sign = 1
+        self._counts_per_view = float(TURN_COUNTS_PER_VIEW)
+        self._last_steer: tuple[str, float, float] | None = None  # (door kind, label x, view widths turned)
+
+    def _release_all(self) -> None:
+        if self._w_held:
+            self._w_held = False
+            if not self.dry_run:
+                try:
+                    inputs.key_up("w")
+                except OSError:
+                    pass
+        if self.lmb_mode is not None:
+            mode = self.lmb_mode
+            self.lmb_mode = None
+            if not self.dry_run:
+                try:
+                    if mode == "fg":
+                        inputs.mouse_up("left")
+                    elif mode == "bg" and self._bg_hwnd and window.is_valid(self._bg_hwnd):
+                        inputs.post_mouse_up(self._bg_hwnd, "left", *self._bg_xy)
+                except OSError:
+                    pass
+
+    def _hold_lmb(self, mode: str, hwnd: int, cx: int, cy: int) -> None:
+        if self.lmb_mode == mode:
+            return
+        if self.lmb_mode is not None:
+            self._release_all()
+        if not self.dry_run:
+            if mode == "fg":
+                inputs.mouse_down("left")
+            elif mode == "bg":
+                self._bg_hwnd = hwnd
+                self._bg_xy = (cx, cy)
+                inputs.post_activate(hwnd)
+                time.sleep(0.01)
+                inputs.post_mouse_down(hwnd, "left", cx, cy)
+        self.lmb_mode = mode
+
+    def _write_status(self, phase: str, detail: str = "", *, force: bool = False) -> None:
+        self.phase = phase
+        if detail:
+            self.detail = detail
+        now = time.monotonic()
+        if not force and now - self.last_status_write < 0.5:
+            return
+        self.last_status_write = now
+        self.live_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "phase": self.phase,
+            "detail": self.detail,
+            "roomsCleared": self.rooms_cleared,
+            "parries": self.parries,
+            "dodges": self.dodges,
+            "cardsPicked": self.cards_picked,
+            "itemsBought": self.items_bought,
+            "vouchers": self.vouchers,
+            "progress": self._last_progress,
+            "avoidElite": self.avoid_elite,
+            "autoCheckout": self.auto_checkout,
+            "autoShop": self.auto_shop,
+            "updatedAt": time.strftime("%H:%M:%S"),
+        }
+        tmp = self.status_file.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            tmp.replace(self.status_file)
+        except OSError:
+            pass
+
+    def _save_snap(self, tag: str, img: np.ndarray, obs: HilbertObservation | None = None) -> None:
+        """Save a 1280-wide JPEG plus the OCR boxes next to it; keeps the newest 30 snapshots."""
+        try:
+            self.snaps_dir.mkdir(parents=True, exist_ok=True)
+            out = self.snaps_dir / f"{time.strftime('%H%M%S')}_{tag}.jpg"
+            h, w = img.shape[:2]
+            if w > 1280:
+                img = cv2.resize(img, (1280, int(round(h * 1280 / w))), interpolation=cv2.INTER_AREA)
+            cv2.imwrite(str(out), img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            if obs is not None:
+                lines = [f"state={obs.state} menu={obs.menu} detail={obs.detail}"]
+                lines += [f"{b.cx:.3f},{b.cy:.3f} {b.score:.2f} {b.text}" for b in obs.boxes]
+                out.with_suffix(".txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            for old in sorted(self.snaps_dir.glob("*.jpg"))[:-30]:
+                old.unlink(missing_ok=True)
+                old.with_suffix(".txt").unlink(missing_ok=True)
+            logging.info("snapshot %s", out.name)
+        except OSError:
+            pass
+
+    def _note_state(self, obs: HilbertObservation, frame: np.ndarray) -> None:
+        """Log state changes with their OCR text; snapshot key screens and long unknown stretches."""
+        now = time.monotonic()
+        if obs.state != self._last_state:
+            logging.info("state %s -> %s (%s) | %s", self._last_state or "-", obs.state, obs.detail, obs.ocr[:240])
+            if obs.state in SNAP_STATES:
+                self._save_snap(obs.state, frame, obs)
+            self._last_state = obs.state
+            self._unknown_since = now if obs.state == "unknown" else 0.0
+            self._unknown_logged = self._unknown_snapped = 0.0
+            self._unknown_escs = 0
+        if obs.state != "unknown":
+            return
+        stuck = now - self._unknown_since
+        if stuck >= UNKNOWN_SNAP_S and now - self._unknown_snapped >= 20.0:
+            self._unknown_snapped = now
+            self._save_snap("unknown", frame, obs)
+        if stuck >= UNKNOWN_SNAP_S and now - self._unknown_logged >= 5.0:
+            self._unknown_logged = now
+            logging.info("stuck in unknown %.0fs (menu=%s) | %s", stuck, obs.menu, obs.ocr[:240])
+
+    def _battle_hysteresis(self, obs: HilbertObservation) -> HilbertObservation:
+        """Keep fighting through short OCR dropouts; end the battle only on a real screen or a long gap."""
+        now = time.monotonic()
+        if obs.state == "battle":
+            self._last_battle_seen = now
+            return obs
+        if self._in_battle and obs.state == "unknown" and not obs.menu and now - self._last_battle_seen < BATTLE_GRACE_S:
+            return HilbertObservation("battle", obs.detail, ocr=obs.ocr, boxes=obs.boxes)
+        if self._in_battle:
+            self._release_all()
+            self._in_battle = False
+            fought = self._last_battle_seen - self._battle_started_at
+            if fought >= MIN_BATTLE_S:
+                self.rooms_cleared += 1
+                logging.info("room cleared after %.0fs (total=%d, next=%s)", fought, self.rooms_cleared, obs.state)
+            else:
+                logging.info("battle cues gone after %.1fs: not counted as a room (next=%s)", fought, obs.state)
+        return obs
+
+    def _press(self, key: str) -> None:
+        if self.dry_run:
+            return
+        if self._bg_input:
+            self._bg_sends += 1
+            inputs.post_activate(self._bg_input)
+            inputs.post_key_tap(self._bg_input, key, hold=0.06)
+        else:
+            inputs.tap(key, hold=0.06)
+
+    def _click_norm(self, rect: tuple[int, int, int, int], nx: float, ny: float) -> None:
+        x, y, w, h = rect
+        if self.dry_run:
+            return
+        if self._bg_input:  # client coordinates; hover first so the widget under the point takes the click
+            self._bg_sends += 1
+            lx, ly = int(round(w * nx)), int(round(h * ny))
+            inputs.post_activate(self._bg_input)
+            inputs.post_mouse_move(self._bg_input, lx, ly)
+            time.sleep(0.03)
+            inputs.post_mouse_tap(self._bg_input, "left", lx, ly)
+        else:
+            inputs.click(x + int(round(w * nx)), y + int(round(h * ny)), restore_cursor=False, glide_to=True)
+
+    def _wheel(self, notches: int) -> None:
+        """Wheel without moving the cursor (in the world a cursor move turns the camera)."""
+        if not self.dry_run and notches:
+            if self._bg_input:
+                self._bg_sends += 1
+                inputs.post_mouse_wheel(self._bg_input, notches, *self._bg_center)
+            else:
+                inputs.wheel(notches)
+            time.sleep(0.12)
+
+    def _walk_burst(self, duration: float, key: str = "w") -> None:
+        self._last_steer = None  # walking moves the labels too: no turn calibration across it
+        if self.dry_run:
+            return
+        if self._bg_input:  # unfocused: the key goes to the game window only
+            self._bg_sends += 1
+            inputs.post_activate(self._bg_input)
+            inputs.post_key_down(self._bg_input, key)
+            time.sleep(duration)
+            inputs.post_key_up(self._bg_input, key)
+            return
+        self._walk_from = self._thumb
+        if key == "w":
+            self._w_held = True
+        inputs.key_down(key)
+        time.sleep(duration)
+        inputs.key_up(key)
+        if key == "w":
+            self._w_held = False
+
+    def _turn(self, views: float) -> int:
+        """Turn the camera by `views` view widths (> 0: right) in small relative mouse steps; returns the counts.
+        Never while unfocused: raw mouse input would go to the user's app."""
+        counts = int(round(views * self._counts_per_view))
+        if self.dry_run or self._bg_input or not counts:
+            return counts
+        step = TURN_CHUNK if counts > 0 else -TURN_CHUNK
+        n = abs(counts) // TURN_CHUNK
+        for _ in range(n):
+            inputs.move_rel(step, 0)
+            time.sleep(0.01)
+        if counts - step * n:
+            inputs.move_rel(counts - step * n, 0)
+        time.sleep(0.08)  # let the view settle before the next capture
+        return counts
+
+    def _steer_x(self, target_nx: float, tol: float = BEACON_TOL, kind: str = "") -> bool:
+        """Turn the camera toward target_nx (0..1). Returns True when centred within +-tol. kind: a door kind, so that
+        two steers in a row at the same door re-measure the turn rate."""
+        err = target_nx - 0.50
+        last, self._last_steer = self._last_steer, None
+        if abs(err) <= tol:
+            return True
+        if self._bg_input:
+            return False
+        if kind and last and last[0] == kind:
+            self._calibrate(last[2], last[1] - target_nx)
+        self._turn(err * STEER_GAIN)
+        self._last_steer = (kind, target_nx, err * STEER_GAIN) if kind else None
+        return False
+
+    def _calibrate(self, asked: float, moved: float) -> None:
+        """Counts per view width from one steer: the label moved `moved` views for `asked` views turned."""
+        if abs(asked) < 0.05 or moved * asked <= 0:
+            return
+        ratio = min(1.5, max(0.67, moved / asked))
+        cpv = min(6000.0, max(800.0, self._counts_per_view / ratio))
+        if abs(cpv - self._counts_per_view) >= 50:
+            logging.info("turn calibration: turned %.2f, label moved %.2f -> %d counts per view width",
+                         asked, moved, cpv)
+        self._counts_per_view = cpv
+
+    def _blocked(self) -> bool:
+        """The last walk burst left the view above the character unchanged: something is in the way (a pillar or
+        a rope, 185830 snapshot). The character runs in place, so that part of the screen is not looked at."""
+        before, self._walk_from = self._walk_from, None
+        if before is None or self._thumb is None or before.shape != self._thumb.shape:
+            return False
+        diff = float(cv2.absdiff(before, self._thumb).mean())
+        if diff < 6.0:
+            logging.info("walk changed the view by %.1f%s", diff, " - blocked" if diff < WALK_STILL_DIFF else "")
+        return diff < WALK_STILL_DIFF
+
+    def _turn_away(self) -> None:
+        """Blocked while searching: turn about 110 degrees (sides alternate) and walk off the wall."""
+        self._turn_sign = -self._turn_sign
+        logging.info("blocked: turning %s and walking on", "right" if self._turn_sign > 0 else "left")
+        self._turn(TURN_AWAY * self._turn_sign)
+        self._walk_burst(0.6, "w")
+        self._walk_from = None  # the view changed with the turn: the next tick cannot tell a block
+        self._door_searches = 0
+
+    def _run_battle_slice(self, hwnd: int, rect: tuple[int, int, int, int], duration_s: float = 1.15) -> bool:
+        """Run high-frequency Casual Mode combat (LMB hold + 1.6 ms Parry/Dodge) for `duration_s`.
+
+        Returns False if F10 / stop_file / menu-cursor interrupted early.
+        """
+        x, y, w, h = rect
+        cx, cy = w // 2, h // 2
+        if not self._in_battle:
+            self._in_battle = True
+            self._battle_started_at = time.monotonic()
+            self._active_prompt = None
+            logging.info("entering battle room (Casual Mode auto-combat)")
+            if not self.dry_run:
+                if window.is_foreground(hwnd):
+                    inputs.mouse_tap("middle", hold=0.055)
+                    time.sleep(0.04)
+                elif self.allow_background_combat:
+                    inputs.post_activate(hwnd)
+                    inputs.post_mouse_tap(hwnd, "middle", cx, cy, hold=0.055)
+                    time.sleep(0.04)
+
+        # The cursor can already show in the world (focus came back without the mouse, 19:04:45): only a cursor that
+        # appears during the slice means a menu opened.
+        shown = window.is_foreground(hwnd) and is_cursor_visible()
+        deadline = time.monotonic() + duration_s
+        while time.monotonic() < deadline:
+            if self.stop_file and self.stop_file.exists():
+                return False
+            if VK_F10 in self.keys.poll():
+                return False
+            if window.is_minimized(hwnd):
+                self._release_all()
+                return True
+
+            fg = window.is_foreground(hwnd)
+            now_shown = fg and is_cursor_visible()
+            if now_shown and not shown:
+                # Menu / card pick / settlement just opened! Exit battle slice immediately!
+                self._release_all()
+                return True
+            shown = now_shown
+            if not fg and not self.allow_background_combat:
+                self._release_all()
+                return True
+
+            mode = "fg" if fg else "bg"
+            if self.lmb_mode != mode:
+                self._hold_lmb(mode, hwnd, cx, cy)
+
+            t0 = time.monotonic()
+            if mode == "fg":
+                rx, ry, rw, rh = roi_rect(rect)
+                roi = capture.capture_screen_bgr(rx, ry, rw, rh)
+            else:
+                rx, ry, rw, rh = roi_rect_local(w, h)
+                roi = self._win_cap.capture_roi_bgr(hwnd, w, h, rx, ry, rw, rh)
+            if roi is None:
+                time.sleep(0.02)
+                continue
+
+            action, scores = self.prompt_det.detect(roi, h)
+            now = time.monotonic()
+            if self._active_prompt is not None:
+                if action is None:
+                    if self._prompt_absent_since == 0.0:
+                        self._prompt_absent_since = now
+                    elif now - self._prompt_absent_since >= 0.12:
+                        self._active_prompt = None
+                else:
+                    self._prompt_absent_since = 0.0
+                    if now - self._prompt_fired_at >= 0.55:
+                        self._active_prompt = None
+
+            if action is not None and self._active_prompt is None:
+                self._release_all()
+                if not self.dry_run:
+                    time.sleep(0.016)
+                    hold = random.uniform(0.052, 0.072)
+                    if mode == "fg":
+                        if action == "parry":
+                            inputs.mouse_tap("right", hold=hold)
+                        else:
+                            inputs.tap("lshift", hold=hold)
+                    else:
+                        inputs.post_activate(hwnd)
+                        if action == "parry":
+                            inputs.post_mouse_tap(hwnd, "right", cx, cy, hold=hold)
+                        else:
+                            inputs.post_key_tap(hwnd, "lshift", hold=hold)
+                    time.sleep(0.025)
+                    self._hold_lmb(mode, hwnd, cx, cy)
+                if action == "parry":
+                    self.parries += 1
+                else:
+                    self.dodges += 1
+                self._active_prompt = action
+                self._prompt_fired_at = now
+                self._prompt_absent_since = 0.0
+                logging.info("HILBERT %s #%d [%s] %s", action.upper(), self.parries if action == "parry" else self.dodges, mode, scores)
+                self._write_status("fighting_bg" if mode == "bg" else "fighting", f"{action} landed", force=True)
+
+            elapsed = time.monotonic() - t0
+            sleep_s = (0.016 if mode == "fg" else 0.025) - elapsed
+            if sleep_s > 0.002:
+                time.sleep(sleep_s)
+        return True
+
+    def _act_on_observation(self, obs: HilbertObservation, hwnd: int, rect: tuple[int, int, int, int]) -> str | None:
+        """Execute one non-battle state action. Returns exit reason string if run finished."""
+        now = time.monotonic()
+        if obs.state != "select_door":
+            self._walk_from = None  # a walk is judged on the next door-search tick only
+        if obs.state != "card_select":
+            if self._card_pending:
+                self._card_pending = False
+                self.cards_picked += 1
+                logging.info("card confirmed #%d (next=%s)", self.cards_picked, obs.state)
+            self._card_tries, self._card_waited = 0, False
+        if obs.state != "shop":
+            self._shop_tries = 0
+            if self._shop_visit is not None and obs.state not in ("dismiss", "unknown"):  # buy tips, fades
+                self._shop_visit = None
+                self._shop_done = True
+        # A new room: its start prompt / event / card pick, or a new "Progress N/M" (two shop rooms in a row).
+        if obs.progress and obs.progress != self._last_progress:
+            if self._last_progress:
+                logging.info("progress %s -> %s: new room", self._last_progress, obs.progress)
+                self._shop_done, self._shop_prompts = False, 0
+            self._last_progress = obs.progress
+        if obs.state in ("card_select", "event") or (obs.state == "start_prompt" and obs.interact_label not in ("purchase", "restore hp")):
+            self._shop_done, self._shop_prompts = False, 0
+
+        if obs.state == "settlement":
+            self._release_all()
+            self._write_status("complete", obs.detail, force=True)
+            logging.info("Hilbert results screen (%s, exit button=%s)", obs.detail, obs.confirm_pos)
+            if self.auto_checkout and obs.confirm_pos and not self.dry_run:
+                self._click_norm(rect, *obs.confirm_pos)  # "Exit" only; "Try Again" is never a target
+                time.sleep(1.0)
+            _notify_toast(
+                "Silver Palace — Hilbert's Hotel",
+                f"Run complete! Rooms cleared: {self.rooms_cleared} · Parries: {self.parries} · Dodges: {self.dodges}.",
+            )
+            return "run-complete"
+
+        if obs.state == "entrance":
+            self._release_all()
+            self._write_status("waiting", obs.detail)
+            time.sleep(0.5)
+            return None
+
+        if obs.state in ("pause_menu", "tally_confirm"):
+            self._release_all()
+            self._write_status("menu", obs.detail, force=True)
+            if now - self._last_esc >= 1.5:
+                self._last_esc = now
+                logging.info("Esc: closing %s", obs.state)
+                self._press("esc")
+            time.sleep(0.6)
+            return None
+
+        if obs.state == "dismiss":
+            self._release_all()
+            self._write_status("menu", "Closing reward tip")
+            self._click_norm(rect, *(obs.click_pos or (0.50, 0.86)))
+            time.sleep(0.6)
+            return None
+
+        if obs.state == "card_select":
+            self._release_all()
+            self._door_walks = self._door_searches = self._hourglass_steps = 0
+            if not self._card_waited:
+                # The cards fly in (~0.6 s, Confirm grey, picks ignored): act on the next, settled frame.
+                self._card_waited = True
+                self._write_status("card_select", "Waiting for the cards to settle", force=True)
+                time.sleep(CARD_SETTLE_S)
+                return None
+            self._card_tries += 1
+            best = best_reward(obs.cards)
+            # Best quality, then the higher catalyst level; key 1 on a tie, and after two picks that did not take
+            # (a missing third card, or a misread).
+            slot = best.slot if best and self._card_tries <= 2 else 1
+            why = (f"{TIER_NAMES[best.tier]}{f' Lv. {best.level}' if best.level else ''}" if best and slot == best.slot
+                   else "fallback")
+            self._write_status("card_select", f"Picking card {slot} ({why}, try {self._card_tries})", force=True)
+            # Click the card (keys 1/2/3 only work while the game's input device is the keyboard, docs/GAME.md), press
+            # its key too, then click Confirm. No F: if the screen is already closing, F would hit a world prompt.
+            self._click_norm(rect, CARD_SLOTS_X[slot - 1], CARD_CLICK_Y)
+            self._press(str(slot))
+            time.sleep(0.25)
+            confirm = obs.confirm_pos or CARD_CONFIRM_XY
+            self._click_norm(rect, *confirm)
+            how = f"clicked card + Confirm at ({confirm[0]:.2f}, {confirm[1]:.2f})"
+            self._card_pending = True
+            logging.info("card pick: key %d (%s; %s) + %s (try %d)", slot, why,
+                         " ".join(f"{c.slot}={TIER_NAMES[c.tier]}/Lv{c.level}" for c in obs.cards) or "no scan", how,
+                         self._card_tries)
+            time.sleep(1.0 if self._card_tries <= 4 else 3.0)
+            return None
+
+        if obs.state == "shop":
+            self._release_all()
+            if self.auto_shop and self._shop_step(obs, rect):
+                return None
+            self._shop_tries += 1
+            self._write_status("shop", "Leaving the shop", force=True)
+            if self._shop_tries <= 2:
+                logging.info("shop: Esc to leave (try %d)", self._shop_tries)
+                self._press("esc")  # TryExitSystem closes the shop without a confirm popup
+            else:
+                logging.info("shop still open: clicking its close button (try %d)", self._shop_tries)
+                self._click_norm(rect, *SHOP_CLOSE_XY)
+                if self._shop_tries >= 4:
+                    self._shop_tries = 0
+            time.sleep(1.0)
+            return None
+
+        if obs.state == "event":
+            self._release_all()
+            self._write_status("event", obs.detail, force=True)
+            if obs.click_pos:
+                self._click_norm(rect, *obs.click_pos)
+            elif obs.confirm_pos:
+                self._click_norm(rect, *obs.confirm_pos)
+            time.sleep(0.9)
+            return None
+
+        if obs.state == "start_prompt":
+            self._release_all()
+            self._hourglass_steps = 0
+            if obs.interact_label == "check out" and not self.auto_checkout:
+                self._write_status("waiting", "At Check Out: press F yourself (auto check-out is off)")
+                time.sleep(0.5)
+                return None
+            if obs.interact_label == "purchase":
+                self._shop_prompts += 1
+            self._write_status("starting_room", f"Pressing F ({obs.interact_label})", force=True)
+            if obs.prompt_index:
+                # The stack selects its top row when it opens: wheel up to the top, then down to the wanted row.
+                logging.info("prompt stack: wheel to row %d/%d (%s)", obs.prompt_index + 1, obs.prompt_count, obs.interact_label)
+                self._wheel(obs.prompt_count)
+                self._wheel(-obs.prompt_index)
+            logging.info("pressing F for %s", obs.interact_label)
+            self._press("f")
+            time.sleep(0.9)
+            return None
+
+        if obs.state == "find_target":
+            # Rest / last room: no beacon to steer by, so look around until the NPC's F prompt shows.
+            self._release_all()
+            self._scan_room(obs.detail)
+            return None
+
+        if obs.state == "approach_hourglass":
+            self._release_all()
+            self._write_status("navigating", "Approaching hourglass")
+            if obs.beacon:
+                if self._steer_x(obs.beacon.nx):
+                    self._hourglass_steps += 1
+                    self._walk_burst(0.35 if obs.beacon.height_720 < 100 else 0.18, "w")
+                if self._hourglass_steps >= 14:
+                    self._unstick()
+            return None
+
+        if obs.state == "select_door":
+            self._release_all()
+            if self._blocked():
+                if obs.door:
+                    self._unstick()  # a rope or a pillar between us and the door: side-step
+                else:
+                    self._turn_away()
+                return None
+            if obs.door:
+                self._door_searches = 0
+                self._door_seen_at = now
+                self._write_status("navigating", f"Heading to {obs.door.kind} door", force=True)
+                self._door_aligned = self._steer_x(obs.door.nx, tol=DOOR_TOL, kind=obs.door.kind)
+                if self._door_aligned:
+                    self._door_walks += 1
+                    # Never press F near doors (grapple hook prompt!); walk straight through
+                    self._walk_burst(0.7, "w")
+                    if self._door_walks >= 12:
+                        self._unstick()
+            elif self._door_aligned and now - self._door_seen_at < DOOR_MOMENTUM_S:
+                self._write_status("navigating", "Walking through the door")
+                self._walk_burst(0.7, "w")
+            else:
+                self._door_aligned = False
+                self._scan_room("Scanning room for next door")
+            return None
+
+        # Unknown: loading fade, door crossing, or a screen we do not know.
+        stuck = now - self._unknown_since if self._unknown_since else 0.0
+        if stuck < UNKNOWN_SNAP_S:
+            self._write_status("waiting", obs.detail or "Waiting for room/UI")
+            time.sleep(0.3)
+            return None
+        if obs.menu:
+            # Unrecognised menu: Esc closes most panels. At most 3 tries, 4 s apart; never a click.
+            self._write_status("waiting", f"Unrecognised screen for {stuck:.0f}s (see snaps)")
+            if stuck >= 6.0 and self._unknown_escs < 3 and now - self._last_esc >= 4.0:
+                self._unknown_escs += 1
+                self._last_esc = now
+                logging.info("unknown menu for %.0fs: Esc (%d/3)", stuck, self._unknown_escs)
+                self._press("esc")
+            time.sleep(0.4)
+            return None
+        self._scan_room(f"Nothing recognised for {stuck:.0f}s: looking around")
+        return None
+
+    def _shop_step(self, obs: HilbertObservation, rect: tuple[int, int, int, int]) -> bool:
+        """One step of spending the vouchers, best quality first. An item takes two ticks: click its card, then click
+        Purchase once the game shows that price in the right pane and enables the button (it greys it out when it will
+        not sell). The list is seen as two views, top and scrolled to the bottom (Mementos), so a better item below
+        the fold wins. Returns False when this visit is over: nothing affordable left, or a cap was hit."""
+        v = self._shop_visit
+        if v is None:
+            v = self._shop_visit = {"view": 0, "seen": {}, "skip": set(), "selected": None, "tries": 0, "pending": None,
+                                    "buys": 0, "fails": 0, "ticks": 0, "scrolls": 0, "done": False}
+        scan, v["ticks"] = obs.shop, v["ticks"] + 1
+        if v["done"]:
+            return False
+        bal = scan.balance if scan else None
+        self.vouchers = bal if bal is not None else self.vouchers
+        if v["pending"] and bal is not None:
+            before, card = v["pending"]
+            v["pending"] = None
+            if bal != before:  # "Doubled Chips" raises it
+                v["buys"] += 1
+                self.items_bought += 1
+                logging.info("shop: bought %s (%s, %d): vouchers %d -> %d", card.name, TIER_NAMES[card.tier], card.price, before, bal)
+            else:
+                v["fails"] += 1
+                v["skip"].add(card.name)
+                logging.info("shop: vouchers unchanged after buying %s: skipping it (fail %d)", card.name, v["fails"])
+        if bal is None:
+            v["fails"] += 1
+            logging.info("shop: voucher balance not read (fail %d)", v["fails"])
+        why = ("bought the cap" if v["buys"] >= SHOP_MAX_BUYS else "too many failures" if v["fails"] >= SHOP_MAX_FAILS
+               else "too long" if v["ticks"] > SHOP_MAX_TICKS else "")
+        if bal is None and not why:
+            time.sleep(0.4)
+            return True
+        card = None if why else pick_card(scan.cards, bal, v["skip"])
+        if not why:
+            if v["view"] is not None:
+                v["seen"][v["view"]] = scan.cards
+            best = {k: pick_card(cards, bal, v["skip"]) for k, cards in v["seen"].items()}
+            unseen = [k for k in (1, 0) if k not in v["seen"]]  # the Mementos (and "Doubled Chips") are below the fold
+            target = unseen[0] if unseen else max((0, 1), key=lambda k: (best[k].rank if best[k] else (), k == v["view"]))
+            if target != v["view"] and v["scrolls"] < SHOP_MAX_SCROLLS:
+                v.update(view=target, selected=None, scrolls=v["scrolls"] + 1)
+                logging.info("shop: scrolling the list %s", "down" if target else "up")
+                self._write_status("shop", f"Looking through the shop ({bal} vouchers)", force=True)
+                self._scroll(rect, -SHOP_SCROLL_NOTCHES if target else SHOP_SCROLL_NOTCHES)
+                time.sleep(0.35)
+                return True
+            why = "" if card else "nothing affordable left"
+        if why:
+            v["done"] = True
+            logging.info("shop: spent vouchers (remaining=%s, bought=%d, %s) - leaving", bal, v["buys"], why)
+            return False
+
+        sel = v["selected"]
+        same = sel is not None and sel[2] == card.price and abs(sel[0] - card.nx) < 0.02 and abs(sel[1] - card.ny) < 0.02
+        if same and scan.buy_pos and scan.buy_enabled and scan.selected_price == card.price:
+            logging.info("shop: Purchase %s (%s, %d of %d vouchers)", card.name, TIER_NAMES[card.tier], card.price, bal)
+            self._write_status("shop", f"Buying {card.name} ({card.price})", force=True)
+            self._click_norm(rect, *scan.buy_pos)
+            # The list may rebuild after a buy, so the scroll position is unknown until the next scroll.
+            v.update(pending=(bal, card), selected=None, view=None, tries=0, scrolls=0)
+            time.sleep(0.45)
+            return True
+        v["tries"] = v["tries"] + 1 if same else 1
+        if v["tries"] > 3:
+            v["fails"] += 1
+            v["skip"].add(card.name)
+            v.update(selected=None, tries=0)
+            logging.info("shop: %s selected but not for sale (pane price %s, button %s): skipping it (fail %d)",
+                         card.name, scan.selected_price, "on" if scan.buy_enabled else "off", v["fails"])
+            return True
+        logging.info("shop: select %s (%s, %d; %d vouchers)", card.name, TIER_NAMES[card.tier], card.price, bal)
+        self._write_status("shop", f"Picking {card.name} ({card.price})", force=True)
+        self._click_norm(rect, card.nx, card.ny)
+        v["selected"] = (card.nx, card.ny, card.price)
+        time.sleep(0.25)
+        return True
+
+    def _bg_step(self, obs: HilbertObservation, hwnd: int, rect: tuple[int, int, int, int]) -> str | None:
+        """One action while the game is unfocused, sent only to its window (PostMessageW). Pauses once
+        BG_STALL_TICKS actions in a row left the screen unchanged (UE may ignore some unfocused clicks); a tick that
+        sent nothing (the card settle wait) is no such action."""
+        scan = obs.shop
+        sig = (obs.state, obs.ocr, scan and (scan.balance, scan.selected_price, scan.buy_enabled))
+        if sig != self._bg_sig:
+            self._bg_stalls = 0
+        elif self._bg_acted:
+            self._bg_stalls += 1
+        self._bg_sig = sig
+        if self._bg_stalls >= BG_STALL_TICKS:
+            if self._bg_stalls == BG_STALL_TICKS:
+                logging.info("background %s: %d actions changed nothing - waiting for focus", obs.state, BG_STALL_TICKS)
+            self._write_status("paused", FOCUS_NEEDED, force=True)
+            time.sleep(0.5)
+            return None
+        x, y, w, h = rect
+        self._bg_input, self._bg_center = hwnd, (x + w // 2, y + h // 2)
+        sends = self._bg_sends
+        try:
+            return self._act_on_observation(obs, hwnd, rect)
+        finally:
+            self._bg_input = 0
+            self._bg_acted = self._bg_sends != sends
+
+    def _bg_can_walk(self, obs: HilbertObservation) -> bool:
+        """Unfocused, W can go by PostMessageW but nothing turns the camera: walk only at a lined-up door or beacon."""
+        if obs.state == "select_door":
+            if obs.door:
+                return abs(obs.door.nx - 0.5) <= DOOR_TOL
+            return self._door_aligned and time.monotonic() - self._door_seen_at < DOOR_MOMENTUM_S
+        return obs.state == "approach_hourglass" and obs.beacon is not None and abs(obs.beacon.nx - 0.5) <= BEACON_TOL
+
+    def _bg_tick(self, hwnd: int, rect: tuple[int, int, int, int], frame: np.ndarray) -> str | None:
+        """One tick while the game is unfocused but not minimised: the frame comes from PrintWindow and every input
+        goes to the game window by PostMessageW (zero SendInput). GetCursorInfo then describes the user's app, so the
+        frame alone tells menus from the world (menus first, then the in-world HUD check), except mid-battle, where
+        the cheap world read keeps the fight going."""
+        self._thumb = _view_thumb(frame)
+        fighting = self._in_battle
+        obs = self._door_lock(self._battle_hysteresis(self.vision.classify(
+            frame, cursor_visible=not fighting, prefer_safe_doors=self.avoid_elite,
+            shop_prompt=self._shop_prompt, door_search=bool(self._cleared))))
+        self._note_state(obs, frame)
+        if fighting and not self._in_battle:
+            return None  # the battle just ended on a world read of what may be a menu: read it as one next tick
+        if obs.state == "battle":  # also a battle that started while unfocused (19:03:29 waited 30 s for focus)
+            self._write_status("fighting_bg", obs.detail)
+            return None if self._run_battle_slice(hwnd, rect, duration_s=1.2) else "stopped-in-battle"
+        if obs.state in BG_MENU_STATES or self._bg_can_walk(obs):
+            return self._bg_step(obs, hwnd, rect)
+        self._release_all()
+        world = obs.state in ("select_door", "approach_hourglass", "find_target") or (obs.state == "unknown" and not obs.menu)
+        msg = FOCUS_TURN if world else "Refocus Silver Palace to navigate"
+        if self.detail != msg:
+            logging.info("background %s: %s", obs.state, msg)
+        self._write_status("paused", msg)
+        time.sleep(1.0)  # OCR is not free while the user plays something else
+        return None
+
+    def _scroll(self, rect: tuple[int, int, int, int], notches: int) -> None:
+        x, y, w, h = rect
+        sx, sy = x + int(round(w * SHOP_SCROLL_XY[0])), y + int(round(h * SHOP_SCROLL_XY[1]))
+        if self.dry_run:
+            return
+        if self._bg_input:
+            inputs.post_mouse_move(self._bg_input, sx - x, sy - y)
+            inputs.post_mouse_wheel(self._bg_input, notches, sx, sy)
+        else:
+            inputs.scroll(sx, sy, notches)
+
+    def _unstick(self) -> None:
+        """Side-step past whatever blocks the way. Never S: it turns the character round to run at the camera."""
+        logging.info("stall recovery: side-step %s", self._strafe)
+        self._walk_burst(0.3, self._strafe)
+        self._strafe = "d" if self._strafe == "a" else "a"
+        self._door_walks = self._hourglass_steps = 0
+
+    def _recapture_cursor(self, rect: tuple[int, int, int, int]) -> None:
+        """World on screen but the OS cursor shows (focus came back without the game taking the mouse), so mouse
+        moves cannot turn the camera: click the middle of the view, at most every 3 s, and only if the cursor is
+        over the game (the user may be using it elsewhere)."""
+        now = time.monotonic()
+        if now - self._recapture_at < 3.0:
+            return
+        self._recapture_at = now
+        pt = wintypes.POINT()
+        ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+        x, y, w, h = rect
+        if not (x <= pt.x < x + w and y <= pt.y < y + h):
+            logging.info("cursor shown in world but outside the game window: not clicking")
+            return
+        logging.info("cursor shown in world: clicking the view centre to give the mouse back to the game")
+        self._click_norm(rect, 0.50, 0.60)
+
+    def _scan_room(self, detail: str) -> None:
+        """Look around in steps of SCAN_STEP view widths (about 40 degrees: consecutive views overlap, so no label is
+        skipped); after a full turn with nothing found, walk on into the room."""
+        self._door_searches += 1
+        self._last_steer = None
+        self._write_status("navigating", detail)
+        if self._door_searches <= SCAN_STEPS:
+            self._turn(SCAN_STEP)
+        else:
+            self._door_searches = 0
+            self._walk_burst(1.0, "w")
+
+    def _door_lock(self, obs: HilbertObservation) -> HilbertObservation:
+        """A room that showed "Select a room door to enter." stays in the door search until its "Progress N/M" moves
+        on, its objective asks for a target, or a battle, card pick, event or results screen shows: the hourglass
+        finder takes blue wall sconces for the beacon (185830 snapshot), and an objective typo must not end it."""
+        if obs.objective == "door":
+            self._cleared = obs.progress or self._cleared or "?"
+        elif self._cleared:
+            if self._cleared == "?" and obs.progress:
+                self._cleared = obs.progress
+            if (obs.objective == "target" or obs.state in ("battle", "card_select", "event", "settlement")
+                    or (obs.progress and obs.progress != self._cleared)):
+                logging.info("door search over (%s, progress %s)", obs.objective or obs.state, obs.progress or "-")
+                self._cleared = ""
+        # unknown only with this room's HUD on screen: a door crossing (no HUD) waits as before
+        if self._cleared and not obs.menu and (obs.state == "approach_hourglass" or (
+                obs.state == "unknown" and obs.progress and obs.progress == self._cleared)):
+            return dataclasses.replace(obs, state="select_door", detail=f"Next door (searching, {obs.state} ignored)",
+                                       beacon=None)
+        return obs
+
+    @property
+    def _shop_prompt(self) -> bool:
+        return self.auto_shop and not self._shop_done and self._shop_prompts < SHOP_MAX_PROMPTS
+
+    def run(self) -> str:
+        logging.info(
+            "hilbert runner started (avoid_elite=%s checkout=%s bg_combat=%s shop=%s dry_run=%s no_game=%s)",
+            self.avoid_elite, self.auto_checkout, self.allow_background_combat, self.auto_shop, self.dry_run, self.no_game,
+        )
+        self._write_status("starting", "Looking for Silver Palace", force=True)
+        steps = 0
+        exit_reason = "done"
+
+        try:
+            while True:
+                if self.stop_file and self.stop_file.exists():
+                    exit_reason = "stop-file"
+                    break
+                pressed = self.keys.poll()
+                if VK_F10 in pressed:
+                    exit_reason = "hotkey-f10"
+                    break
+
+                if self.no_game:
+                    steps += 1
+                    logging.info("step %d (no-game, dry_run=%s)", steps, self.dry_run)
+                    if self.max_steps and steps >= self.max_steps:
+                        exit_reason = "max-steps"
+                        break
+                    time.sleep(0.05)
+                    continue
+
+                hwnd = window.find_game_window()
+                if not hwnd:
+                    self._release_all()
+                    self._write_status("waiting", "Waiting for Silver Palace")
+                    time.sleep(0.5)
+                    continue
+
+                if window.is_minimized(hwnd):
+                    self._release_all()
+                    self._write_status("paused", "Window minimized — keep open behind other apps")
+                    time.sleep(0.3)
+                    continue
+
+                rect = window.client_rect(hwnd)
+                if not rect or rect[2] < 640 or rect[3] < 360:
+                    self._release_all()
+                    time.sleep(0.2)
+                    continue
+
+                fg = window.is_foreground(hwnd)
+                if not fg:
+                    frame = None
+                    if self.allow_background_combat:
+                        frame = self._win_cap.capture_roi_bgr(hwnd, rect[2], rect[3], 0, 0, rect[2], rect[3])
+                    if frame is None:
+                        self._release_all()
+                        self._write_status("paused", "Refocus Silver Palace to navigate")
+                        time.sleep(0.3)
+                        continue
+                    done = self._bg_tick(hwnd, rect, frame)
+                    if done:
+                        exit_reason = done
+                        break
+                    continue
+                self._bg_sig, self._bg_stalls = None, 0
+
+                # Foreground full-frame capture & classification
+                frame = capture.capture_screen_bgr(*rect)
+                if frame is None:
+                    time.sleep(0.1)
+                    continue
+
+                self._thumb = _view_thumb(frame)
+                cursor_vis = is_cursor_visible()
+                obs = self._door_lock(self._battle_hysteresis(
+                    self.vision.classify(
+                        frame, cursor_visible=cursor_vis, prefer_safe_doors=self.avoid_elite,
+                        shop_prompt=self._shop_prompt, door_search=bool(self._cleared),
+                    )
+                ))
+                self._note_state(obs, frame)
+                if cursor_vis and not obs.menu and obs.state != "battle":  # no clicks mid-fight (19:04:46..52)
+                    self._recapture_cursor(rect)
+                if VK_INSERT in pressed:
+                    self._save_snap(f"manual_{obs.state}", frame, obs)
+
+                if obs.state == "battle":
+                    self._write_status("fighting", obs.detail)
+                    ok = self._run_battle_slice(hwnd, rect, duration_s=1.15)
+                    if not ok:
+                        exit_reason = "stopped-in-battle"
+                        break
+                else:
+                    done = self._act_on_observation(obs, hwnd, rect)
+                    if done:
+                        exit_reason = done
+                        break
+
+                steps += 1
+                if self.max_steps and steps >= self.max_steps:
+                    exit_reason = "max-steps"
+                    break
+        except Exception:
+            logging.exception("unhandled error in hilbert runner")
+            exit_reason = "error"
+        finally:
+            self._release_all()
+            self._win_cap.close()
+            if exit_reason != "run-complete":
+                self._write_status("stopped", f"Stopped ({exit_reason})", force=True)
+            logging.info(
+                "exit: %s (rooms=%d cards=%d bought=%d parries=%d dodges=%d)",
+                exit_reason, self.rooms_cleared, self.cards_picked, self.items_bought, self.parries, self.dodges,
+            )
+        return exit_reason
+
+
+def run_self_test() -> None:
+    """Offline synthetic test: doorway marker detection + English OCR menu classification."""
+    vis = HilbertVision(use_ocr=True)
+    rng = np.random.default_rng(7)
+    base = rng.integers(25, 95, size=(720, 1280, 3), dtype=np.uint8)
+    base = cv2.GaussianBlur(base, (9, 9), 0)
+
+    # 1. Door icon detection + priority ordering (Boss > Battle > Event > Shop), when the optional sprites are there
+    if all((HILBERT_ASSETS / f"door_{k}.png").is_file() for k in ("shop", "battle", "boss")):
+        scene = base.copy()
+        placed = [("shop", 260, 220), ("battle", 620, 210), ("boss", 980, 200)]
+        for kind, cx, cy in placed:
+            rgba = cv2.imread(str(HILBERT_ASSETS / f"door_{kind}.png"), cv2.IMREAD_UNCHANGED)
+            rs = cv2.resize(rgba, (34, 34), interpolation=cv2.INTER_AREA)
+            a = rs[:, :, 3:4].astype(np.float32) / 255.0
+            roi = scene[cy - 17 : cy + 17, cx - 17 : cx + 17]
+            roi[:] = (rs[:, :, :3].astype(np.float32) * a + roi.astype(np.float32) * (1.0 - a)).astype(np.uint8)
+
+        doors = vis.find_doors(scene, prefer_safe=True)
+        assert doors and doors[0].kind == "boss", f"Expected boss first, got {doors}"
+        kinds = {d.kind for d in doors}
+        assert {"boss", "battle", "shop"}.issubset(kinds), f"Missed door icons: {doors}"
+
+    # 2. Blank noise -> 0 false doors
+    assert len(vis.find_doors(base, prefer_safe=True)) == 0, "False positive door on blank noise"
+
+    def ui(lines: list[tuple[str, int, int, float]], bg: np.ndarray | None = None) -> np.ndarray:
+        """Synthetic 1280x720 screen with (text, x, y, scale) lines."""
+        img = np.full((720, 1280, 3), (28, 22, 18), dtype=np.uint8) if bg is None else bg.copy()
+        for text, x, y, sc in lines:
+            cv2.putText(img, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, sc, (235, 225, 200), 2, cv2.LINE_AA)
+        return img
+
+    def menu(lines: list[tuple[str, int, int, float]]) -> HilbertObservation:
+        return vis.classify(ui(lines), cursor_visible=True)
+
+    def near(pos: tuple[float, float] | None, x: int, y: int) -> bool:
+        return pos is not None and abs(pos[0] * 1280 - x) < 90 and abs(pos[1] * 720 - y) < 30
+
+    # 3. Shops come first: section headers "Catalyst"/"Privilege Card" and a "Check Out" label must not turn a shop
+    #    into a card pick or a settlement, and no button on it is ever a target.
+    store = menu([("Store", 60, 50, 0.9), ("View Memento", 940, 50, 0.7), ("Catalyst", 40, 100, 0.7),
+                  ("Privilege Card", 40, 330, 0.7), ("Memento", 40, 560, 0.7),
+                  ("Check Out", 1040, 600, 0.8), ("Purchase", 1060, 665, 0.85)])
+    assert store.state == "shop" and store.click_pos is None and store.confirm_pos is None, f"Store: {store}"
+    # The Catalyst Shop's buy button reads "Confirm" (the live bug): still a shop, still no target.
+    gem_shop = menu([("Catalyst Shop", 60, 50, 0.9), ("Select 1 Catalyst.", 480, 120, 0.8),
+                     ("View Path", 900, 600, 0.7), ("Confirm", 1060, 665, 0.85)])
+    assert gem_shop.state == "shop" and gem_shop.confirm_pos is None, f"Catalyst Shop: {gem_shop}"
+    real_store = FRAMES / "hilbert/real/store.png"  # user's 2000x1125 capture of the Store
+    if real_store.is_file():
+        obs = vis.classify(cv2.imread(str(real_store)), cursor_visible=True)
+        assert obs.state == "shop", f"Real Store capture: {obs}"
+        # 3b. Its cards: prices, quality glow, Sold Out, catalyst level, vouchers, and the enabled Purchase button.
+        s = obs.shop
+        cards = {c.name[:8]: c for c in s.cards}
+        assert s.balance == 764 and len(s.cards) == 15, f"Real Store: {s.balance} vouchers, {len(s.cards)} cards"
+        assert sorted(c.price for c in s.cards) == [84] * 3 + [126] * 6 + [252] * 5 + [504], f"Prices: {s.cards}"
+        tiers = {"Venator ": 4, "Overprot": 4, "Blessing": 4, "Armour P": 4, "Whirring": 4, "Mithril ": 4,
+                 "Immacula": 3, "Glass Do": 3, "Unto the": 3, "Sunset S": 2, "Sealed G": 2, "Sanguine": 2,
+                 "Raw Merc": 1, "Sunrise ": 1, "Fire Qua": 1}
+        assert {k: cards[k].tier for k in tiers if k in cards} == tiers, f"Tiers: {s.cards}"
+        assert [c.name for c in s.cards if c.sold_out] == ["Fire Quartz"] and cards["Sunrise "].level == 3, f"{s.cards}"
+        assert s.selected_price == 210 and s.buy_enabled and abs(s.buy_pos[0] - 0.866) < 0.02, f"Purchase: {s}"
+        picks = {b: pick_card(s.cards, b) for b in (764, 260, 150, 50)}
+        assert picks[764].name == "Venator Archer", f"764: {picks[764]}"
+        assert picks[260].key == (4, 252, 0) and picks[150].key == (3, 126, 0) and picks[50] is None, f"Picks: {picks}"
+    real_store2 = FRAMES / "hilbert/real/store_520.jpg"  # 16:35 live snapshot: Raw Mercury just bought, so selected
+    if real_store2.is_file():
+        s = vis.classify(cv2.imread(str(real_store2)), cursor_visible=True).shop
+        assert s and s.balance == 520 and len(s.cards) == 15 and not s.buy_enabled and s.selected_price is None, f"{s}"
+        assert [c.name for c in s.cards if c.sold_out] == ["Raw Mercury"], f"Sold out: {s.cards}"
+        p = pick_card(s.cards, s.balance)
+        assert p.key == (4, 360, 0) and pick_card(s.cards, 720).name == "Ranger's Generosity", f"Picks: {p}"
+
+    # 4. Results screen: title + summary rows; the target is Exit, never Try Again.
+    settle = menu([("Check Out", 540, 90, 1.2), ("Points Level", 80, 300, 0.8), ("Weekly Earnings", 80, 400, 0.8),
+                   ("Press anywhere to close", 430, 600, 0.7), ("Try Again", 800, 670, 0.8), ("Exit", 1100, 670, 0.8)])
+    assert settle.state == "settlement" and near(settle.confirm_pos, 1130, 660), f"Settlement: {settle}"
+    # The lobby's "Finish & Check Out" ends an ongoing run: recognised, never clicked.
+    lobby = menu([("Hilbert's Hotel", 60, 50, 0.9), ("Extend Stay", 900, 600, 0.8), ("Finish & Check Out", 860, 670, 0.8)])
+    assert lobby.state == "entrance" and lobby.click_pos is None and lobby.confirm_pos is None, f"Lobby: {lobby}"
+
+    # 5. Real card pick: title + tip + Refresh/Confirm buttons -> Confirm is the target.
+    card = menu([("Select Catalysts", 60, 50, 0.9), ("Select 1 Catalyst.", 480, 120, 0.8),
+                 ("Refresh", 800, 665, 0.8), ("Confirm", 1060, 665, 0.85)])
+    assert card.state == "card_select" and near(card.confirm_pos, 1110, 655), f"Card select: {card}"
+    tip = menu([("Catalysts Obtained", 440, 200, 1.1), ("Click anywhere to close.", 430, 650, 0.8)])
+    assert tip.state == "dismiss", f"Reward tip: {tip}"
+    pause = menu([("Leave for Now", 520, 300, 0.9), ("End and Tally", 520, 380, 0.9), ("Settings", 520, 460, 0.9)])
+    assert pause.state == "pause_menu" and pause.click_pos is None, f"Pause menu: {pause}"
+
+    # 6. Exploration HUD fractions ("Progress 2/8", "Floor 1/12", "Room 2/8") are not a battle.
+    hud = vis.classify(ui([("Progress", 40, 110, 0.7), ("2/8", 40, 150, 0.9), ("Floor 1/12", 40, 200, 0.7),
+                           ("Room 2/8", 40, 240, 0.7)], bg=base), cursor_visible=False)
+    assert hud.state != "battle", f"Exploration HUD taken for a battle: {hud}"
+
+    # 6b. Real door frames from the 16:27 live run (work/hilbert/real/, gitignored): the shop room's door label, far,
+    #     close and with the OS cursor showing in the world. Expected x = the label's centre in the snapshot boxes.
+    real_doors = {"door_far": 0.419, "door_close": 0.46, "door_cursor": 0.468}
+    tested_doors = 0
+    for name, label_x in real_doors.items():
+        path = FRAMES / f"hilbert/real/{name}.jpg"
+        if not path.is_file():
+            continue
+        img = cv2.imread(str(path))
+        for cur in (False, True):
+            o = vis.classify(img, cursor_visible=cur)
+            assert (o.state == "select_door" and not o.menu and o.door and o.door.kind == "shop"
+                    and abs(o.door.nx - label_x) < 0.04), f"{name} cursor={cur}: {o.state} {o.door} | {o.ocr}"
+        tested_doors += 1
+
+    # 6c. Door labels in priority order: Boss > Battle > Event > Shop > Elite (Elite before Event/Shop if allowed).
+    hud = [("Progress", 40, 90, 0.6), ("Select a room door to enter.", 30, 205, 0.5)]
+    multi = vis.classify(ui(hud + [("Supplies Shop", 300, 240, 0.6), ("Battle", 620, 225, 0.6),
+                                   ("Boss Battle", 950, 215, 0.6)], bg=base), cursor_visible=False)
+    assert multi.state == "select_door" and multi.door and multi.door.kind == "boss", f"Multi-door: {multi}"
+    assert abs(multi.door.nx * 1280 - 1000) < 60, f"Boss label position: {multi.door}"
+    elite = ui(hud + [("Elite Battle", 330, 240, 0.6), ("Supplies Shop", 900, 240, 0.6)], bg=base)
+    assert vis.classify(elite).door.kind == "shop", "Elite door taken while avoiding elites"
+    assert vis.classify(elite, prefer_safe_doors=False).door.kind == "elite", "Elite door not taken when allowed"
+    # Before the room's event the doors are locked: "Interact with the target..." never heads for a door.
+    target = vis.classify(ui([("Interact with the target to start battling.", 20, 205, 0.4),
+                              ("Battle", 620, 225, 0.6)], bg=base))
+    assert target.state != "select_door", f"Door chosen before the room's battle: {target}"
+    # The shop clerk's F prompt "Purchase" is a start prompt only while the runner wants that room's shop.
+    clerk = ui([("Select a room door to enter.", 30, 205, 0.5), ("Purchase", 700, 400, 0.7)], bg=base)
+    assert vis.classify(clerk, shop_prompt=True).interact_label == "purchase", "Clerk prompt missed"
+    assert vis.classify(clerk).state != "start_prompt", "Clerk prompt taken after the shop was done"
+
+    # 6d. Multi-option F prompt (clerk: "Restore HP" above "Purchase"): the wanted row and its place in the stack.
+    stack = ui([("Select a room door to enter.", 30, 205, 0.5), ("Restore HP", 700, 420, 0.7), ("Purchase", 700, 470, 0.7)],
+               bg=base)
+    o = vis.classify(stack, shop_prompt=True)
+    assert (o.state, o.interact_label, o.prompt_index, o.prompt_count) == ("start_prompt", "purchase", 1, 2), f"Stack: {o}"
+    assert vis.classify(stack).state != "start_prompt", "Restore HP taken outside a rest room"
+    # Rest and last rooms: the NPC's prompt when it shows, else look for the NPC; never a door or the hourglass.
+    heal = [("Progress 9/12", 30, 150, 0.5), ("Interact to heal.", 30, 205, 0.5)]
+    o = vis.classify(ui(heal + [("Restore HP", 700, 450, 0.7)], bg=base))
+    assert (o.state, o.interact_label, o.progress) == ("start_prompt", "restore hp", "9/12"), f"Rest room prompt: {o}"
+    assert vis.classify(ui(heal, bg=base)).state == "find_target", "Rest room without its prompt"
+    fin = [("Interact to finish this run", 20, 200, 0.45), ("and tally the results.", 20, 222, 0.45)]
+    o = vis.classify(ui(fin + [("Check Out", 700, 450, 0.7)], bg=base))
+    assert (o.state, o.interact_label) == ("start_prompt", "check out"), f"Check Out prompt: {o}"
+    assert vis.classify(ui(fin, bg=base)).state == "find_target", "Last room without its prompt"
+
+    # 6e. Random Event panel (UMG_WP_AdventurePanel_V2): options column on the right, dialogue at the bottom centre.
+    ev = menu([("Random Event", 60, 50, 0.9), ("Progress", 40, 120, 0.6), ("Accept the deal", 930, 340, 0.7),
+               ("Walk away", 950, 410, 0.7), ("The clerk leans closer and smiles.", 330, 630, 0.7)])
+    assert ev.state == "event" and near(ev.click_pos, 1020, 335), f"Event option: {ev}"
+    ev2 = menu([("Random Event", 60, 50, 0.9), ("The clerk leans closer and smiles.", 330, 630, 0.7)])
+    assert ev2.state == "event" and ev2.click_pos == EVENT_DIALOGUE_XY, f"Event dialogue: {ev2}"
+
+    # 6f. Reward cards (UMG_WP_WPRR_*: centres x 0.30/0.50/0.70): gold beats purple and blue; a higher Lv. wins.
+    def cards_screen(title: str, hues: tuple, levels: tuple = ()) -> np.ndarray:
+        img = ui([(title, 60, 50, 0.9), ("Confirm", 1060, 665, 0.85)])
+        for i, cx in enumerate(CARD_SLOTS_X):
+            x0, x1 = int((cx - 0.065) * 1280), int((cx + 0.065) * 1280)
+            cv2.rectangle(img, (x0, 160), (x1, 490), (52, 48, 46), -1)
+            if hues[i] is not None:
+                glow = cv2.cvtColor(np.uint8([[[hues[i], 200, 225]]]), cv2.COLOR_HSV2BGR)[0, 0].tolist()
+                cv2.rectangle(img, (x0 + 6, 380), (x1 - 6, 430), glow, -1)
+            if levels:
+                cv2.putText(img, f"Lv. {levels[i]}", (x0 + 30, 205), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (235, 225, 200), 2, cv2.LINE_AA)
+        return img
+
+    bless = vis.classify(cards_screen("Select Privilege Cards", (109, 133, 18)), cursor_visible=True)
+    assert bless.state == "card_select" and [c.tier for c in bless.cards] == [2, 3, 4], f"Card tiers: {bless}"
+    assert best_reward(bless.cards).slot == 3, f"Gold card not picked: {bless.cards}"
+    gems = vis.classify(cards_screen("Select Catalysts", (None, None, None), (1, 3, 2)), cursor_visible=True)
+    assert [c.level for c in gems.cards] == [1, 3, 2] and best_reward(gems.cards).slot == 2, f"Catalyst levels: {gems}"
+    assert best_reward([RewardCard(1, 3, 0), RewardCard(2, 3, 0), RewardCard(3, 2, 0)]).slot == 1, "Tie not kept on key 1"
+
+    # 6g. Catalyst Shop (UMG_WP_WantedPosterGemShop: same right pane as the Store, buy button "Confirm"): catalysts with
+    #     "Lv. N", prices, Sold Out, the balance and an enabled Confirm.
+    def put_c(img: np.ndarray, text: str, cx: float, cy: float, sc: float = 0.6, col=(235, 225, 200)) -> None:
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, sc, 2)
+        cv2.putText(img, text, (int(cx * 1280 - tw / 2), int(cy * 720 + th / 2)), cv2.FONT_HERSHEY_SIMPLEX, sc, col, 2, cv2.LINE_AA)
+
+    gem_img = ui([("Catalyst Shop", 60, 50, 0.9), ("View Path", 900, 120, 0.6)])
+    for (name, price, lv, cx, sold) in (("Iron Core", "180", 2, 0.10, False), ("Fire Quartz", "126", 1, 0.26, True),
+                                        ("Raw Mercury", "126", 3, 0.42, False)):
+        put_c(gem_img, f"Lv. {lv}", cx, 0.27)
+        if sold:
+            put_c(gem_img, "Sold Out", cx, 0.36)
+        put_c(gem_img, name, cx, 0.41, 0.55)
+        put_c(gem_img, price, cx, 0.45)
+    put_c(gem_img, "400", 0.876, 0.056)
+    put_c(gem_img, "180", 0.86, 0.845)
+    cv2.rectangle(gem_img, (int(0.80 * 1280), int(0.89 * 720)), (int(0.93 * 1280), int(0.945 * 720)), (205, 225, 235), -1)
+    put_c(gem_img, "Confirm", 0.866, 0.917, 0.7, (30, 30, 30))
+    gs = vis.classify(gem_img, cursor_visible=True)
+    gscan = gs.shop
+    assert gs.state == "shop" and gscan.balance == 400 and gscan.buy_enabled and gscan.selected_price == 180, f"Gem shop: {gscan}"
+    assert sorted((c.price, c.level, c.sold_out) for c in gscan.cards) == [(126, 1, True), (126, 3, False), (180, 2, False)], \
+        f"Gem shop cards: {gscan.cards}"
+    assert pick_card(gscan.cards, 400).price == 180 and pick_card(gscan.cards, 150).level == 3, "Catalyst pick order"
+    # "Doubled Chips" (+50% vouchers) goes before every gold card it can afford.
+    dc = [ShopCard("Venator Archer", 504, 4, 0, False, 0.1, 0.5), ShopCard("Doubled Chips", 210, 3, 0, False, 0.2, 0.5)]
+    assert pick_card(dc, 764).name == "Doubled Chips" and pick_card(dc, 200) is None, "Doubled Chips not first"
+
+    # 7. Real 1440p battle frame from the user's recording -> battle.
+    real_f = FRAMES / "combat/real_frames/f_0001.jpg"
+    if real_f.is_file():
+        obs_real = vis.classify(cv2.imread(str(real_f)), cursor_visible=False)
+        assert obs_real.state == "battle", f"Real combat frame misclassified: {obs_real}"
+
+    # 7b. Live run 19:00 (work/hilbert/real/: gitignored copies of its work/hilbert/live/snaps).
+    real_dir, regress, anim_obs = FRAMES / "hilbert/real", [], None
+
+    def real_img(name: str) -> np.ndarray | None:
+        path = real_dir / name
+        return cv2.imread(str(path)) if path.is_file() else None
+
+    img = real_img("door_combat.jpg")  # 185940: the first room's battle door, labelled "Combat", far left under the HUD
+    if img is not None:
+        for cur in (False, True):
+            for ds in (False, True):
+                o = vis.classify(img, cursor_visible=cur, door_search=ds)
+                assert (o.state == "select_door" and o.door and o.door.kind == "battle" and abs(o.door.nx - 0.045) < 0.02
+                        and o.objective == "door" and o.progress == "1/12"), f"door_combat cur={cur} ds={ds}: {o} | {o.ocr}"
+        calls: list[int] = []
+        ocr_region = vis.ocr_region
+        vis.ocr_region = lambda *a, **k: calls.append(1) or ocr_region(*a, **k)
+        try:
+            vis.classify(img, door_search=True)
+            fast = len(calls)
+            calls.clear()
+            vis.classify(img)
+            full = len(calls)
+        finally:
+            del vis.ocr_region
+        assert fast <= 2 < full, f"Door search OCR calls: cleared room {fast}, normal {full}"
+        regress.append(f"Combat door x 0.045 ({fast} vs {full} OCR calls)")
+    img = real_img("room1_wall.jpg")  # 185830: behind a pillar by blue wall sconces; objective read "roomdoor"
+    if img is not None:
+        for cur in (False, True):
+            o = vis.classify(img, cursor_visible=cur)
+            assert o.state == "select_door" and o.objective == "door" and o.progress == "1/12", f"room1_wall cur={cur}: {o}"
+        regress.append("sconce wall -> door search")
+    img = real_img("memento_obtained.jpg")  # 190244: a Memento naming the "Hospitality Voucher" + "Click anywhere to close."
+    if img is not None:
+        o = vis.classify(img, cursor_visible=True)
+        assert o.state == "dismiss" and o.click_pos, f"Mementos Obtained: {o.state} {o.detail}"
+        regress.append("Mementos Obtained -> dismiss")
+    img = real_img("event_enter.jpg")  # 190232: walking into the event room, HUD faded; cursor hidden: the world, no click
+    if img is not None:
+        o = vis.classify(img)
+        assert not o.menu and o.state != "event", f"Event room entrance: {o}"
+    for name, slot in (("card_settled.jpg", 1), ("card_anim.jpg", 2), ("card_privilege_anim.jpg", 1)):
+        img = real_img(name)  # 185609 settled, 185645 flying in ("Lv. 1 > Lv. 2" in the middle), 190414 Privilege Cards
+        if img is None:
+            continue
+        o = vis.classify(img, cursor_visible=True)
+        assert o.state == "card_select" and best_reward(o.cards).slot == slot, f"{name}: {o.state} {o.cards}"
+        anim_obs = o if name == "card_anim.jpg" else anim_obs
+        regress.append(f"{name} slot {slot}")
+
+    # 8. Runner actions: shops get Esc then the close button, card picks get 1 + Confirm/F; no other click.
+    sleep, live = time.sleep, Path(tempfile.mkdtemp())
+    runner = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
+    clicks: list[tuple[float, float]] = []
+    keys: list[str] = []
+    walks: list[str] = []
+    runner._click_norm = lambda rect, nx, ny: clicks.append((round(nx, 3), round(ny, 3)))
+    runner._press = keys.append
+    runner._walk_burst = lambda duration, key="w": walks.append(key)
+    time.sleep = lambda s: None
+    try:
+        rect = (0, 0, 1280, 720)
+        runner.auto_shop = False  # --skip-shop
+        for _ in range(3):
+            runner._act_on_observation(HilbertObservation("shop", menu=True), 0, rect)
+        assert keys == ["esc", "esc"] and clicks == [SHOP_CLOSE_XY], f"Shop actions: {keys} {clicks}"
+        keys.clear(), clicks.clear()
+        runner.auto_shop = True
+        runner._act_on_observation(HilbertObservation("start_prompt", interact_label="start battle"), 0, rect)
+        assert not runner._shop_done and keys == ["f"], "New room did not re-arm the shop"
+        keys.clear()
+
+        # Shopping against a simulated Store: best quality first, card then Purchase once the game enables it, never
+        # Purchase when the game would not sell, a look below the fold, then Esc when nothing is affordable.
+        buy_xy = (0.866, 0.917)
+
+        def shop_run(views: dict[int, list[ShopCard]], vouchers: int) -> dict:
+            """Run the runner against a shop whose list shows views[0] (top) or views[1] (scrolled down)."""
+            game: dict = {"vouchers": vouchers, "sel": None, "bought": [], "scrolls": [], "view": 0}
+
+            def shop_obs() -> HilbertObservation:
+                sel = game["sel"]
+                ok = sel is not None and not sel.sold_out and sel.price <= game["vouchers"]
+                cards = [dataclasses.replace(c) for c in views[game["view"]]]
+                return HilbertObservation("shop", menu=True,
+                                          shop=ShopScan(game["vouchers"], cards, sel.price if ok else None, buy_xy, ok))
+
+            def shop_click(rect, nx, ny) -> None:
+                if (nx, ny) == buy_xy:
+                    sel = game["sel"]
+                    assert sel and not sel.sold_out and sel.price <= game["vouchers"], f"Purchase while not for sale: {sel}"
+                    game["vouchers"] -= sel.price
+                    if sel.name == "Doubled Chips":
+                        game["vouchers"] = game["vouchers"] * 3 // 2
+                    sel.sold_out = True
+                    game["bought"].append(sel.name)
+                else:
+                    game["sel"] = next(c for c in views[game["view"]] if (c.nx, c.ny) == (nx, ny))
+
+            def shop_scroll(rect, notches) -> None:
+                game["scrolls"].append(notches)
+                game["view"], game["sel"] = (1 if notches < 0 else 0), None
+
+            runner._click_norm, runner._scroll = shop_click, shop_scroll
+            for _ in range(60):
+                runner._act_on_observation(shop_obs(), 0, rect)
+                if keys:
+                    break
+            runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
+            return game
+
+        def store_top() -> list[ShopCard]:
+            return [ShopCard("Sunset Shores", 84, 2, 0, False, 0.24, 0.79), ShopCard("Glass Doll", 126, 3, 0, False, 0.06, 0.79),
+                    ShopCard("Overprotection", 252, 4, 0, False, 0.06, 0.56), ShopCard("Fire Quartz", 126, 1, 1, True, 0.06, 0.30),
+                    ShopCard("Venator Archer", 504, 4, 0, False, 0.15, 0.56)]
+
+        top = store_top()
+        game = shop_run({0: top, 1: top}, 764)
+        assert game["bought"] == ["Venator Archer", "Overprotection"] and game["vouchers"] == 8, f"Bought: {game}"
+        assert keys == ["esc"] and runner.items_bought == 2 and game["scrolls"], f"Shop exit: {keys} {game}"
+        assert runner._shop_done and runner._shop_visit is None, "Shop not marked done after leaving"
+        # Two shop rooms in a row: only "Progress N/M" tells them apart.
+        runner._act_on_observation(HilbertObservation("select_door", progress="9/12"), 0, rect)
+        assert runner._shop_done, "Shop re-armed without a new room"
+        runner._act_on_observation(HilbertObservation("select_door", progress="10/12"), 0, rect)
+        assert not runner._shop_done and runner._last_progress == "10/12", "New room (Progress 10/12) did not re-arm the shop"
+        # "Doubled Chips" below the fold: the runner looks down first and buys it before the gold cards.
+        keys.clear()
+        memento = [ShopCard("Doubled Chips", 210, 3, 0, False, 0.10, 0.60), ShopCard("Lucky Coin", 84, 2, 0, False, 0.24, 0.60)]
+        dgame = shop_run({0: store_top(), 1: memento}, 764)
+        assert dgame["scrolls"][0] < 0 and dgame["bought"][:2] == ["Doubled Chips", "Venator Archer"], f"Doubled Chips: {dgame}"
+        assert keys == ["esc"], f"Doubled Chips shop exit: {keys}"
+        # Catalyst Shop: catalysts only (one grey quality), dearer first, then the higher level; Esc when broke.
+        keys.clear()
+        runner._act_on_observation(HilbertObservation("start_prompt", interact_label="start event"), 0, rect)
+        keys.clear()
+        cat = [ShopCard("Iron Core", 180, 1, 2, False, 0.10, 0.40), ShopCard("Raw Mercury", 126, 1, 3, False, 0.26, 0.40),
+               ShopCard("Fire Quartz", 126, 1, 1, False, 0.42, 0.40)]
+        cgame = shop_run({0: cat, 1: cat}, 320)
+        assert cgame["bought"] == ["Iron Core", "Raw Mercury"] and keys == ["esc"], f"Catalyst Shop: {cgame} {keys}"
+        assert runner.vouchers == 14, f"Voucher status: {runner.vouchers}"
+        runner._click_norm = lambda rect, nx, ny: clicks.append((round(nx, 3), round(ny, 3)))
+        keys.clear()
+        # Card picks: the first frame only waits for the cards to settle; then click the card, its key, Confirm (the
+        # default spot when OCR did not read it); never F.
+        runner._act_on_observation(HilbertObservation("card_select", menu=True), 0, rect)
+        assert keys == [] and clicks == [], f"Card pick during the fly-in: {keys} {clicks}"
+        runner._act_on_observation(HilbertObservation("card_select", menu=True), 0, rect)
+        assert keys == ["1"] and clicks == [(CARD_SLOTS_X[0], CARD_CLICK_Y), CARD_CONFIRM_XY], f"Card, no Confirm box: {keys} {clicks}"
+        keys.clear(), clicks.clear()
+        runner._act_on_observation(card, 0, rect)
+        assert keys == ["1"] and clicks == [(CARD_SLOTS_X[0], CARD_CLICK_Y), tuple(round(v, 3) for v in card.confirm_pos)], \
+            f"Card: {keys} {clicks}"
+        runner._act_on_observation(HilbertObservation("select_door", door=None), 0, rect)
+        assert runner.cards_picked == 1, "Card not counted once the screen closed"
+        keys.clear(), clicks.clear()
+        runner._act_on_observation(bless, 0, rect)
+        runner._act_on_observation(bless, 0, rect)
+        assert keys == ["3"] and clicks[0] == (CARD_SLOTS_X[2], CARD_CLICK_Y), f"Gold card (slot 3) not picked: {keys} {clicks}"
+        runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
+        if anim_obs is not None:  # real frame: Lv. 2 in the middle; Confirm (grey, not read) at its default spot
+            keys.clear(), clicks.clear()
+            runner._card_waited = True
+            runner._act_on_observation(anim_obs, 0, rect)
+            assert keys == ["2"] and clicks == [(CARD_SLOTS_X[1], CARD_CLICK_Y), CARD_CONFIRM_XY], f"card_anim: {keys} {clicks}"
+            runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
+        # Door lock: a cleared room stays in the door search (never the hourglass finder: blue sconces) until its
+        # Progress moves on or its objective asks for a target; a door crossing (no HUD) is left alone.
+        lock = runner._door_lock
+        assert lock(HilbertObservation("select_door", objective="door", progress="1/12")).state == "select_door"
+        o = lock(HilbertObservation("approach_hourglass", beacon=BeaconTarget(0.3, 0.4, 60, "blue"), progress="1/12"))
+        assert o.state == "select_door" and o.beacon is None and runner._cleared == "1/12", f"Sconce beacon: {o}"
+        assert lock(HilbertObservation("unknown", progress="1/12")).state == "select_door", "Objective typo left the search"
+        assert lock(HilbertObservation("unknown")).state == "unknown", "Door crossing taken for the search"
+        assert lock(HilbertObservation("unknown", menu=True, progress="1/12")).state == "unknown", "Menu taken for the search"
+        o = lock(HilbertObservation("approach_hourglass", beacon=BeaconTarget(0.5, 0.4, 60, "blue"), progress="2/12",
+                                    objective="target"))
+        assert o.state == "approach_hourglass" and runner._cleared == "", f"New room still locked: {o}"
+        lock(HilbertObservation("select_door", objective="door", progress="2/12"))
+        assert lock(HilbertObservation("battle")).state == "battle" and runner._cleared == "", "Battle did not end the lock"
+        # F-prompt stack: wheel up to the top, down to "Purchase" (row 2), then F.
+        keys.clear()
+        wheels: list[int] = []
+        runner._wheel = wheels.append
+        runner._shop_done = False
+        runner._act_on_observation(vis.classify(stack, shop_prompt=True), 0, rect)
+        assert wheels == [2, -1] and keys == ["f"], f"Prompt stack: {wheels} {keys}"
+        runner._act_on_observation(HilbertObservation("find_target", "Rest room: find the healer"), 0, rect)
+        assert keys == ["f"], f"Keys while looking for the healer: {keys}"
+        # Doors: walk when lined up, keep walking once the label scrolls off the top, side-step on a stall; never S.
+        walks.clear(), keys.clear(), clicks.clear()
+        at_door = HilbertObservation("select_door", door=DoorTarget("shop", 0.53, 0.30, 0.99, 0))
+        runner._act_on_observation(at_door, 0, rect)
+        runner._act_on_observation(HilbertObservation("select_door"), 0, rect)
+        assert walks == ["w", "w"], f"Door walk + momentum: {walks}"
+        for _ in range(12):
+            runner._act_on_observation(at_door, 0, rect)
+        for _ in range(14):
+            runner._act_on_observation(HilbertObservation("approach_hourglass", beacon=BeaconTarget(0.5, 0.5, 120, "blue")), 0, rect)
+        assert "s" not in walks and {"a", "d"} <= set(walks), f"Stall recovery: {walks}"
+        assert keys == [] and clicks == [], f"Unexpected keys/clicks while walking: {keys} {clicks}"
+
+        # Camera turns: small mouse steps; a look-around of SCAN_STEPS steps, then a walk; a walk that changed
+        # nothing turns about 110 degrees away (side-steps at a door); two steers at one door re-measure the rate.
+        moves: list[int] = []
+        move_rel = inputs.move_rel
+        inputs.move_rel = lambda dx, dy: moves.append(dx)
+        try:
+            tr = HilbertRunner(no_game=True, dry_run=False, live_dir=live)
+            tw: list[str] = []
+            tr._walk_burst = lambda duration, key="w": tw.append(key)
+            assert tr._turn(SCAN_STEP) == sum(moves) == round(SCAN_STEP * TURN_COUNTS_PER_VIEW) and max(map(abs, moves)) <= TURN_CHUNK, \
+                f"Stepped turn: {moves}"
+            moves.clear()
+            for _ in range(SCAN_STEPS + 1):
+                tr._act_on_observation(HilbertObservation("select_door", "Next door (searching)"), 0, rect)
+            assert sum(moves) == SCAN_STEPS * round(SCAN_STEP * TURN_COUNTS_PER_VIEW) and tw == ["w"], f"Scan: {sum(moves)} {tw}"
+            moves.clear(), tw.clear()
+            tr._thumb = tr._walk_from = _view_thumb(base)
+            tr._act_on_observation(HilbertObservation("select_door", "Next door (searching)"), 0, rect)
+            assert abs(sum(moves)) == round(TURN_AWAY * TURN_COUNTS_PER_VIEW) and tw == ["w"], f"Blocked walk: {sum(moves)} {tw}"
+            moves.clear(), tw.clear()
+            tr._thumb = tr._walk_from = _view_thumb(base)
+            tr._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.52, 0.3, 1, 0)), 0, rect)
+            assert moves == [] and tw and tw[0] in "ad", f"Blocked at a door: {moves} {tw}"
+            moves.clear()
+            tr._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.80, 0.3, 1, 0)), 0, rect)
+            tr._act_on_observation(HilbertObservation("select_door", door=DoorTarget("battle", 0.65, 0.3, 1, 0)), 0, rect)
+            assert sum(moves[:1]) > 0 and tr._counts_per_view > TURN_COUNTS_PER_VIEW, f"Calibration: {tr._counts_per_view}"
+            tr._win_cap.close()
+        finally:
+            inputs.move_rel = move_rel
+
+        # 9. Unfocused game: menus go only by PostMessageW to its window; zero SendInput; pause after 2 dead actions.
+        posts: list[tuple] = []
+        saved = {n: getattr(inputs, n) for n in ("tap", "key_down", "key_up", "click", "scroll", "wheel", "move_rel",
+                                                 "mouse_down", "mouse_up", "mouse_tap", "glide", "post_activate",
+                                                 "post_key_tap", "post_mouse_tap", "post_mouse_move", "post_mouse_wheel",
+                                                 "post_key_down", "post_key_up", "post_mouse_down", "post_mouse_up")}
+
+        def forbidden(*a, **k):
+            raise AssertionError(f"SendInput while the game is unfocused: {a}")
+
+        try:
+            for n in saved:
+                setattr(inputs, n, (lambda n: lambda *a, **k: posts.append((n, *a)))(n) if n.startswith("post_") else forbidden)
+            bg = HilbertRunner(no_game=True, dry_run=False, live_dir=live)
+            bg_rect = (100, 50, 1280, 720)
+            gold3 = HilbertObservation("card_select", "Card selection", menu=True, ocr="select privilege cards",
+                                       cards=[RewardCard(1, 2, 0), RewardCard(2, 3, 0), RewardCard(3, 4, 0)])
+            bg._bg_step(gold3, 4242, bg_rect)  # the settle wait sends nothing and is no stall
+            assert posts == [], f"Background card pick during the fly-in: {posts}"
+            bg._bg_step(gold3, 4242, bg_rect)
+            card3 = (round(CARD_SLOTS_X[2] * 1280), round(CARD_CLICK_Y * 720))
+            conf = (round(CARD_CONFIRM_XY[0] * 1280), round(CARD_CONFIRM_XY[1] * 720))
+            assert ([p[2] for p in posts if p[0] == "post_key_tap"] == ["3"] and ("post_mouse_tap", 4242, "left", *card3) in posts
+                    and ("post_mouse_tap", 4242, "left", *conf) in posts and {p[1] for p in posts} == {4242}), \
+                f"Background card pick: {posts}"
+            bg._bg_step(gold3, 4242, bg_rect)  # unchanged screen: one more try
+            n_posts = len(posts)
+            bg._bg_step(gold3, 4242, bg_rect)  # still unchanged: pause, send nothing
+            st = json.loads((live / "status.json").read_text(encoding="utf-8"))
+            assert len(posts) == n_posts and st["phase"] == "paused" and st["detail"] == FOCUS_NEEDED, f"Stall: {st} {posts}"
+            posts.clear()
+            bg._bg_step(HilbertObservation("dismiss", "Reward tip", menu=True, ocr="click anywhere to close",
+                                           click_pos=(0.50, 0.86)), 4242, bg_rect)
+            assert ("post_mouse_move", 4242, 640, 619) in posts and ("post_mouse_tap", 4242, "left", 640, 619) in posts, \
+                f"Background click (client coordinates): {posts}"
+            bg._win_cap.close()
+
+            # Real frames read unfocused (PrintWindow stand-ins): GetCursorInfo would describe the user's app, so it
+            # must not be read. A battle starts from outside a battle (19:03:29 waited 30 s for focus), F works on a
+            # start prompt, W only at a lined-up door; anything else pauses with the focus message, sending nothing.
+            def no_cursor() -> bool:
+                raise AssertionError("GetCursorInfo read while the game is unfocused")
+
+            icv, globals()["is_cursor_visible"] = globals()["is_cursor_visible"], no_cursor
+            bg_seen: list[str] = []
+
+            def bg_tick(frame: np.ndarray) -> tuple[list[str], HilbertRunner]:
+                b = HilbertRunner(no_game=True, dry_run=False, live_dir=live)
+                b.vision, seen = vis, []
+                b._note_state = lambda o, f: seen.append(o.state)
+                b._run_battle_slice = lambda *a, **k: seen.append("fought") or True
+                posts.clear()
+                b._bg_tick(4242, bg_rect, frame)
+                b._win_cap.close()
+                return seen, b
+
+            try:
+                for name, want in (("card_settled.jpg", "card_select"), ("memento_obtained.jpg", "dismiss"),
+                                   ("store.png", "shop")):
+                    if (img := real_img(name)) is not None:
+                        seen, _ = bg_tick(img)
+                        assert seen == [want] and {p[1] for p in posts} <= {4242}, f"Background {name}: {seen} {posts}"
+                        bg_seen.append(want)
+                seen, _ = bg_tick(ui([("Progress", 40, 90, 0.6), ("6/12", 40, 115, 0.7),
+                                      ("Defeat all enemies: 0/12", 30, 205, 0.5)], bg=base))
+                assert seen == ["battle", "fought"], f"Background battle entry: {seen}"
+                bg_seen.append("battle")
+                if (img := real_img("door_combat.jpg")) is not None:  # door at x 0.045: turning needs focus
+                    seen, b = bg_tick(img)
+                    assert seen == ["select_door"] and posts == [] and b.detail == FOCUS_TURN, f"Background door: {seen} {posts}"
+                    bg_seen.append("door far left: paused")
+                b = HilbertRunner(no_game=True, dry_run=False, live_dir=live)
+                posts.clear()
+                b._bg_step(HilbertObservation("start_prompt", "Interact: start battle", interact_label="start battle",
+                                              ocr="start battle"), 4242, bg_rect)
+                assert [p[2] for p in posts if p[0] == "post_key_tap"] == ["f"], f"Background F: {posts}"
+                posts.clear()
+                lined_up = HilbertObservation("select_door", door=DoorTarget("battle", 0.52, 0.3, 1, 0), ocr="door")
+                assert b._bg_can_walk(lined_up) and not b._bg_can_walk(dataclasses.replace(lined_up, door=DoorTarget("battle", 0.3, 0.3, 1, 0)))
+                b._bg_step(lined_up, 4242, bg_rect)
+                assert [p[0] for p in posts if p[0].startswith("post_key_")] == ["post_key_down", "post_key_up"] and \
+                    all(p[1] == 4242 for p in posts), f"Background walk: {posts}"
+                b._win_cap.close()
+            finally:
+                globals()["is_cursor_visible"] = icv
+        finally:
+            for n, f in saved.items():
+                setattr(inputs, n, f)
+    finally:
+        time.sleep = sleep
+        runner._win_cap.close()
+        shutil.rmtree(live, ignore_errors=True)
+
+    print(
+        f"PASS: Hilbert offline self-test (0 noise doors; shops: Store/Catalyst Shop"
+        f"{'/real Store' if real_store.is_file() else ''} -> shop, no target; "
+        f"{'real Store cards (764 vouchers, 15 cards, gold>purple>blue, Sold Out, buy Venator Archer); ' if real_store.is_file() else ''}"
+        f"{'real Store 520 (Sold Out selected, Purchase off); ' if real_store2.is_file() else ''}"
+        f"shop run bought {game['bought']} then Esc; clerk prompt gated; settlement Exit={settle.confirm_pos}; "
+        f"lobby -> entrance; card Confirm={card.confirm_pos}; reward tip; pause menu; HUD fractions not battle; "
+        f"{tested_doors} real door frames -> shop door (cursor shown or not); door labels boss first, elite last; "
+        f"no door before the room's battle; real battle frame; runner actions, door momentum, no S; "
+        f"F-prompt stack (Purchase row 2 -> wheel up 2, down 1); rest/last room NPC prompts; event option column; "
+        f"reward cards gold slot 3 / Lv. 3 slot 2 / tie key 1; Catalyst Shop scan + buys {cgame['bought']}; "
+        f"Doubled Chips first {dgame['bought']}; Progress 9/12 -> 10/12 re-arms the shop; "
+        f"background menus by PostMessageW only, paused after {BG_STALL_TICKS} dead actions; "
+        f"19:00 run: {', '.join(regress) or 'no real frames'}; door lock; stepped turns, scan, blocked walk, "
+        f"turn calibration; background frame-only reads {bg_seen}, F prompt, W at a lined-up door)"
+    )
+
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Silver Palace Hilbert's Hotel Roguelike Auto-Runner")
+    ap.add_argument("--dry-run", action="store_true", help="Observe only; send no keyboard/mouse input")
+    ap.add_argument("--no-game", action="store_true", help="Run without requiring Silver Palace window")
+    ap.add_argument("--start-enabled", action="store_true", help="Compatibility flag for standard verification")
+    ap.add_argument("--max-steps", type=int, default=0, help="Stop after N ticks (0 = unlimited)")
+    ap.add_argument("--allow-elite", action="store_true", help="Allow Elite Battle doors ahead of Event/Shop")
+    ap.add_argument("--no-checkout", action="store_true", help="Stop on Check Out screen without clicking Check Out")
+    ap.add_argument("--no-background", action="store_true", help="Do not keep fighting when unfocused")
+    ap.add_argument("--skip-shop", action="store_true", help="Leave shops without buying (default: spend the vouchers)")
+    ap.add_argument("--stop-file", type=Path, default=None, help="Exit cleanly when this file appears")
+    ap.add_argument("--log-file", type=Path, default=LIVE_DIR / "hilbert.log")
+    ap.add_argument("--self-test", action="store_true", help="Run offline door + OCR + real-battle verification")
+    args = ap.parse_args()
+
+    if args.self_test:
+        run_self_test()
+        return
+
+    args.log_file.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname).1s %(message)s",
+        datefmt="%H:%M:%S",
+        handlers=[logging.FileHandler(args.log_file, encoding="utf-8"), logging.StreamHandler()],
+    )
+
+    runner = HilbertRunner(
+        avoid_elite=not args.allow_elite,
+        auto_checkout=not args.no_checkout,
+        allow_background_combat=not args.no_background,
+        auto_shop=not args.skip_shop,
+        dry_run=args.dry_run,
+        no_game=args.no_game,
+        start_enabled=args.start_enabled,
+        max_steps=args.max_steps,
+        stop_file=args.stop_file,
+        live_dir=args.log_file.parent,
+    )
+    runner.run()
+
+
+if __name__ == "__main__":
+    main()

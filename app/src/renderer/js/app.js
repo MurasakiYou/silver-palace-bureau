@@ -6,7 +6,7 @@ let hostSettings = { hotkey: "Alt+D", closeWithGame: true, activeTab: "interface
 let nativeState = {
   gameRunning: false, gameFound: true, gameDir: "", gameVersion: "", builtFor: "", gameNewer: false,
   pendingCount: 0, lastError: "",
-  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "safeCode", "muninHair", "muninCurl"]
+  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "muninHair", "muninCurl"]
     .map((id) => [id, { available: true, installed: false, desired: false, pending: false }])),
 };
 let autoStartState = { enabled: false, error: "" };
@@ -93,7 +93,11 @@ function banner(text, button, onClick, kind = "") {
 function syncBanners() {
   const list = [];
   if (!nativeState.gameFound) list.push(banner(t("Silver Palace was not found. Choose its folder in Settings."), t("Choose folder"), chooseGameDir, "err"));
-  if (nativeState.gameNewer) list.push(banner(t("Silver Palace has been updated since these mods were built. If something looks wrong, switch that mod off and check for a Bureau update.")));
+  const installed = Object.entries(nativeState.mods || {}).filter(([, m]) => m.installed && m.desired);
+  if (nativeState.modsBlocked) {
+    list.push(banner(t("Game update 1.0.1.9 unloads every mod at startup, so the in-game mods are paused. Combat Assist, Hilbert's Hotel, lockbox passcodes, the Coffeehouse bot and the Compendium still work."),
+      installed.length ? t("Switch mods off") : "", () => installed.forEach(([id]) => toggleMod(id, false)), installed.length ? "err" : ""));
+  } else if (nativeState.gameNewer) list.push(banner(t("Silver Palace has been updated since these mods were built. If something looks wrong, switch that mod off and check for a Bureau update.")));
   if (updateState.available) list.push(banner(`${t("A new version of the Bureau is available:")} ${updateState.latest}`, t("Download"), () => api && api.open("release")));
   $("banners").replaceChildren(...list);
 }
@@ -134,7 +138,6 @@ const SWITCHES = [
   ["solidCharacters", "modSolidCharacters", "pillSolid"],
   ["chestMarkers", "modChestMarkers", "pillChestMarkers"],
   ["coreMarker", "modCoreMarker", "pillCoreMarker"],
-  ["safeCode", "modSafeCode", "pillSafeCode"],
   ["muninHair", "modMuninHair", "pillMunin"],
   ["muninCurl", "modMuninCurl", "pillMuninCurl"],
 ];
@@ -143,7 +146,7 @@ function syncNativeMods() {
   for (const [id, input, pill] of SWITCHES) {
     const info = nativeState.mods?.[id];
     const el = $(input);
-    el.disabled = !info?.available || !nativeState.gameFound;
+    el.disabled = !info?.available || !nativeState.gameFound || (nativeState.modsBlocked && !info?.desired);
     el.checked = !!info?.desired;
     setPill($(pill), info);
   }
@@ -242,9 +245,103 @@ coffeeBtn.addEventListener("click", async () => {
   coffeeState = coffeeState.running ? await api.stopCoffee() : await api.startCoffee(floor);
   syncCoffee();
 });
-setInterval(() => { if (activeView === "automation") refreshCoffee(); }, 2000);
+setInterval(() => { if (activeView === "automation") { refreshCoffee(); refreshCombat(); refreshHilbert(); } }, 1500);
 $("coffeeDaily").addEventListener("change", (e) => { if (api) api.saveSettings({ coffeeDaily: e.target.checked }); });
 $("coffeeTime").addEventListener("change", (e) => { if (api && e.target.value) api.saveSettings({ coffeeTime: e.target.value }); });
+
+// ---------- automation: Combat Assist ----------
+const combatOn = $("combatOn");
+const COMBAT_OPTIONS = ["combatParry", "combatDodge", "combatLock", "combatBg"];
+let combatState = { available: true, running: false, stopping: false, phase: "off", desired: false, hilbertRunning: false, gameRunning: false, parries: 0, dodges: 0, pauseReason: "" };
+
+function syncCombat() {
+  const s = combatState;
+  const live = s.running && !s.stopping;
+  let badge = "Off", cls = "pill", hint = t("Turn on Casual Mode in the game: Settings → Battle.");
+  if (!s.available) badge = "Not set up";
+  else if (s.hilbertRunning && s.desired) { badge = "Paused"; cls = "pill pending"; hint = t("Paused for Hilbert's Hotel; back on when the run ends."); }
+  else if (!s.desired) hint = live ? t("Off. F9 in game turns it back on.") : hint;
+  else if (!live) { badge = "On"; cls = "pill pending"; hint = t(s.gameRunning ? "Starting…" : "Starts with the game."); }
+  else if (s.phase === "fighting" || s.phase === "fighting_bg") { badge = "Fighting"; cls = "pill on"; }
+  else if (s.phase === "paused") { badge = "Paused"; cls = "pill pending"; hint = `${t("Paused:")} ${s.pauseReason || "menu"}`; }
+  else { badge = "Watching"; cls = "pill on"; }
+  if (live && s.desired && s.phase !== "paused" && !(s.hilbertRunning && s.desired)) {
+    hint = `${s.parries || 0} ${t("parries")} · ${s.dodges || 0} ${t("dodges")} · ${t("F9 turns it off")}`;
+  }
+  $("pillCombat").textContent = t(badge);
+  $("pillCombat").className = cls;
+  combatOn.checked = !!s.desired;
+  combatOn.disabled = !s.available;
+  $("combatNote").textContent = s.error ? t(s.error) : hint;
+  $("combatNote").className = s.error ? "native-note err" : "native-note";
+}
+
+async function refreshCombat() {
+  if (api) combatState = await api.getCombat();
+  syncCombat();
+}
+
+combatOn.addEventListener("change", async (e) => {
+  if (!api) return;
+  combatOn.disabled = true;
+  combatState = await api.setCombat(e.target.checked);
+  syncCombat();
+});
+for (const key of COMBAT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
+
+// ---------- automation: Hilbert's Hotel ----------
+const hilbertBtn = $("btnHilbert");
+const HILBERT_OPTIONS = ["hilbertAvoidElite", "hilbertAutoCheckout", "hilbertAutoShop"];
+let hilbertState = { available: true, running: false, stopping: false, phase: "off", detail: "", progress: "" };
+const HILBERT_PHASES = {
+  fighting: "Fighting", fighting_bg: "Fighting", card_select: "Picking a card", navigating: "Walking", starting_room: "Starting a room",
+  shop: "Shopping", event: "Event", paused: "Paused", complete: "Done", starting: "Starting", waiting: "Waiting",
+};
+
+function syncHilbert() {
+  const s = hilbertState;
+  const pill = $("pillHilbert");
+  pill.textContent = t(!s.available ? "Not set up" : s.running ? (s.stopping ? "Stopping" : HILBERT_PHASES[s.phase] || "Running") : s.phase === "complete" ? "Done" : "Off");
+  pill.className = s.running ? (s.stopping || s.phase === "paused" || s.phase === "waiting" ? "pill pending" : "pill on") : s.phase === "complete" ? "pill on" : "pill";
+  hilbertBtn.textContent = t(s.running ? "Stop" : "Run Hilbert's Hotel");
+  hilbertBtn.disabled = !s.available || (s.running && s.stopping);
+  for (const key of HILBERT_OPTIONS) $(key).disabled = s.running;
+  const stats = [
+    s.progress && `${t("room")} ${s.progress}`, `${s.roomsCleared || 0} ${t("rooms")}`, `${s.cardsPicked || 0} ${t("cards")}`,
+    `${s.itemsBought || 0} ${t("bought")}`, s.vouchers != null && `${s.vouchers} ${t("vouchers")}`,
+  ].filter(Boolean).join(" · ");
+  const note = $("hilbertNote");
+  note.textContent = s.error ? t(s.error) : s.running ? `${s.detail || t("Running")} (${stats}) · ${t("F10 stops it")}`
+    : s.phase === "complete" ? `${t("Last run done")} (${stats})` : "";
+  note.className = s.error ? "native-note err" : "native-note";
+}
+
+async function refreshHilbert() {
+  if (api) hilbertState = await api.getHilbert();
+  syncHilbert();
+}
+
+hilbertBtn.addEventListener("click", async () => {
+  if (!api) return;
+  hilbertBtn.disabled = true;
+  hilbertState = hilbertState.running ? await api.stopHilbert() : await api.startHilbert();
+  syncHilbert();
+  refreshCombat();
+});
+for (const key of HILBERT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
+
+// ---------- gameplay: lockbox passcodes (screen overlay, no game files) ----------
+function syncLockbox() {
+  const on = hostSettings.lockboxOverlay !== false;
+  $("lockboxOverlay").checked = on;
+  $("pillLockbox").textContent = t(on ? "On" : "Off");
+  $("pillLockbox").className = on ? "pill on" : "pill";
+}
+$("lockboxOverlay").addEventListener("change", (e) => {
+  hostSettings.lockboxOverlay = e.target.checked;
+  syncLockbox();
+  if (api) api.saveSettings({ lockboxOverlay: e.target.checked });
+});
 
 // ---------- foldouts: remember which ones are open ----------
 const foldKey = (el) => `fold:${el.closest(".view").id}/${el.querySelector("summary").firstChild.textContent.trim()}`;
@@ -421,6 +518,9 @@ function start(language, locale) {
   syncNativeMods();
   syncAutoStart();
   syncCoffee();
+  syncCombat();
+  syncHilbert();
+  syncLockbox();
 }
 
 if (!api) {
@@ -434,6 +534,8 @@ if (api) {
     enter();
     refreshNativeMods();
     refreshCoffee();
+    refreshCombat();
+    refreshHilbert();
     refreshChecklist();
     api.getAutoStart().then((a) => { if (a) { autoStartState = a; syncAutoStart(); } });
   });
@@ -458,10 +560,14 @@ if (api) {
     $("checkUpdates").checked = !!hostSettings.checkUpdates;
     $("coffeeDaily").checked = !!hostSettings.coffeeDaily;
     $("coffeeTime").value = hostSettings.coffeeTime;
+    for (const key of [...COMBAT_OPTIONS, ...HILBERT_OPTIONS]) $(key).checked = hostSettings[key] !== false;
+    syncLockbox();
     if (hostSettings.activeTab) switchView(hostSettings.activeTab);
     updateGameStatus(meta.status);
     refreshNativeMods();
     refreshCoffee();
+    refreshCombat();
+    refreshHilbert();
     api.ready();
   });
 }

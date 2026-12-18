@@ -1,18 +1,15 @@
-// Start/stop the Coffeehouse bot (coffee-bot.exe, built from automation/tasks/coffee.py). The game runs
-// elevated, so the bot must too: Start-Process -Verb RunAs (one Windows prompt, none if the Bureau itself
-// runs as administrator). Stopping uses a flag file the bot checks before every action, so it exits
-// cleanly and releases its keys; no elevated kill needed.
+// Start/stop the Coffeehouse bot (`helper.exe coffee`, built from automation/tasks/coffee.py), elevated like the
+// game (elevated.js). Stopping uses a flag file the bot checks before every action, so it exits cleanly and
+// releases its keys; no elevated kill needed.
 "use strict";
 
-const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-
-const quote = (s) => String(s).replace(/'/g, "''");
+const { startElevated } = require("./elevated");
 
 module.exports = function coffeeBot(botDir, stateDir, log = () => {}) {
   const dir = path.join(stateDir, "coffee");
-  const exe = path.join(botDir, "coffee-bot.exe");
+  const exe = path.join(botDir, "helper.exe");
   const pidFile = path.join(dir, "pid.txt");
   const stopFile = path.join(dir, "stop");
   const logFile = path.join(dir, "bot.log");
@@ -45,20 +42,12 @@ module.exports = function coffeeBot(botDir, stateDir, log = () => {}) {
     floor = Math.max(0, Math.min(300, Math.round(Number(floor) || 0)));
     fs.mkdirSync(dir, { recursive: true });
     fs.rmSync(stopFile, { force: true });
-    const args = `--start-enabled --floor ${floor} --max-minutes 120 --stop-file "${stopFile}" --log-dir "${dir}"`;
-    const ps = `$p = Start-Process -Verb RunAs -WindowStyle Hidden -PassThru -FilePath '${quote(exe)}' -WorkingDirectory '${quote(botDir)}' -ArgumentList '${quote(args)}'; $p.Id`;
-    const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    return new Promise((resolve) => {
-      execFile(powershell, ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, timeout: 120000 }, (err, stdout, stderr) => {
-        const pid = parseInt(stdout, 10);
-        if (err || !pid) {
-          log(`coffee bot start failed: ${(stderr || (err && err.message) || "no pid").trim()}`);
-          return resolve({ ...state(), error: "Could not start the bot (Windows permission prompt declined?)" });
-        }
-        fs.writeFileSync(pidFile, String(pid));
-        log(`coffee bot started (pid=${pid}, floor=${floor})`);
-        resolve(state());
-      });
+    const args = ["coffee", "--start-enabled", "--floor", String(floor), "--max-minutes", "120", "--stop-file", stopFile, "--log-dir", dir];
+    return startElevated(exe, args, (m) => log(`coffee bot ${m}`)).then((pid) => {
+      if (!pid) return { ...state(), error: "Could not start the bot (Windows permission prompt declined?)" };
+      fs.writeFileSync(pidFile, String(pid));
+      log(`coffee bot started (pid=${pid}, floor=${floor})`);
+      return state();
     });
   }
 

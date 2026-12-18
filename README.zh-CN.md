@@ -5,8 +5,8 @@
 # 白银之城 事务局 · Silver Palace Bureau
 
 **《白银之城》(Silver Palace) PC 版的模组管理器与便利工具箱。**<br>
-宝箱/探索标记 · 谜题道具标记 · 保险箱密码 · 字幕增强 · 镜头解锁 · 雾宁短马尾 · 咖啡工坊自动游玩 · 礼物图鉴。
-一键安装，无需手动复制文件，大部分模组可以在游戏中即时开关。
+战斗辅助（自动化解与闪避）· 希尔伯特旅馆自动通关 · 锁箱密码 · 咖啡工坊自动游玩 · 礼物图鉴 · 探索清单 ·
+以及标记、字幕、镜头和雾宁短马尾等模组（自游戏 1.0.1.9 起暂停）。
 
 [![最新版本](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=%E4%B8%8B%E8%BD%BD&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
 [![下载量](https://img.shields.io/github/downloads/MurasakiYou/silver-palace-bureau/total?label=%E4%B8%8B%E8%BD%BD%E9%87%8F&color=80ddc3)](https://github.com/MurasakiYou/silver-palace-bureau/releases)
@@ -16,12 +16,12 @@
 
 [English](README.md) · **简体中文**
 
-<img src="docs/images/hero-zh.png" alt="事务局界面：玩法模组、探索清单和中文界面" width="100%">
+<img src="docs/images/hero-zh.png" alt="事务局界面：战斗辅助与希尔伯特旅馆、玩法开关、探索清单" width="100%">
 
 </div>
 
 > [!WARNING]
-> **游戏更新 1.0.1.9（2026-12-16）后，所有游戏内模组都无法加载。** 游戏现在会在启动时卸载模组文件，因此各类标记、保险箱密码、字幕增强、镜头解锁、隐藏 UID、角色不透明、雾宁发型和探索清单暂时都不起作用。我正在寻找解决办法，进展会在 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2) 更新。在此之前，请先在事务局中关闭游戏内模组：它们反正无法加载，而且游戏现在会记录它发现的模组文件。咖啡工坊自动游玩和礼物图鉴不依赖模组，仍可正常使用。
+> **游戏更新 1.0.1.9（2026-12-16）会在启动时卸载所有模组，游戏内模组已暂停。** 各类标记、字幕增强、镜头解锁、隐藏 UID、角色不透明和雾宁发型在当前版本都不起作用，而且游戏会记录它发现的模组文件，所以事务局不再开启它们，并提供一键关闭已安装的模组。所有在游戏外运行的功能仍可正常使用：**战斗辅助、希尔伯特旅馆、锁箱密码、咖啡工坊自动游玩和图鉴**。进展见 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2)。
 
 ## 下载
 
@@ -29,10 +29,9 @@
 |---|---|
 | [**Silver-Palace-Bureau-Setup.exe**](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe) | 推荐。安装版，带开始菜单快捷方式。 |
 | [Silver-Palace-Bureau-portable.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-portable.zip) | 免安装版：解压到任意位置，运行 `Silver Palace Bureau.exe`。 |
-| [Silver-Palace-Bureau-mods-manual-install.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-mods-manual-install.zip) | 只有模组文件，适合想自己手动放进游戏目录的玩家。 |
 
-适用于官方启动器（`SilverPalaceLauncherGlobal`）安装的 **国际服 PC 客户端**，游戏版本 **1.0.1.8**。
-游戏更新超过模组的适配版本时，事务局会提示你。
+适用于官方启动器（`SilverPalaceLauncherGlobal`）安装的 **国际服 PC 客户端**，已在游戏版本 **1.0.1.11** 上测试。
+支持任意分辨率和窗口模式，并自动适配 Windows 显示缩放。
 
 ## 功能
 
@@ -40,7 +39,9 @@
 |---|---|---|
 | 🧭 | **探索标记** | 在屏幕上（可穿墙）标出 100 米内最近的 5 个宝箱、迷失包裹、小游戏和未发现的思维图钉；附近没有时，标出全城最近的一个。在**集群噩梦**中（那里没有小地图）标出剩下的全部宝箱（需同时开启谜题道具标记）。打开后标记自动消失。 |
 | 🔌 | **谜题道具标记** <sup>测试</sup> | 谜题进行中，标出它要你寻找的每个物品：**电激核心**（关闭故障电网、打开误锁电门）、**重现街景**的物件、**古迹修复**的碎片、**重启极锥**的电胞。物品归位后标记消失。 |
-| 🔐 | **显示保险箱密码** <sup>测试</sup> | “觅闻锁箱”的任务目标直接显示保险箱的 4 位密码。 |
+| ⚔️ | **战斗辅助** <sup>测试</sup> <sup>新</sup> | 适用于简化模式。战斗开始时自动锁定并按住普通攻击，在慢动作提示时自动**化解**和**闪避**，战斗结束后松开。切换到其他窗口时也能继续战斗。游戏中按 **F9** 开关。支持任意游戏语言。 |
+| 🏨 | **希尔伯特旅馆自动通关** <sup>测试</sup> <sup>新</sup> | 替你完成一次希尔伯特旅馆：开始战斗、战斗、选择最好的奖励卡、在商店花掉入住招待券（品质优先）、走向下一扇门并结算。按 **F10** 停止。需要英文游戏文本。 |
+| 🔐 | **锁箱密码** <sup>测试</sup> <sup>新</sup> | 靠近觅闻锁箱时，保险箱的 4 位密码显示在小地图旁。通过识别小地图实现，不改动任何游戏文件，当前游戏版本可用。支持任意游戏语言。 |
 | 💬 | **字幕增强** | 对话字幕放大到 120%，说话人姓名以金色显示在上方，并加上柔和的深色衬底。 |
 | 🙈 | **隐藏 UID 与延迟** | 去掉左下角的 UID 和网络延迟，适合直播、录像和截图。 |
 | 🎥 | **解锁镜头俯仰** <sup>测试</sup> | 上下视角可达 89.9°，不再受 35° 仰角 / 60° 俯角限制。 |
@@ -51,8 +52,8 @@
 | 🎁 | **礼物图鉴** | 每个角色的心仪礼物、增加的默契度，以及在内幕交换用古董币购买的价格，中英双语。 |
 | 🤖 | **支持 AI 助手** | 内置 [MCP 服务器](docs/mcp.md)，Claude、ChatGPT、Cursor 等 AI 助手可以查看和切换你的模组。 |
 
-应用中标注为“游戏中即时开关”的模组（探索标记、谜题道具标记、保险箱密码、角色不透明）可在游戏运行时立即开关。
-其他模组在游戏关闭时应用、下次启动生效，事务局会自动排队处理。
+战斗辅助、希尔伯特旅馆、锁箱密码和咖啡工坊自动游玩只读取屏幕并像真人一样按键，从不改动游戏的文件、内存或网络通信。
+战斗辅助、希尔伯特旅馆和咖啡工坊自动游玩每次启动时会请求一次管理员权限：游戏以管理员身份运行，Windows 只允许同等权限的程序向它发送输入。
 <sup>测试</sup> = 我测试可用，仍在收集更多反馈。[欢迎告诉我使用情况。](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
 
 ## 快速开始

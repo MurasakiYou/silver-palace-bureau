@@ -10,6 +10,8 @@ const Settings = require("./settings");
 const { NativeMods } = require("./native-mods");
 const { findGameDir, normalize } = require("./game-dir");
 const coffeeBot = require("./coffee-bot");
+const combatBot = require("./combat-bot");
+const hilbertBot = require("./hilbert-bot");
 
 const REPO = "MurasakiYou/silver-palace-bureau";
 const ROOT = path.join(__dirname, "..", "..");
@@ -51,6 +53,10 @@ let game = null;
 let settings = null;
 let nativeMods = null;
 let coffee = null;
+let combat = null;
+let hilbert = null;
+let lockbox = null;
+let retryLockboxAt = 0;
 let win = null;
 let ownHwnd = 0;
 let tray = null;
@@ -191,19 +197,45 @@ function notifyWindows(title, message) {
 
 let appliedSinceLastQuit = [];
 
+// Lockbox passcodes: `helper.exe lockbox --managed` reads the screen while the game is in front and shows the code
+// beside the minimap. Not elevated (it sends no input); it exits when its stdin closes.
+function syncLockbox(running) {
+  if (!running || quitting || !settings.data.lockboxOverlay) {
+    if (lockbox) lockbox.stdin.end();
+    return;
+  }
+  const exe = path.join(RESOURCES, "bot", "helper.exe");
+  if (lockbox || Date.now() < retryLockboxAt || !fs.existsSync(exe)) return;
+  const child = spawn(exe, ["lockbox", "--managed"], { cwd: path.dirname(exe), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  lockbox = child;
+  child.stdin.on("error", () => {});
+  child.on("error", (err) => log(`lockbox: ${err.message}`));
+  child.stdout.on("data", (text) => log(`lockbox: ${String(text).trim()}`));
+  child.stderr.on("data", (text) => log(`lockbox: ${String(text).trim().slice(-300)}`));
+  child.once("close", (code) => {
+    lockbox = null;
+    if (code) retryLockboxAt = Date.now() + 60000;
+    log(`lockbox: stopped ${code}`);
+  });
+}
+
 // Every second while Silver Palace runs, every 3 s otherwise.
 async function watchGame() {
   if (quitting) return;
   try {
     const procAlive = gameUp = await nativeMods.checkGameRunning();
+    syncLockbox(procAlive);
     if (procAlive) {
       gameSeen = true;
       gameGoneAt = 0;
+      await combat.keep(settings.data, settings.save, { game: true, hilbert: hilbert.state().running });
       await coffee.daily(settings.data, settings.save, powerMonitor.getSystemIdleTime());
       return;
     }
     await nativeMods.flushPending().catch(() => null); // the game is closed: apply what was queued
     coffee.stop(); // nothing left to play
+    combat.stop();
+    hilbert.stop();
 
     if (BACKGROUND || !settings.data.closeWithGame || !gameSeen) return;
     const now = Date.now();
@@ -419,6 +451,8 @@ function wireIpc() {
     }
     const { gameDir: _ignored, ...rest } = patch || {}; // the folder only changes through choose-game-dir
     settings.save(rest);
+    if (rest.lockboxOverlay === false) syncLockbox(false);
+    if (["combatParry", "combatDodge", "combatLock", "combatBg"].some((k) => k in rest) && combat.state().running) combat.restart();
     if (rest.checkUpdates) checkForUpdate();
     return { ok: true, settings: { ...settings.data }, activeHotkey };
   });
@@ -461,6 +495,32 @@ function wireIpc() {
   ipcMain.handle("coffee:get", () => coffee.state());
   ipcMain.handle("coffee:start", (_e, floor) => coffee.start(floor));
   ipcMain.handle("coffee:stop", () => coffee.stop());
+  const combatView = (st = combat.state()) => ({ ...st, desired: settings.data.combatEnabled, hilbertRunning: hilbert.state().running, gameRunning: gameUp });
+  ipcMain.handle("combat:get", () => combatView());
+  // The ON/OFF switch. A running Combat Assist stays alive either way (desired.txt), so F9 keeps working.
+  ipcMain.handle("combat:set", async (_e, on) => {
+    on = !!on;
+    settings.save({ combatEnabled: on });
+    const st = combat.state();
+    if (st.running && !st.stopping) {
+      combat.setDesired(on);
+      return combatView();
+    }
+    if (!on || !gameUp) return combatView(); // watchGame starts it with the game
+    if (hilbert.state().running) hilbert.stop();
+    return combatView(await combat.start(combat.optsFrom(settings.data)));
+  });
+  ipcMain.handle("hilbert:get", () => hilbert.state());
+  ipcMain.handle("hilbert:start", () => {
+    combat.stop(); // yields without touching combatEnabled; watchGame brings it back after the run
+    const s = settings.data;
+    return hilbert.start({ avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout, autoShop: s.hilbertAutoShop });
+  });
+  ipcMain.handle("hilbert:stop", () => hilbert.stop());
+  ipcMain.handle("bureau:open-log", (_e, which) => {
+    const dirs = { coffee: coffee.state().logDir, combat: combat.state().logDir, hilbert: hilbert.state().logDir };
+    if (dirs[which]) { fs.mkdirSync(dirs[which], { recursive: true }); return shell.openPath(dirs[which]); }
+  });
   ipcMain.on("bureau:quit", () => { quitting = true; app.quit(); });
 }
 
@@ -470,6 +530,8 @@ app.whenReady().then(async () => {
   game = loadGameWindow();
   settings = Settings.open(SETTINGS_FILE, log);
   coffee = coffeeBot(path.join(RESOURCES, "bot"), USER_DIR, log);
+  combat = combatBot(path.join(RESOURCES, "bot"), USER_DIR, log);
+  hilbert = hilbertBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   nativeMods = new NativeMods(path.join(RESOURCES, "mods"), log, {
     gameDir: settings.data.gameDir,
     stateDir: USER_DIR,
@@ -501,7 +563,10 @@ app.on("before-quit", () => {
   quitting = true;
   globalShortcut.unregisterAll();
   if (nativeMods) nativeMods.stopWatcher(); // the queue stays on disk and applies next time
-  if (coffee) coffee.stop(); // the bot is Bureau-managed
+  syncLockbox(false);
+  if (coffee) coffee.stop(); // the helpers are Bureau-managed
+  if (combat) combat.stop();
+  if (hilbert) hilbert.stop();
 });
 
 app.on("window-all-closed", () => {});

@@ -66,6 +66,10 @@ function gameVersion(dir) {
   return best;
 }
 
+// From this game version on, the game unloads every pak it did not ship at startup and logs their names, so the
+// mods do nothing and only leave a trace. Turning them on is refused; turning them off still works.
+const MODS_BLOCKED_FROM = "1.0.1.9";
+
 function compareVersions(a, b) {
   const pa = String(a || "").split(".").map(Number), pb = String(b || "").split(".").map(Number);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -310,6 +314,7 @@ class NativeMods {
       gameVersion: version,
       builtFor,
       gameNewer: !!(version && builtFor && compareVersions(version, builtFor) > 0),
+      modsBlocked: !!(version && compareVersions(version, MODS_BLOCKED_FROM) >= 0),
       pendingCount,
       lastError: this.lastError,
       mods,
@@ -347,6 +352,9 @@ class NativeMods {
       this.onChange(snap);
       return { ok: true, applied: !queued, queued, state: snap };
     };
+    if (target && isGameDir(this.gameDir) && compareVersions(gameVersion(this.gameDir), MODS_BLOCKED_FROM) >= 0) {
+      return fail(`Silver Palace ${MODS_BLOCKED_FROM} and later unload every mod at startup, so in-game mods are paused.`);
+    }
 
     if (!isGameDir(this.gameDir)) return fail("Choose your Silver Palace folder in Settings first.");
     const current = this._inspectMod(def);
@@ -448,4 +456,4 @@ class NativeMods {
   }
 }
 
-module.exports = { NativeMods, MOD_DEFS, isGameDir, gameVersion, compareVersions };
+module.exports = { NativeMods, MOD_DEFS, MODS_BLOCKED_FROM, isGameDir, gameVersion, compareVersions };

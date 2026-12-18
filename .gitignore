@@ -12,3 +12,4 @@ __pycache__/
 keys.json
 *.log
 coffee-logs/
+/assets/

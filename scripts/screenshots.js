@@ -18,7 +18,7 @@ const DEMO = (lang) => `(() => {
   const on = ["nativeSubtitles", "hideUid", "chestMarkers", "coreMarker", "safeCode", "muninHair"];
   for (const [id, m] of Object.entries(nativeState.mods)) Object.assign(m, { installed: on.includes(id), desired: on.includes(id) });
   Object.assign(nativeState, { gameDir: "E:\\\\SilverPalaceLauncherGlobal\\\\Silver Palace", gameVersion: "1.0.1.8", builtFor: "1.0.1.8" });
-  appVersion = "1.0.0";
+  appVersion = "1.1.0";
   syncNativeMods();
   const zh = ${JSON.stringify(lang)} === "zh";
   showChecklist([
@@ -28,6 +28,10 @@ const DEMO = (lang) => `(() => {
   document.querySelectorAll("#checklist details, #giftList details:first-child").forEach((d) => (d.open = true));
   updateGameStatus({ gameFound: true, bounds: { width: 2560, height: 1440 } });
   coffeeState = { available: true, running: true, stopping: false, last: "12:41:07 I claimed: Free Time now 142 (expected 142)" };
+  combatState = { available: true, running: true, stopping: false, phase: "fighting", desired: true, hilbertRunning: false, gameRunning: true, parries: 14, dodges: 3 };
+  hilbertState = { available: true, running: false, phase: "complete", roomsCleared: 12, cardsPicked: 11, itemsBought: 6, vouchers: 40, progress: "12/12" };
+  syncCombat();
+  syncHilbert();
   syncCoffee();
 })()`;
 
@@ -36,7 +40,7 @@ app.whenReady().then(async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const shots = [
     ["en", "gameplay"], ["en", "compendium"], ["en", "automation"], ["en", "settings"],
-    ["zh", "gameplay"], ["zh", "compendium"], ["zh", "wardrobe"],
+    ["zh", "gameplay"], ["zh", "compendium"], ["zh", "automation"], ["zh", "wardrobe"],
   ];
   const win = new BrowserWindow({ width: 505, height: 920, show: false, transparent: true, frame: false, webPreferences: { offscreen: true } });
   for (const [lang, view] of shots) {

@@ -76,10 +76,10 @@
         </label>
         <label class="toggle native-row">
           <span class="native-copy">
-            <span class="native-title"><span>Show safe passcodes</span> <em class="tag">Beta</em> <em class="pill" id="pillSafeCode">Off</em></span>
-            <span class="native-desc">The Challenger's Lockbox objective shows that safe's passcode. Switches instantly while you play.</span>
+            <span class="native-title"><span>Lockbox passcodes</span> <em class="tag">Beta</em> <em class="pill" id="pillLockbox">Off</em></span>
+            <span class="native-desc">Near a Challenger's Lockbox, the safe's code appears beside the minimap. Reads the screen only (minimap and objective), changes no game files. Any game language.</span>
           </span>
-          <input type="checkbox" id="modSafeCode"><i class="track"></i>
+          <input type="checkbox" id="lockboxOverlay"><i class="track"></i>
         </label>
       </details>
       <details class="section" open>
@@ -124,6 +124,80 @@
     </section>
     <section id="view-automation" class="view controls">
       <h3>Automation</h3>
+      <details class="section" open>
+        <summary>Combat Assist</summary>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Combat Assist</span> <em class="tag">Beta</em> <em class="pill" id="pillCombat">Off</em></span>
+            <span class="native-desc">For Casual Mode (game Settings → Battle). Starts with the game once on. In a fight it locks on, holds Basic Attack and answers the slow-motion Parry and Dodge prompts; it lets go when the fight ends. F9 in game turns it on or off. Any game language.</span>
+          </span>
+          <input type="checkbox" id="combatOn"><i class="track"></i>
+        </label>
+        <p id="combatNote" class="native-note" role="status"></p>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Auto Parry</span></span>
+            <span class="native-desc">Right mouse button on yellow Parry prompts</span>
+          </span>
+          <input type="checkbox" id="combatParry" checked><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Auto Dodge</span></span>
+            <span class="native-desc">Left Shift on red Dodge prompts</span>
+          </span>
+          <input type="checkbox" id="combatDodge" checked><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Auto lock-on</span></span>
+            <span class="native-desc">Middle mouse button once when a fight starts</span>
+          </span>
+          <input type="checkbox" id="combatLock" checked><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Keep fighting in the background</span></span>
+            <span class="native-desc">Goes on when you switch to another window (not when the game is minimised). Your other window gets no input.</span>
+          </span>
+          <input type="checkbox" id="combatBg" checked><i class="track"></i>
+        </label>
+      </details>
+      <details class="section" open>
+        <summary>Hilbert's Hotel</summary>
+        <div class="native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Auto run</span> <em class="tag">Beta</em> <em class="pill" id="pillHilbert">Off</em></span>
+            <span class="native-desc">Start it inside Hilbert's Hotel with Casual Mode on. It starts battles, fights, picks reward cards, spends vouchers in shops (best quality first), walks to the next door and checks out. F10 stops it. Needs the game text in English.</span>
+          </span>
+        </div>
+        <div class="pair coffee-pair">
+          <button id="btnHilbert" class="flat">Run Hilbert's Hotel</button>
+          <span></span>
+        </div>
+        <p id="hilbertNote" class="native-note" role="status"></p>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Prefer safe doors</span></span>
+            <span class="native-desc">Boss, Battle, Event and Shop doors before Elite Battle</span>
+          </span>
+          <input type="checkbox" id="hilbertAvoidElite" checked><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Check out at the end</span></span>
+            <span class="native-desc">Clicks Check Out on the final screen</span>
+          </span>
+          <input type="checkbox" id="hilbertAutoCheckout" checked><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title"><span>Spend vouchers in shops</span></span>
+            <span class="native-desc">Doubled Chips first, then gold, purple, blue. Off: leaves shops without buying.</span>
+          </span>
+          <input type="checkbox" id="hilbertAutoShop" checked><i class="track"></i>
+        </label>
+      </details>
       <details class="section" open>
         <summary>Coffeehouse</summary>
         <div class="native-row">

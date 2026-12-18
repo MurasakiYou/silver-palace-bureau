@@ -13,6 +13,15 @@ const DEFAULTS = Object.freeze({
   coffeeDaily: false,
   coffeeTime: "12:00",
   coffeeDay: "", // last day the daily run finished
+  lockboxOverlay: true,
+  combatEnabled: false, // Combat Assist; F9 in game and the Bureau switch both change it
+  combatParry: true,
+  combatDodge: true,
+  combatLock: true,
+  combatBg: true,
+  hilbertAvoidElite: true,
+  hilbertAutoCheckout: true,
+  hilbertAutoShop: true,
 });
 
 function open(file, report = () => {}) {

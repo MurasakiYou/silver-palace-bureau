@@ -1,0 +1,87 @@
+// Start/stop the Hilbert's Hotel runner (`helper.exe hilbert`, automation/tasks/hilbert.py), elevated like the game
+// (elevated.js). Stops through a flag file so LMB and W are always released.
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { startElevated } = require("./elevated");
+
+module.exports = function hilbertBot(botDir, stateDir, log = () => {}) {
+  const dir = path.join(stateDir, "hilbert");
+  const exe = path.join(botDir, "helper.exe");
+  const pidFile = path.join(dir, "pid.txt");
+  const stopFile = path.join(dir, "stop");
+  const statusFile = path.join(dir, "status.json");
+  const logFile = path.join(dir, "hilbert.log");
+
+  const alive = (pid) => {
+    try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+  };
+  const readPid = () => {
+    try { return Number(fs.readFileSync(pidFile, "utf8")) || 0; } catch { return 0; }
+  };
+  const running = () => { const pid = readPid(); return !!pid && alive(pid); };
+
+  function readStatus() {
+    try { return JSON.parse(fs.readFileSync(statusFile, "utf8")); } catch { return null; }
+  }
+
+  function lastLine() {
+    try {
+      const fd = fs.openSync(logFile, "r");
+      const size = fs.fstatSync(fd).size, n = Math.min(size, 4096), buf = Buffer.alloc(n);
+      fs.readSync(fd, buf, 0, n, size - n);
+      fs.closeSync(fd);
+      return buf.toString("utf8").trimEnd().split(/\r?\n/).pop() || "";
+    } catch { return ""; }
+  }
+
+  function state() {
+    const isRunning = running();
+    const st = readStatus();
+    const s = isRunning ? st : (st && st.phase === "complete" ? st : null);
+    return {
+      available: fs.existsSync(exe),
+      running: isRunning,
+      stopping: isRunning && fs.existsSync(stopFile),
+      phase: s ? s.phase : "off",
+      detail: s ? (s.detail || "") : "",
+      roomsCleared: s ? (s.roomsCleared || 0) : 0,
+      cardsPicked: s ? (s.cardsPicked || 0) : 0,
+      parries: s ? (s.parries || 0) : 0,
+      dodges: s ? (s.dodges || 0) : 0,
+      itemsBought: s ? (s.itemsBought || 0) : 0,
+      vouchers: s && Number.isFinite(s.vouchers) ? s.vouchers : null,
+      progress: s ? (s.progress || "") : "",
+      last: lastLine(),
+      logDir: dir,
+    };
+  }
+
+  function start(opts = {}) {
+    if (running()) return Promise.resolve(state());
+    fs.mkdirSync(dir, { recursive: true });
+    fs.rmSync(stopFile, { force: true });
+    const args = ["hilbert", "--stop-file", stopFile, "--log-file", logFile];
+    if (opts.avoidElite === false) args.push("--allow-elite");
+    if (opts.autoCheckout === false) args.push("--no-checkout");
+    if (opts.autoShop === false) args.push("--skip-shop");
+    return startElevated(exe, args, (m) => log(`hilbert runner ${m}`)).then((pid) => {
+      if (!pid) return { ...state(), error: "Could not start Hilbert's Hotel (Windows permission prompt declined?)" };
+      fs.writeFileSync(pidFile, String(pid));
+      log(`hilbert runner started (pid=${pid})`);
+      return state();
+    });
+  }
+
+  function stop() {
+    if (running() && !fs.existsSync(stopFile)) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(stopFile, "stop");
+      log("hilbert runner stop requested");
+    }
+    return state();
+  }
+
+  return { state, start, stop };
+};

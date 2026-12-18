@@ -6,10 +6,10 @@ Silver Palace Bureau is a Windows mod manager and QoL toolkit for the game Silve
 
 | Path | What |
 |---|---|
-| `app/` | Electron app. `src/main/` main process: `native-mods.js` (install/queue/update mods, SHA-256 checked), `game-dir.js` (find the game), `coffee-bot.js` (start/stop the bot elevated), `main.js` (tray, overlay drawer, IPC, update check). `src/renderer/` the drawer UI (`i18n.js` holds the Chinese strings). `src/mcp/server.js` dependency-free MCP server. `test/` node:test suites. |
-| `automation/` | Coffeehouse bot (Python, OpenCV): `core/` screen capture, input, window, runner; `tasks/coffee.py`; `templates/` UI crops it matches. |
+| `app/` | Electron app. `src/main/` main process: `native-mods.js` (install/queue/update mods, SHA-256 checked), `game-dir.js` (find the game), `elevated.js` (start `helper.exe` as administrator), `coffee-bot.js` / `combat-bot.js` / `hilbert-bot.js` (start, stop and read the status of each helper), lockbox overlay in `main.js`, `main.js` (tray, overlay drawer, IPC, update check). `src/renderer/` the drawer UI (`i18n.js` holds the Chinese strings). `src/mcp/server.js` dependency-free MCP server. `test/` node:test suites. |
+| `automation/` | The helpers (Python, OpenCV, RapidOCR): `core/` screen capture, input, window, overlay; `tasks/coffee.py` (Coffeehouse), `combat.py` (Combat Assist), `hilbert.py` + `hilbert_vision.py` (Hilbert's Hotel), `lockbox.py` (passcode overlay); `templates/` UI crops; `tests/`. Game-derived assets go in the untracked `assets/` (docs/building.md). |
 | `builder/` | Python mod builders. `lua_patch.py` swaps one function in a compiled Lua 5.4 game script; each `<mod>.py` has the old and new function and an offline `check()` in Lua with stand-ins. `config.py` reads paths from environment variables. |
-| `scripts/` | `release.ps1` (full release), `screenshots.js` (README images), `coffee_bot_entry.py` (PyInstaller entry). |
+| `scripts/` | `release.ps1` (full release), `screenshots.js` (README images), `helper_entry.py` (PyInstaller entry for `helper.exe`). |
 | `docs/` | User docs, the GitHub Pages site (`index.html`), `mcp.md`, `building.md`. |
 | `release-manifests/<version>/` | The `SHA256SUMS.json` of every released mod build, so later releases can recognise old installs. |
 

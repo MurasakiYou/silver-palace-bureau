@@ -151,6 +151,19 @@ test("the game version comes from its newest hot-update folder and is compared w
   assert.ok(compareVersions("1.0.1.10", "1.0.1.9") > 0);
 });
 
+test("from game 1.0.1.9 mods can be switched off but not on (the game unloads them)", async () => {
+  const { nm, installed } = setup();
+  assert.equal((await nm.setDesired("muninHair", true)).ok, true); // no version folder yet: allowed
+  assert.equal(installed(), "ponytail");
+  fs.mkdirSync(path.join(nm.gameDir, "SilverPalace", "Saved", "PersistentDownloadDir", "Paks", "Base-1.0.1.9-Script_Release-001"), { recursive: true });
+  const on = await nm.setDesired("muninCurl", true);
+  assert.equal(on.ok, false);
+  assert.match(on.error, /unload every mod/);
+  assert.equal(on.state.modsBlocked, true);
+  assert.equal((await nm.setDesired("muninHair", false)).ok, true);
+  assert.equal(installed(), "");
+});
+
 test("a picked folder is accepted at the launcher, game or inner level", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bureau-"));
   const game = fakeGame(root);

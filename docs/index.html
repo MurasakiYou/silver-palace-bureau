@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Silver Palace Bureau · Mod manager & QoL toolkit for Silver Palace (白银之城)</title>
-<meta name="description" content="Free mod manager and quality-of-life toolkit for Silver Palace (白银之城) on PC: chest and exploration markers, puzzle item finder, safe passcodes, better subtitles, camera unlock, hide UID, Munin short ponytail, Coffeehouse auto-play bot and gift guide. English and 简体中文.">
-<meta name="keywords" content="Silver Palace mod, Silver Palace mods, Silver Palace chest locations, Silver Palace chest finder, Silver Palace tool, Silver Palace Coffeehouse bot, Silver Palace safe code, Silver Palace hide UID, Silver Palace Munin ponytail, 白银之城 模组, 白银之城 宝箱, 白银之城 工具箱, 白银之城 咖啡工坊, 白银之城 保险箱密码">
+<meta name="description" content="Free quality-of-life toolkit for Silver Palace (白银之城) on PC: Combat Assist (auto parry and dodge), Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, hide UID, Munin short ponytail, Coffeehouse auto-play bot and gift guide. English and 简体中文.">
+<meta name="keywords" content="Silver Palace mod, Silver Palace mods, Silver Palace chest locations, Silver Palace chest finder, Silver Palace tool, Silver Palace Coffeehouse bot, Silver Palace safe code, Silver Palace hide UID, Silver Palace Munin ponytail, Silver Palace auto parry, Silver Palace auto battle, Silver Palace Hilbert's Hotel bot, Silver Palace lockbox code, 白银之城 自动战斗, 白银之城 希尔伯特旅馆, 白银之城 模组, 白银之城 宝箱, 白银之城 工具箱, 白银之城 咖啡工坊, 白银之城 保险箱密码">
 <link rel="canonical" href="https://murasakiyou.github.io/silver-palace-bureau/">
 <link rel="alternate" hreflang="en" href="https://murasakiyou.github.io/silver-palace-bureau/">
 <link rel="alternate" hreflang="zh-CN" href="https://murasakiyou.github.io/silver-palace-bureau/#zh">
 <link rel="icon" href="images/icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Silver Palace Bureau: mod manager & QoL toolkit for Silver Palace (白银之城)">
-<meta property="og:description" content="Chest and exploration markers, puzzle item finder, safe passcodes, better subtitles, camera unlock, Coffeehouse bot and more. One click, open source.">
+<meta property="og:description" content="Combat Assist, Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, Coffeehouse bot and more. One click, open source.">
 <meta property="og:url" content="https://murasakiyou.github.io/silver-palace-bureau/">
 <meta property="og:image" content="https://murasakiyou.github.io/silver-palace-bureau/images/hero.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
   "@type": "SoftwareApplication",
   "name": "Silver Palace Bureau",
   "alternateName": ["白银之城 事务局", "Silver Palace mod manager"],
-  "description": "Mod manager and quality-of-life toolkit for the PC game Silver Palace (白银之城): exploration and chest markers, puzzle item markers, safe passcodes, native subtitles, hide UID, free camera pitch, solid characters, Munin hair options, Coffeehouse bot, exploration checklist, gift guide and an MCP server for AI assistants.",
+  "description": "Mod manager and quality-of-life toolkit for the PC game Silver Palace (白银之城): Combat Assist with auto parry and dodge, Hilbert's Hotel auto run, lockbox passcodes, exploration and chest markers, puzzle item markers, native subtitles, hide UID, free camera pitch, solid characters, Munin hair options, Coffeehouse bot, exploration checklist, gift guide and an MCP server for AI assistants.",
   "applicationCategory": "GameApplication",
   "operatingSystem": "Windows 10, Windows 11",
   "softwareVersion": "1.0.0",
@@ -81,14 +81,14 @@
     <nav><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#zh">中文</a><a href="https://github.com/MurasakiYou/silver-palace-bureau">GitHub</a></nav>
   </header>
 
-  <p class="alert"><strong>Game update 1.0.1.9 stops every in-game mod from loading.</strong> I'm looking for a solution: follow
-    <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>. Until then, switch the in-game mods off; the Coffeehouse bot and gift guide still work.<br>
-    <span lang="zh-CN">游戏更新 1.0.1.9 后所有游戏内模组都无法加载，我正在寻找解决办法，进展见 <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>。在此之前请先关闭游戏内模组；咖啡工坊自动游玩和礼物图鉴仍可使用。</span></p>
+  <p class="alert"><strong>New in 1.1: Combat Assist, Hilbert's Hotel auto run and lockbox passcodes.</strong> They work from outside the game, so they
+    work on the current version. Game update 1.0.1.9 unloads every mod at startup, so the in-game mods are paused: see <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>.<br>
+    <span lang="zh-CN">1.1 新增：战斗辅助、希尔伯特旅馆自动通关和锁箱密码，均在游戏外运行，当前版本可用。游戏更新 1.0.1.9 会在启动时卸载所有模组，游戏内模组已暂停，见 <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>。</span></p>
 
   <section class="hero">
     <h1>The mod manager and quality-of-life toolkit for <em>Silver Palace</em></h1>
-    <p class="lead">Find every chest, Lost Package and puzzle item, read the Lockbox passcode, get bigger subtitles and a free camera,
-      give Munin a short ponytail, and let a bot run the Coffeehouse. One click, switch most mods while you play. Free and open source.</p>
+    <p class="lead">Let Combat Assist parry and dodge for you, have Hilbert's Hotel played for you, see every Lockbox passcode and let a bot
+      run the Coffeehouse. Plus chest markers, bigger subtitles, a free camera and Munin's short ponytail as mods. Free and open source.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">Download for Windows</a>
       <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau">View on GitHub</a>
@@ -101,7 +101,9 @@
   <div class="grid">
     <div class="card"><h3>🧭 Exploration markers</h3><p>Markers through walls for the nearest chests, Lost Packages, mini-games and Cognito Pins, or the nearest one in the city. Every chest in Collective Nightmares.</p></div>
     <div class="card"><h3>🔌 Puzzle item markers <span class="beta">beta</span></h3><p>Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards and Spinotrode Voltacells, marked until each is in place.</p></div>
-    <div class="card"><h3>🔐 Safe passcodes <span class="beta">beta</span></h3><p>The Challenger's Lockbox objective shows the safe's code.</p></div>
+    <div class="card"><h3>⚔️ Combat Assist <span class="beta">new</span></h3><p>For Casual Mode: locks on, holds Basic Attack and answers every Parry and Dodge prompt. F9 toggles it. Any game language.</p></div>
+    <div class="card"><h3>🏨 Hilbert's Hotel <span class="beta">new</span></h3><p>Plays a whole stay: battles, reward cards, shops (best quality first), doors and check-out. F10 stops it.</p></div>
+    <div class="card"><h3>🔐 Lockbox passcodes <span class="beta">new</span></h3><p>Near a Challenger's Lockbox, the safe's code appears beside the minimap. No game files changed.</p></div>
     <div class="card"><h3>💬 Native subtitles</h3><p>Dialogue at 120% with a gold speaker name on a soft dark backdrop.</p></div>
     <div class="card"><h3>🙈 Hide UID &amp; ping</h3><p>Clean screenshots and streams without the bottom-left UID.</p></div>
     <div class="card"><h3>🎥 Free camera &amp; solid characters <span class="beta">beta</span></h3><p>Look up and down to 89.9°, and stop characters fading when the camera is close.</p></div>
@@ -119,14 +121,14 @@
   </ol>
 
   <h2 id="faq">FAQ</h2>
-  <details><summary>Is it safe? Can I get banned?</summary><p>No one can promise that for any mod in an online game. The Bureau never reads or writes the game's memory or network traffic; the mods are pak files the game loads at start, and the bot plays at a human pace through ordinary input. Use at your own risk.</p></details>
+  <details><summary>Is it safe? Can I get banned?</summary><p>No one can promise that for any tool in an online game, and the game's rules forbid automation. The Bureau never reads or writes the game's memory or network traffic: Combat Assist, Hilbert's Hotel, lockbox passcodes and the Coffeehouse bot only read the screen and press keys. Use at your own risk.</p></details>
   <details><summary>What happens after a game update?</summary><p>The Bureau warns when the game is newer than the version its mods were built for and tells you when a new release is out. Files from older releases update automatically.</p></details>
   <details><summary>Does the Coffeehouse bot need anything?</summary><p>The game in English, a 16:9 window or full screen, and accepting the Windows permission prompt (the game runs as administrator).</p></details>
   <details><summary>How do I report a problem?</summary><p><a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose">Open an issue</a> with the log from Settings → About → Open log folder. Never share your UID.</p></details>
 
   <section id="zh" lang="zh-CN">
     <h2>白银之城 事务局</h2>
-    <p class="lead">《白银之城》PC 版的模组管理器与便利工具箱：宝箱/探索标记（可穿墙，集群噩梦全宝箱）、谜题道具标记（电激核心、重现街景、古迹修复、重启极锥）、
+    <p class="lead">《白银之城》PC 版的模组管理器与便利工具箱：战斗辅助（自动化解与闪避）、希尔伯特旅馆自动通关、锁箱密码（在游戏外运行，当前版本可用），以及宝箱/探索标记（可穿墙，集群噩梦全宝箱）、谜题道具标记（电激核心、重现街景、古迹修复、重启极锥）、
       觅闻锁箱保险箱密码、字幕增强、隐藏 UID、解锁镜头俯仰、角色不透明、雾宁短马尾与去胸前卷发、咖啡工坊峰值营业自动游玩、探索清单与礼物图鉴。
       一键安装，大部分模组可在游戏中即时开关，界面支持简体中文，免费开源。</p>
     <div class="cta">
