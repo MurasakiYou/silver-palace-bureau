@@ -21,12 +21,11 @@ Hilbert's Hotel auto run · safe passcodes · Coffeehouse auto-play · gift guid
 </div>
 
 > [!IMPORTANT]
-> **Mods are back (1.2.0).** Since game update 1.0.1.9 the game unloads every mod at startup. The Bureau now starts the game
+> **Mods are back (1.2.0+).** Since game update 1.0.1.9 the game unloads every mod at startup. The Bureau now starts the game
 > itself: press **Play Silver Palace** and the mods you chose load for that session through **Everlight**, the loader from
 > [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) by Daturaxoxo. When the game closes, the Bureau removes everything
-> and the game folder is stock again. Everlight patches the game's mod checks in memory while it runs, which is a bigger step
-> than the old mods took: read [Can I get banned?](#faq) first. **Standard Launch** starts the game without mods.
-> History in [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2).
+> and the game folder is stock again. **Standard Launch** starts the game without mods.
+> See [FAQ](#faq) and [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2) for details.
 
 ## Download
 

@@ -21,10 +21,10 @@
 </div>
 
 > [!IMPORTANT]
-> **模组回来了（1.2.0）。** 自游戏更新 1.0.1.9 起，游戏启动时会卸载所有模组。现在由事务局来启动游戏：点击 **启动白银之城**，
+> **模组回来了（1.2.0+）。** 自游戏更新 1.0.1.9 起，游戏启动时会卸载所有模组。现在由事务局来启动游戏：点击 **启动白银之城**，
 > 你选择的模组会通过 **Everlight**（Daturaxoxo 的 [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) 中的加载器）
-> 在本次游戏中加载。游戏关闭后，事务局会删除全部相关文件，游戏目录恢复为原版。Everlight 会在游戏运行时修改游戏内存中的模组检查，
-> 这比以前的模组更进一步：请先阅读[会被封号吗？](#常见问题)。**标准启动** 不带模组进入游戏。经过记录见 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2)。
+> 在本次游戏中加载。游戏关闭后，事务局会删除全部相关文件，游戏目录恢复为原版。**标准启动** 不带模组进入游戏。
+> 详情见[常见问题](#常见问题)与 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2)。
 
 ## 下载
 
