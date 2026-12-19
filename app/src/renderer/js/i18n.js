@@ -69,8 +69,8 @@ const ZH = {
   "Removes the drill curl in front of her shoulder": "去掉肩前的螺旋卷发",
   "Coffeehouse": "咖啡工坊",
   "Peak Service bot": "峰值营业自动游玩",
-  "Works from anywhere in the game: travels to the Coffeehouse, plays Peak Service and claims rewards until Free Time is down to your floor. Moving your mouse pauses it. Needs the game in English, in a 16:9 window or full screen.":
-    "在游戏任意位置启动：自动前往咖啡工坊，游玩峰值营业并领取奖励，直到空闲行程降到你设定的下限。移动鼠标即暂停。需要英文游戏界面，16:9 窗口或全屏。",
+  "Start anywhere in the open world to travel to the Coffeehouse and play Peak Service. Supports Simplified Chinese and English at 16:9 (including 2560×1440). Claims rewards down to your Free Time floor. Move the mouse to pause.":
+    "在大世界任意位置启动，自动前往咖啡工坊并进行「峰值营业」。支持简体中文和英文，适用 16:9（含 2560×1440）。自动领奖至空闲行程下限，移动鼠标暂停。",
   "Keep Free Time ≥": "保留空闲行程 ≥",
   "Spend Free Time": "消耗空闲行程",
   "Run once a day": "每天运行一次",

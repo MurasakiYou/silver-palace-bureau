@@ -83,3 +83,17 @@ python -m automation.tasks.coffee --start-enabled --floor 0 --log-dir .\coffee-l
 ```
 
 `--dry-run` logs the actions instead of sending them; F8 pauses, F9 quits.
+
+## Simplified Chinese (experimental)
+
+Start in the open world with Fast Travel available. The route follows 城中动向 → 万能事务 → 咖啡工坊 → 快速移动.
+The helper looks for the cup icon at the counter. If the route stalls, open 峰值营业 manually.
+The Free Time floor still applies when claiming rewards.
+
+The Chinese matcher rescales small regions from the 2560×1440 reference frame to the 1920×1080 template space.
+It maps hits back to the reference frame before sending input. On a missed transition to the second panel,
+the helper compares the ticket with the visible ingredient tiles before advancing.
+
+The UI template archive and ingredient matching logic come from
+[Gloaming02/silverpalace-auto v1.0.20](https://github.com/Gloaming02/silverpalace-auto/tree/v1.0.20/coffee).
+See [the MIT notice](../automation/templates/coffee_zh.LICENSE).
