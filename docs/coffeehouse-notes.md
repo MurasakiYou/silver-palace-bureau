@@ -36,12 +36,10 @@ Next is **Space** (the glyph on the button).
 3. *Tamping* (seen only in the Standard stage): a vertical "Adjust Temperature" bar with a notch about
    a third of the way down. Holding Space (the button glyph is Space) fills the bar from the bottom.
    Releasing at the notch scores *Great* or *Perfect*. The fill took about 1.5 s to reach the notch.
-4. *Froth the Milk* (appears when the order has a Coffee Float, in Peak too): a vertical bar with a
-   gold band at a random height, an arrow marker on its left, and a progress ring around a small
-   pitcher icon. The big button glyph is Space. In the Standard run the ring filled in about 0.9 s
-   while the arrow ended inside the band, and the drink was served. In the Peak run the arrow
-   wandered into the band but the ring never moved, and time ran out. **Exact rule not confirmed**;
-   most likely holding Space fills the ring and pushes the arrow up.
+4. *Froth the Milk* (Coffee Float orders): the outer bronze band is wider than the bright
+   scoring zone. Track the arrow against the inner gold strip, estimate its position about
+   13 ms ahead, and tap Space once near the centre. Suppress repeat input during the animation.
+   The helper reads just the meter and no longer writes images or CSV samples during play.
 
 After the last step the drink goes to the matching order: the row flashes gold, then shows
 "This is delicious!" with 3 thumbs, the score rises and the timer gets its bonus.
@@ -96,3 +94,11 @@ the helper compares the ticket with the visible ingredient tiles before advancin
 
 The UI template archive and ingredient matching logic come from
 [Gloaming02/silverpalace-auto v1.0.20](https://github.com/Gloaming02/silverpalace-auto/tree/v1.0.20/coffee).
+
+## Startup and settlement
+
+Model loading overlaps navigation. During preparation the helper captures only the right panel
+when checking tile selection. On the reward screen it reads the chest count and Free Time as
+single lines, with a high-contrast pass and a detector fallback. Two fresh frames must agree
+before a claim. The helper checks the resulting balance before retrying Peak Service and stops
+if it cannot establish the counters after several attempts.
