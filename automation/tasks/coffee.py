@@ -404,18 +404,15 @@ class Bot:
             time.sleep(random.uniform(lo, hi) * self.pace)
 
     def tap(self):
-        self.think(0.035, 0.075)
+        self.think(0.04, 0.12)
         self.guard()
         self.ctx.tap(NEXT_SPACE)
 
     def click(self, x, y, jitter=18, *, tile=False):
-        if tile:
-            self.think(0.015, 0.045)
-        else:
-            self.think(0.02, 0.08)
+        self.think(0.02, 0.08)
         self.guard()
         x, y = x + random.uniform(-jitter, jitter), y + random.uniform(-jitter, jitter)  # never the same pixel twice
-        self.ctx.click(x / (W - 1), y / (H - 1), restore_cursor=False, glide_to=not tile and self.pace > 0)
+        self.ctx.click(x / (W - 1), y / (H - 1), restore_cursor=False, glide_to=self.pace >= 1 if tile else self.pace > 0)  # tiles: glide only at a human pace
         self.cursor = cursor()  # our own movement (and any game re-centring) is not the user
 
     def snap(self, tag):
@@ -768,9 +765,9 @@ class Bot:
         if not order:
             return
         log.info("order %s", "+".join(order))
-        self.think(.018, .045)
+        self.think(0.1, 0.3)  # read the ticket
         if random.random() < 0.04:
-            self.think(0.09, 0.19)
+            self.think(0.3, 0.9)  # the occasional hesitation
         step1 = [n for n in order if n in BEANS + CUPS]
         step2 = [n for n in order if n in STEP2]
         if not self.pick(step1, "hdr_beans"):
@@ -927,7 +924,7 @@ def main(argv=None):
     p.add_argument("--replay", metavar="VIDEO")
     p.add_argument("--floor", type=int, default=0, help="claim run after run until Free Time is down to this (default 0)")
     p.add_argument("--lead", type=float, default=0.02, help="tamping release lead in seconds (input lag)")
-    p.add_argument("--pace", type=float, default=1.0, help="human pauses and mouse glides; 1 = normal, 0 = fastest")
+    p.add_argument("--pace", type=float, default=1.0, help="human pauses and mouse glides; 1 = like a person (default), lower = faster, 0 = fastest")
     p.add_argument("--log-dir", type=Path, help="where bot.log and snapshots go (default ./coffee-logs)")
     args = runner.add_common_args(p).parse_args(argv)
     global LOG_DIR

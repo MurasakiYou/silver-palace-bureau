@@ -4,7 +4,7 @@
 
 - **Exploration markers** also mark postboxes, paintings, records, some Classical Curations, Fine and Festive Chests, and
   the Words on the Street conversations (until their Compendium entry unlocks). Thanks to @hfjohn123 (#3).
-- **Coffeehouse bot**: works with the game in Simplified Chinese (experimental), picks ingredients faster, aims for the
+- **Coffeehouse bot**: works with the game in Simplified Chinese (experimental), no longer double-clicks ingredients (`--pace` below 1 makes it play faster), aims for the
   inner froth band, and checks the chest count and Free Time twice before claiming. A window that is not 16:9 now stops
   the bot instead of warning. Chinese UI crops from Gloaming02/silverpalace-auto (MIT). Thanks to @VailElla (#6).
 
