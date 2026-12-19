@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 · 2026-12-19
 
 - Exploration markers now follow the current map layer. The checklist lists sewer finds separately and includes chests without map icons.
-
+- Fixed session cleanup when the Bureau is started from PowerShell 7.
 - **Exploration markers** also mark postboxes, paintings, records, some Classical Curations, Fine and Festive Chests, and
   the Words on the Street conversations (until their Compendium entry unlocks). Thanks to @hfjohn123 (#3).
 - **Coffeehouse bot**: works with the game in Simplified Chinese (experimental), no longer double-clicks ingredients (`--pace` below 1 makes it play faster), aims for the
