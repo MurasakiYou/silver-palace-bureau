@@ -18,8 +18,8 @@ const ZH = {
   "Removes the UID and latency from the bottom-left corner, for streams and screenshots": "去掉左下角的 UID 和网络延迟，适合直播和截图",
   "Exploration": "探索",
   "Exploration markers": "探索标记",
-  "Marks up to 5 finds within 100 m, or the nearest in the city. Includes chests, Lost Packages, postboxes, paintings, records, some Classical Curations, Words on the Street, mini-games and undiscovered Cognito Pins. NPCs may have prerequisites. In Collective Nightmares, marks all remaining chests with Puzzle item markers on. Switches instantly while you play.":
-    "标出 100 米内最近的 5 个探索目标，附近没有时标出全城最近的一个。包括宝箱、迷失包裹、邮筒、画作、唱片、部分典籍馆藏、街谈巷议、小游戏和未发现的思维图钉。与 NPC 对话可能需要满足前置条件。在集群噩梦中标出剩下的全部宝箱（需同时开启“谜题道具标记”）。游戏中即时开关。",
+  "Marks up to 5 finds within 100 m, or the nearest on the current map layer. Includes chests, Lost Packages, postboxes, paintings, records, some Classical Curations, Words on the Street, mini-games and undiscovered Cognito Pins. NPCs may have prerequisites. In Collective Nightmares, marks all remaining chests with Puzzle item markers on. Switches instantly while you play.":
+    "标出 100 米内最近的 5 个探索目标，附近没有时标出当前地图层最近的一个。包括宝箱、迷失包裹、邮筒、画作、唱片、部分典籍馆藏、街谈巷议、小游戏和未发现的思维图钉。与 NPC 对话可能需要满足前置条件。在集群噩梦中标出剩下的全部宝箱（需同时开启“谜题道具标记”）。游戏中即时开关。",
   "Puzzles": "谜题",
   "Puzzle item markers": "谜题道具标记",
   "Marks what a running puzzle sends you to find: Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards and Spinotrode Voltacells. Each marker goes once its item is in place. Switches instantly while you play.":

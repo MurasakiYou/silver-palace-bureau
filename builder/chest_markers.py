@@ -82,14 +82,17 @@ ADDED = """
     if self.ListTime >= 10 and Nav.CurPlayerPos.X ~= 0 then
       self.ListTime, Left = 0, {}
     end
-    local function Count(District, Kind, Open, Total)
-      local Key = District .. "\\t" .. Kind
+    local function Count(District, Kind, Open, Total, Sewer)
+      local Key = (Sewer and "1" or "0") .. "\\t" .. District .. "\\t" .. Kind
       local Row = Left[Key] or {0, 0}
       Left[Key] = {Row[1] + Open, Row[2] + Total}
     end
     if Nav.CurPlayerPos.X ~= 0 and (Left or not Hidden) then
       local Player, Region = Nav.CurPlayerPos, Nav.WorldRegionModule
       local Here, Same = Region:GetCurrentWorldID(), {}
+      local Host = Region.GetCurrentHostWorldID and Region:GetCurrentHostWorldID() or 0
+      if Host == 0 then Host = Here end
+      local Layer = (self.QueryMapID and self.QueryMapID ~= 0) and self.QueryMapID or Here
       setmetatable(Same, {__index = function(_, World)
         Same[World] = Region:IsWorldBelongSame(Here, World)
         return Same[World]
@@ -98,7 +101,7 @@ ADDED = """
         if not (World and X and Y and Z) then return end
         local DX, DY, DZ = X - Player.X, Y - Player.Y, Z - Player.Z
         local Dist = DX * DX + DY * DY + DZ * DZ
-        if not Hidden and Same[World] and not (Locked and Dist > NEAR * NEAR) then
+        if not Hidden and World == Layer and not (Locked and Dist > NEAR * NEAR) then
           Finds[#Finds + 1] = {ID = ID, Icon = Icon, X = X, Y = Y, Z = Z, World = World, Dist = Dist}
         end
       end
@@ -120,7 +123,7 @@ ADDED = """
           }) do Icons[Template] = 101037 end
           for ID, Data in pairs(Items.WorldCollectObjTable) do
             local Config = Items.CollectionObjectTable[Data.TemplateID]
-            local Kind = Config and (Config.IconID == 3 and "Chests" or Config.IconID == 2 and "Lost packages")
+            local Kind = Config and ((Config.IconID == 3 or Config.CollectionType == 1) and "Chests" or Config.IconID == 2 and "Lost packages")
             local Icon = Icons[Data.TemplateID] or (Kind and (Kind == "Chests" and 101033 or 72))
             local World = Icon and Data.ClientBlockID and Region:GetWorldID(Data.ClientBlockID)
             if World then
@@ -134,7 +137,7 @@ ADDED = """
           local Item = Items:GetStaticItemInfo(ID)
           local Open = Item and Synced[Find.Block] and Item.status and Item.status < 2
           if Left and Find.Kind and Synced[Find.Block] and Same[Find.World] then -- collected items may disappear
-            Count(Find.Block, Find.Kind, Open and 1 or 0, 1)
+            Count(Find.Block, Find.Kind, Open and 1 or 0, 1, Find.World ~= Host)
           end
           if Open and Item.location then
             Add(ID, Find.Icon, Item.location.x, Item.location.y, Item.location.z, Find.World, Item.status == 0)
@@ -181,7 +184,7 @@ ADDED = """
             and not Tasks.TaskInfoSystem:IsTaskFinished(Enum.EGameTaskType.POIQuest, ID) then
             Add(ID, Icon, Place.X, Place.Y, Place.Z, Place.World)
             if Left and Place.District and Place.Name and Same[Place.World] then
-              Count(Place.District, _SP.MultiLanguageManager:GetLanguageTransData(Place.Name), 1, 0)
+              Count(Place.District, _SP.MultiLanguageManager:GetLanguageTransData(Place.Name), 1, 0, Place.World ~= Host)
             end
           end
         end
@@ -220,10 +223,11 @@ ADDED = """
     if Left and next(Left) then
       local Lines = {}
       for Key, Row in pairs(Left) do
-        local ID, Kind = string.match(Key, "(%d+)\\t(.*)")
+        local SewerFlag, ID, Kind = string.match(Key, "([01])\\t(%d+)\\t(.*)")
         local District = _SP.DataManager:GetTableRowByID(_SP.DataManager.DBConfig.TableType.C_SubRegionData, tonumber(ID))
         if District then
           local Name = _SP.MultiLanguageManager:GetLanguageTransData(District.NameID)
+          if SewerFlag == "1" then Name = Name .. " (Sewer)" end
           Lines[#Lines + 1] = table.concat({Name, Kind, Row[1], Row[2]}, "\\t")
         end
       end
@@ -257,23 +261,24 @@ def check(script):
       RemoveNavigationPoint = function(s, t, id) s.NavPoints[t][id] = nil end,
       WorldRegionModule = {
         GetCurrentWorldID = function() return 100 end,
+        GetCurrentHostWorldID = function() return 100 end,
         GetWorldID = function(_, block) return block // 1000 end,
-        IsWorldBelongSame = function(_, a, b) return a == b end,
+        IsWorldBelongSame = function(_, a, b) return (a == 100 or a == 103) and (b == 100 or b == 103) end,
       },
     }
     Status, Tasks, Done, Gone = {}, {}, {}, {}
     local Places = {}
-    local Items = {WorldCollectObjTable = {}, CollectionObjectTable = {[200] = {IconID = 3}, [3002] = {IconID = 2}, [9] = {}}}
+    local Items = {WorldCollectObjTable = {}, CollectionObjectTable = {[200] = {IconID = 3, CollectionType = 1}, [999] = {CollectionType = 1}, [3002] = {IconID = 2, CollectionType = 0}, [9] = {CollectionType = 0}}}
     function Items:GetStaticItemInfo(id)
       local d = self.WorldCollectObjTable[id]
       return not Gone[id] and {status = Status[id], block_id = d.BlockID, location = {x = d.PosX, y = 0, z = d.PosZ}}
     end
-    function Item(id, template, x, z, block)
+    function Item(id, template, x, z, block, client_block)
       Status[id] = 1
-      Items.WorldCollectObjTable[id] = {TemplateID = template, PosX = x, PosZ = z, BlockID = block, ClientBlockID = block}
+      Items.WorldCollectObjTable[id] = {TemplateID = template, PosX = x, PosZ = z, BlockID = block, ClientBlockID = client_block or block}
     end
-    function Task(id, x, icon)
-      Tasks[id], Places[id] = icon, {POI_Point = x .. ".5,0,0", WorldID = 100, SubregionID = 100001, task_name = 500 + id % 2}
+    function Task(id, x, icon, world, district)
+      Tasks[id], Places[id] = icon, {POI_Point = x .. ".5,0,0", WorldID = world or 100, SubregionID = district or 100001, task_name = 500 + id % 2}
     end
     NPCs, Unlocked = {}, {}
     local Modules = {
@@ -298,7 +303,7 @@ def check(script):
       DataManager = {DataEnumTypeConfig = {MapType = {BigMap = 1, MiniMap = 2}, NavType = {Default = 1},
         EGameTaskType = {POIQuest = 2}, MapTagType = {Teleport = 16}},
         DBConfig = {TableType = {C_SubRegionData = "C_SubRegionData"}},
-        GetTableRowByID = function(_, t, id) return t == "C_SubRegionData" and id == 100001 and {NameID = 7} or nil end},
+        GetTableRowByID = function(_, t, id) return t == "C_SubRegionData" and (id == 100001 or id == 103001) and {NameID = 7} or nil end},
       MultiLanguageManager = {GetLanguageTransData = function(_, id) return ({[7] = "Boutique", [500] = "Maze", [501] = "Grid"})[id] end},
       PathUtil = {DirectoryType = {Saved = "S"}, CombinePathByType = function(p) return p end},
       LoadManager = {EncodingOptions = {ForceUTF8WithoutBOM = 4},
@@ -306,7 +311,7 @@ def check(script):
     }
     UE = {UBlueprintPathsLibrary = {FileExists = function() return Off end}}
     View = {
-      MapType = 2, TickQueue = {}, PendingCreatePoolNum = 0, TagWidgetTable = {[16] = {}},
+      MapType = 2, QueryMapID = 100, TickQueue = {}, PendingCreatePoolNum = 0, TagWidgetTable = {[16] = {}},
       MapDuctMgr = {OnTick = nop}, IndoorUIMgr = {OnTick = nop}, MapTileMgr = {OnTick = nop},
       HandleTagWrapRelease = nop, CheckTagPoolNumAndExpansion = nop,
       MapUIModule = {GetIconPath = function(_, id) return "icon" .. id end},
@@ -327,7 +332,7 @@ def check(script):
     g.Item(12, 3002, 200, 0, 100001)  # lost package
     g.Item(13, 9, 10, 0, 100001)  # some plant
     g.Item(14, 200, 20, 0, 100002)  # chest in a district whose status is unknown
-    g.Item(15, 200, 5000, 0, 100001)  # sixth nearest
+    g.Item(15, 999, 5000, 4000, 100001)  # sixth nearest: sky balloon chest (CollectionType=1, IconID=nil)
     g.Item(16, 200, 90000, 0, 100001)  # far away
     g.Item(17, 200, 80000, 0, 100001)  # nearer, but locked
     g.Status[17] = 0
@@ -338,16 +343,26 @@ def check(script):
     g.Item(28, 301, 2, 0, 100002)  # unsynced
     g.Item(29, 2010328, 20000, 0, 100001)
     g.Status[29] = 0  # locked, outside the radius
+    g.Item(18, 200, 2, -500, 100001, 103001)  # sewer chest directly underfoot (World 103, Block 100001)
     g.Task(31, 300, 73)  # undiscovered mini-game
     g.Task(32, 400, 101040)  # nightmare
+    g.Task(33, 3, 73, 103, 103001)  # sewer mini-game directly underfoot (World 103)
     g.Task(39, 5, 12)  # bounty hunt
     g.Pin(51, 500, 7)  # locked Cognito Pin
     g.Pin(52, 1, 8)  # unlocked
     assert g.Shown(0.1) == "77"  # twice a second is enough
-    assert g.Shown() == "11,12,31,32,51,77"  # 77 is another system's
-    assert g.List == "Boutique\tChests\t4\t4\nBoutique\tGrid\t1\t0\nBoutique\tLost packages\t1\t1\nBoutique\tMaze\t1\t0"
+    assert g.Shown() == "11,12,31,32,51,77"  # 77 is another system's; sewer 18 & 33 excluded on ground!
+    assert g.List == (
+        "Boutique\tChests\t4\t4\nBoutique\tGrid\t1\t0\nBoutique\tLost packages\t1\t1\nBoutique\tMaze\t1\t0\n"
+        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
+    )
     points = g.Nav.NavPoints[1]
     assert points[12].WorldID == 100 and points[12].IconPath == "icon72" and points[31].LocationX == 300.5
+    # Stepping into Sewer 103 switches QueryMapID to 103: ground markers vanish, ONLY sewer 18 & 33 appear!
+    g.View.QueryMapID = 103
+    assert g.Shown() == "18,33,77" and points[18].WorldID == 103 and points[33].WorldID == 103
+    g.View.QueryMapID = 100
+    assert g.Shown() == "11,12,31,32,51,77"
     g.Status[12] = 2  # collected
     g.Gone[12] = True
     assert g.Shown() == "11,15,31,32,51,77"
@@ -364,7 +379,10 @@ def check(script):
     assert g.Saves == 1
     for _ in range(20):
         g.Shown()
-    assert g.Saves == 2 and g.List == "Boutique\tChests\t2\t4\nBoutique\tLost packages\t0\t1"  # still saved while hidden
+    assert g.Saves == 2 and g.List == (
+        "Boutique\tChests\t2\t4\nBoutique\tLost packages\t0\t1\n"
+        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
+    )  # still saved while hidden
     g.Off = False
     assert g.Shown() == "16,77"
     g.Nav.CurMutexGroupMap[1] = 30  # soft guidance is showing
@@ -394,8 +412,11 @@ def check(script):
     for _ in range(20):
         assert g.Shown() == "23,24,25,26,77"
     assert points[26].IconPath == "icon101033"
-    assert g.List == "Boutique\tChests\t1\t4\nBoutique\tLost packages\t0\t1"
+    assert g.List == (
+        "Boutique\tChests\t1\t4\nBoutique\tLost packages\t0\t1\n"
+        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
+    )
 
 
 if __name__ == "__main__":
-    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v7")
+    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v8")
