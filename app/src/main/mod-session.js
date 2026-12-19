@@ -70,6 +70,9 @@ function tasklistHas(pattern) {
 const defaultCheckLauncherRunning = () => tasklistHas(/"(?:Launcher|SilverPalaceLauncher\w*)\.exe"/i);
 
 const POWERSHELL = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+// Started from PowerShell 7, the Bureau inherits its PSModulePath, and Windows PowerShell then fails to load its own
+// cmdlets (Get-FileHash in session_cleanup.ps1). Without the variable every child powershell.exe uses its default.
+delete process.env.PSModulePath;
 
 function defaultSpawnLauncher(exe) {
   // Start-Process goes through ShellExecute, so a launcher that needs elevation gets its UAC prompt.
