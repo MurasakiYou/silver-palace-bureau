@@ -135,7 +135,7 @@ Your game is installed in a protected folder such as `C:\Program Files`. Quit th
 <summary><b>The Coffeehouse bot doesn't start or gets lost.</b></summary>
 
 - Accept the Windows permission prompt: the game runs as administrator, so the bot has to as well.
-- It reads the game's **English** interface, in a **16:9** window or full screen (any resolution).
+- Use **English** or **Simplified Chinese** (experimental) in a **16:9** window or full screen, including 2560×1440. Start in the open world with Fast Travel available. If navigation stalls, open Peak Service manually.
 - Turn off overlays that cover the top or the right side of the game (FPS counters and the like).
 - Its log and snapshots of screens it did not recognise are in `%APPDATA%\Silver Palace Bureau\coffee`. Attach them to an issue.
 </details>

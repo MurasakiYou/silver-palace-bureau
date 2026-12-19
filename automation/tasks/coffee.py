@@ -9,7 +9,6 @@ until Free Time is down to --floor, then exits on the Coffeehouse menu.
 Design and screen facts: docs/coffeehouse-notes.md. All coordinates are in 2560x1440 space.
 """
 import argparse
-import csv
 import ctypes
 import logging
 import random
@@ -23,6 +22,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from automation.tasks import cafe_zh as zh
 from automation.core import capture, inputs, runner, window
 
 # coffee-bot.exe (PyInstaller) unpacks the templates next to its code
@@ -110,7 +110,7 @@ def seen(f, name, thr=0.75):
     x0, y0, x1, y1 = SEARCH[name]
     s, (x, y) = best(f[y0:y1, x0:x1], name)
     th, tw = T[name].shape[:2]
-    return (x0 + x + tw // 2, y0 + y + th // 2) if s >= thr else None
+    return (x0 + x + tw // 2, y0 + y + th // 2) if s >= thr else zh.match(f,name)
 
 
 def read_order(f, thr=0.72):
@@ -154,30 +154,34 @@ SEL_THR = 120
 
 
 BAR_TOP, BAR_BOT = 372, 1052          # inside of the mini-game bar (empty = V~12, fill/band = V 150-250)
-TAMP_BOX = (BAR_X - 6, BAR_TOP, BAR_X + 7, BAR_BOT)
-FROTH_BOX = (1610, BAR_TOP, 1925, 1140)  # arrow strip, bar and the progress ring
-_ang = np.linspace(-np.pi / 2, 1.5 * np.pi, 72, endpoint=False)[4:]  # clockwise from 12 o'clock, minus the fixed tick
-RING = ((1062 - BAR_TOP + 67 * np.sin(_ang)).astype(int), (1845 - 1610 + 67 * np.cos(_ang)).astype(int))
+TAMP_BOX = (BAR_X - 10, BAR_TOP, BAR_X + 11, BAR_BOT)
+FROTH_BOX = (1606, 320, 1730, 1108)  # Include the entire arrow even at either end of the meter.
 
 
 def fill_top(img):
-    """Tamping: y of the top of the fill, from a TAMP_BOX grab (BAR_BOT when empty)."""
-    v = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[..., 2].mean(axis=1)
-    dark = np.nonzero(v[::-1] <= 120)[0]
-    return BAR_BOT - (dark[0] if len(dark) else len(v))
+    """Find the rising edge, ignoring the thin horizontal notch and isolated glints."""
+    lit = (img[:, :, 2] > 140).mean(axis=1) > 0.55
+    solid = np.flatnonzero(np.convolve(lit.astype(np.int16), np.ones(8, np.int16), "valid") >= 7)
+    return BAR_TOP + int(solid[0]) if solid.size else BAR_BOT
 
 
 def froth_read(img):
-    """Froth: (arrow y, (band top, band bottom), ring progress 0-1) from a FROTH_BOX grab; None where unseen."""
-    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV).astype(int)
-    col = hsv[:BAR_BOT - BAR_TOP, BAR_X + 5 - 1610:BAR_X + 17 - 1610, 2].mean(axis=1)  # right half: the arrow tip pokes into the left
-    band = np.nonzero(col > 100)[0]
-    if len(band):  # longest unbroken run; the arrow's glow adds a separate bright patch
-        band = max(np.split(band, np.nonzero(np.diff(band) > 3)[0] + 1), key=len)
-    s, (_, y) = best(img[:BAR_BOT - BAR_TOP + 40, :1712 - 1610], "arrow")  # brass behind it defeats colour masks
-    ring = float((hsv[RING[0], RING[1], 2] > 200).mean())
-    return (y + 23 + BAR_TOP if s > 0.5 else None,
-            (band.min() + BAR_TOP, band.max() + BAR_TOP) if len(band) else None, ring)
+    """Return the arrow and the inner bright gold interval, in 1440p client coordinates."""
+    x, y = FROTH_BOX[:2]
+    # The dim bronze shoulders also pass a brightness-only check. Sample right of the arrow tip.
+    bar = img[BAR_TOP-y:BAR_BOT-y, 1710-x:1722-x]
+    b, g, r = bar.mean(axis=1).T
+    bright = np.flatnonzero((r > 206) & (g > 155) & (b < 195) & (r > b + 30))
+    if not bright.size:
+        return None, None
+    run = max(np.split(bright, np.flatnonzero(np.diff(bright) > 3) + 1), key=len)
+    if not 26 <= len(run) <= 133:
+        return None, None
+    score, (_, offset) = best(img[:, :1710-x], "arrow")
+    if score < .51:
+        return None, None
+    arrow = y + offset + T["arrow"].shape[0] / 2
+    return arrow, (BAR_TOP + int(run[0]), BAR_TOP + int(run[-1]))
 
 
 # ---------------------------------------------------------------- frame sources
@@ -187,8 +191,17 @@ class Screen:
     def __init__(self, hwnd):
         self.hwnd = hwnd
 
+    def panel(self):
+        """Only update the header and tile area. Preserve absolute coordinates for both matchers."""
+        if not hasattr(self, "_panel"):
+            self._panel = np.zeros((H, W, 3), dtype=np.uint8)
+        self._panel[150:1100, 1870:2520] = self.grab((1870, 150, 2520, 1100))
+        return self._panel
+
     def grab(self, box=(0, 0, W, H)):
         left, top, w, h = window.client_rect(self.hwnd)
+        if h<1 or abs(w/h-16/9)>.01:
+            raise SystemExit("stopped: need 16:9")
         s = h / H
         x0, y0, x1, y1 = box
         img = capture.capture_screen_bgr(left + round(x0 * s), top + round(y0 * s),
@@ -224,30 +237,119 @@ def input_idle_seconds():
 FT_BOX, CHEST_BOX = (1900, 40, 2560, 125), (1180, 770, 1380, 830)  # "213/300" top right, "8/8" chests
 CHEST_COST = 2  # Free Time per Peak chest (16 for 8, 38 for 19, 24 for 12)
 _OCR = []
+_OCR_LOCK = threading.Lock()
+
+
+def ocr_engine():
+    with _OCR_LOCK:
+        if not _OCR:
+            from rapidocr import RapidOCR
+            # Never enlarge the short side of a 660x85 counter crop to 736 pixels.
+            _OCR.append(RapidOCR(params={
+                "Global.use_cls": False, "Det.limit_type": "max",
+                "EngineConfig.onnxruntime.intra_op_num_threads": 2,
+                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+            }))
+        return _OCR[0]
 
 
 def read_fraction(f, box):
-    """(a, b) from text like '213/300' or '8/8' inside box, or None."""
-    if not _OCR:
-        from rapidocr import RapidOCR  # already in the subtitle venv; slow to import, so only when claiming
-        logging.getLogger("RapidOCR").setLevel(logging.WARNING)
-        _OCR.append(RapidOCR())
+    """Recognize a fixed single line first. Run the detector only as a fallback."""
     x0, y0, x1, y1 = box
-    for t in _OCR[0](f[y0:y1, x0:x1]).txts or ():
-        m = re.search(r"(\d+)\s*/\s*(\d+)", t)
-        if m:
-            return int(m[1]), int(m[2])
+    crop = f[y0:y1, x0:x1]
+    chest = box == CHEST_BOX
+    # Exclude the chest drawing or the Free Time icon and plus button.
+    line = crop[9:55, 21:179] if chest else crop[17:70, 428:552]
+    large = cv2.resize(line, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    engine = ocr_engine()
+    # A dark counter background can merge the slash with the border.
+    light = cv2.threshold(large[:, :, 1], 145, 255, cv2.THRESH_BINARY)[1]
+    contrast = cv2.cvtColor(light, cv2.COLOR_GRAY2BGR)
+    for image, detect in ((large, False), (contrast, False), (crop, True)):
+        result = engine(image, use_det=detect, use_cls=False)
+        if result is None or not result.txts or result.scores is None:
+            continue
+        for text, confidence in zip(result.txts, result.scores):
+            text = re.sub(r"\s+", "", text).replace("／", "/")
+            match = re.fullmatch(r"(\d{1,3})/(\d{1,3})", text)
+            if not match or confidence < .80:
+                continue
+            current, total = int(match[1]), int(match[2])
+            if (chest and 1 <= current <= total <= 99) or (not chest and 0 <= current <= total == 300):
+                return current, total
     return None
+
+
+def route_icon(f, box, icon, threshold):
+    x0, y0, x1, y1 = box
+    _, score, _, (x, y) = cv2.minMaxLoc(
+        cv2.matchTemplate(f[y0:y1, x0:x1], icon, cv2.TM_CCOEFF_NORMED))
+    if score >= threshold:
+        return x0+x+icon.shape[1]//2, y0+y+icon.shape[0]//2
+
+
+def label(f, box, word):
+    """Locate a short Chinese UI label, keeping client coordinates in 2560x1440."""
+    x, y, right, bottom = box
+    result = ocr_engine()(f[y:bottom, x:right], use_det=True, use_cls=False)
+    if result is None or getattr(result, "boxes", None) is None or not result.txts or result.scores is None:
+        return None
+    for points, text, score in zip(result.boxes, result.txts, result.scores):
+        if score >= .70 and word in re.sub(r"\s+", "", text):
+            cx, cy = np.mean(points, axis=0)
+            return x+int(cx), y+int(cy)
+    return None
+
+
+def counter_prompt(f):
+    # Language-independent cup inside the F interaction row, not the floating world marker.
+    cup = route_icon(f, SEARCH["prompt_coffee"], T["prompt_coffee"][6:39,102:138], .76)
+    if not cup:
+        return False
+    x,y = cup
+    key = route_icon(f, (x-180,y-34,x-48,y+34), T["prompt_coffee"][3:40,:29], .73)
+    return bool(key or label(f,(x+24,y-42,min(W,x+380),y+42),"咖啡工坊"))
+
+
+def chinese_page(f):
+    """Separate the two nested titles before treating the parent breadcrumb as a page."""
+    if label(f,(1710,25,2500,155),"咖啡工坊"):
+        travel = label(f,(1710,1210,2540,1420),"快速移动")
+        if travel:
+            return "travel", travel
+        return "pending", None
+    if label(f,(30,25,700,166),"万能事务"):
+        return "cafe", (244,740)
+    if label(f,(30,25,700,166),"城中动向"):
+        # A small parent breadcrumb also appears above other subpages.
+        target = label(f,(840,195,1720,625),"万能事务")
+        if target or route_icon(f, SEARCH["ca_title"], T["ca_title"][:,:66], .76):
+            return "leisure", (1282,400)
+    if label(f,(210,535,805,965),"城中动向"):
+        return "city", (520,770)
+    return None, None
 
 
 def find_marker(f, thr=0.6):
     """Centre of the floating 'Coffeehouse' marker over the counter, at any distance, or None."""
-    best = (thr, None)
+    # Crop off the English caption. White cup edges are shared by both languages.
+    icon = cv2.cvtColor(T["marker"][:84,106:200], cv2.COLOR_BGR2GRAY)
+    area = cv2.cvtColor(f[100:1000], cv2.COLOR_BGR2GRAY)
+    best = (max(thr,.69), None)
     for s in (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3):
-        t = cv2.resize(T["marker"], None, fx=s, fy=s)
-        _, m, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(f[100:1000], t, cv2.TM_CCOEFF_NORMED))
+        t = cv2.resize(icon, None, fx=s, fy=s)
+        _, m, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area, t, cv2.TM_CCOEFF_NORMED))
         if m > best[0]:
             best = (m, (x + t.shape[1] // 2, 100 + y + t.shape[0] // 2))
+    if best[1] is not None:
+        return best[1]
+    # Retain the original full sign as a fallback for the English client.
+    best = (thr, None)
+    for scale in (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3):
+        t = cv2.resize(T["marker"], None, fx=scale, fy=scale)
+        _, score, _, (x,y) = cv2.minMaxLoc(cv2.matchTemplate(f[100:1000], t, cv2.TM_CCOEFF_NORMED))
+        if score > best[0]:
+            best = (score, (x+t.shape[1]//2, 100+y+t.shape[0]//2))
     return best[1]
 
 
@@ -261,7 +363,12 @@ class Bot:
         self.last_known, self.last_esc, self.escapes = now, 0.0, 0
         self.arrived, self.steps_walked, self.marker_side = 0.0, 0, 1
         self.route_seen, self.unknown_snaps, self.last_unknown_snap = {}, 0, 0.0
-        self.last_menu = 0.0
+        self.last_menu = -10.0
+        self.next_scan = 0.0
+        self.foam_until = self.heat_until = self.retry_until = self.claim_at = 0.0
+        self.read_failures = 0
+        self.route_cooldown = self.repeat_after = 0.0
+        self.previous_page = None
         self.cursor, self.user_at, self.paused = cursor(), time.monotonic() - IDLE_S, False
         self.moved_at = 0.0
 
@@ -297,15 +404,18 @@ class Bot:
             time.sleep(random.uniform(lo, hi) * self.pace)
 
     def tap(self):
-        self.think(0.04, 0.12)
+        self.think(0.035, 0.075)
         self.guard()
         self.ctx.tap(NEXT_SPACE)
 
-    def click(self, x, y, jitter=18):
-        self.think(0.02, 0.08)
+    def click(self, x, y, jitter=18, *, tile=False):
+        if tile:
+            self.think(0.015, 0.045)
+        else:
+            self.think(0.02, 0.08)
         self.guard()
         x, y = x + random.uniform(-jitter, jitter), y + random.uniform(-jitter, jitter)  # never the same pixel twice
-        self.ctx.click(x / (W - 1), y / (H - 1), restore_cursor=False, glide_to=self.pace > 0)
+        self.ctx.click(x / (W - 1), y / (H - 1), restore_cursor=False, glide_to=not tile and self.pace > 0)
         self.cursor = cursor()  # our own movement (and any game re-centring) is not the user
 
     def snap(self, tag):
@@ -339,6 +449,8 @@ class Bot:
             self.last_unknown_snap, self.unknown_snaps = now, self.unknown_snaps + 1
         if self.in_run or now - self.last_known < 10 or now - self.last_esc < 4:
             return
+        if self.arrived and now-self.arrived < 15:
+            return
         if self.escapes >= 8:
             self.snap("lost")
             raise SystemExit("lost: could not find the way to the Coffeehouse")
@@ -348,9 +460,16 @@ class Bot:
 
     def dispatch(self, f, now):
         """Act on the screen if it is one we know. False if nothing matched."""
+        if zh.find(f,"refill",.83):
+            raise SystemExit("stopped: refill dialog")
+        if self.expect_ft is not None and time.monotonic() - self.claim_at > 10:
+            raise SystemExit("stopped: claim result could not be confirmed")
         if seen(f, "hdr_beans"):
             self.in_run = True
-            self.make_drink()
+            self.make_drink(f)
+        elif seen(f, "hdr_base"):
+            self.in_run = True
+            self.resume_second()
         elif seen(f, "tamp_label"):
             self.in_run = True
             self.tamp()
@@ -364,41 +483,70 @@ class Bot:
         elif seen(f, "complete"):
             self.in_run = False
             self.click(1280, 1100)  # "press anywhere to continue"
-            time.sleep(1.5)
+            self.wait_for("claim", 1.5)
         elif seen(f, "start_peak") or seen(f, "start"):
             self.menu(f, now)
-        # the route from anywhere (second capture): world -> menu -> City Affairs -> Recreational Pursuits
-        # -> Coffeehouse -> Fast Travel -> walk to the counter -> F
-        elif seen(f, "prompt_coffee"):
-            self.route("at the counter -> F")
-            self.press("f")
-            time.sleep(2)
-        elif seen(f, "map_coffee"):
-            self.route("Fast Travel")
-            self.click(2156, 1320)
-            self.arrived, self.steps_walked = now, 0
-            time.sleep(5)
-        elif seen(f, "rp_title"):  # screen titles: the node labels sit on animated art and match poorly live
-            self.route("Coffeehouse")
-            self.click(244, 740)
-            time.sleep(3)
-        elif seen(f, "ca_title"):
-            self.route("Recreational Pursuits")
-            self.click(1282, 400)
-            time.sleep(2.5)
-        elif seen(f, "menu_logo"):
-            self.route("City Affairs")
-            self.click(520, 770)
-            time.sleep(3)
-        elif seen(f, "hud"):  # walking around the world
-            if now - self.arrived < 40 and self.steps_walked < 25:
-                self.walk(f)  # just fast-travelled: head for the counter until the F prompt shows
-            else:
-                self.route("open the main menu")
-                self.press("esc")
-                time.sleep(1.5)
+        elif not self.in_run:
+            return self.navigate(f, now)
         else:
             return False
+        return True
+
+    def navigate(self, f, now):
+        if now < self.route_cooldown:
+            return False
+        if seen(f, "prompt_coffee") or counter_prompt(f):
+            self.route("at the counter -> F")
+            self.press("f")
+            self.route_cooldown = time.monotonic() + 2.0
+            return True
+
+        hud = seen(f, "hud") or route_icon(f, SEARCH["hud"], T["hud"][:,:65], .80)
+        if hud and self.arrived and now - self.arrived < 3.5 and find_marker(f) is None:
+            return False
+        if hud and self.arrived and now-self.arrived < 40 and self.steps_walked < 25:
+            self.walk(f)
+            return True
+        if seen(f, "map_coffee"):
+            page, pos = "travel", (2156,1320)
+        elif seen(f, "rp_title"):
+            page, pos = "cafe", (244,740)
+        elif seen(f, "ca_title"):
+            page, pos = "leisure", (1282,400)
+        elif seen(f, "menu_logo"):
+            page, pos = "city", (520,770)
+        elif hud:
+            self.route("open the main menu")
+            self.press("esc")
+            time.sleep(random.uniform(.46, .61))
+            return True
+        else:
+            # Slow OCR belongs only to navigation, never to timed drink preparation.
+            if now < self.next_scan:
+                return False
+            page, pos = chinese_page(f)
+            self.next_scan = time.monotonic()+.45
+            if page in (None, "pending"):
+                return False
+            # Discard stale OCR results if the menu changed while the engine loaded.
+            x,y = pos
+            fresh = self.src.grab()
+            if cv2.absdiff(f[y-35:y+35,x-95:x+95],fresh[y-35:y+35,x-95:x+95]).mean() > 32:
+                return False
+        step, delay = {
+            "city": ("城中动向",3.0), "leisure": ("万能事务",2.5),
+            "cafe": ("咖啡工坊",3.0), "travel": ("快速移动",5.0)
+        }[page]
+        if page == self.previous_page and now < self.repeat_after:
+            return False
+        self.route(step)
+        self.click(*pos,jitter=10)
+        if page=="travel":
+            self.arrived, self.steps_walked = time.monotonic(), 0
+        # Let the next page advance immediately, but never double-click a fading source.
+        self.previous_page = page
+        self.repeat_after = time.monotonic() + delay
+        self.route_cooldown = time.monotonic() + (1.65 if page == "travel" else random.uniform(.48, .65))
         return True
 
     def route(self, step):
@@ -435,90 +583,138 @@ class Bot:
                     time.sleep(0.012)
             else:
                 inputs.key_down("w")
-                time.sleep(0.35)
-                inputs.key_up("w")
+                try:
+                    time.sleep(random.uniform(.31,.37))
+                finally:
+                    inputs.key_up("w")
         self.steps_walked += 1
         time.sleep(0.25)
 
     def menu(self, f, now):
-        self.in_run, self.route_seen = False, {}  # reached the café
-        if now - self.last_menu < 8:
+        self.arrived = 0.0
+        self.in_run, self.route_seen = False, {}
+        if now - self.last_menu < 2.0:
             return
+        self.guard()
+        if not seen(f, "start_peak"):
+            self.click(564, 166)
+            if not self.wait_for("start_peak", 1.8):
+                self.last_menu = time.monotonic()
+                return
+            f = self.src.grab()
         ft = read_fraction(f, FT_BOX)
         if ft is None:
-            return log.warning("menu: could not read Free Time")
+            return self.retry_read("menu Free Time")
+        self.read_failures = 0
+        if self.expect_ft is not None:
+            if ft[0] != self.expect_ft:
+                raise SystemExit("stopped: could not verify balance on returning to menu")
+            self.expect_ft = None
         if ft[0] - self.floor < CHEST_COST:
             raise SystemExit(f"done: Free Time {ft[0]} is at the floor {self.floor}")
-        self.last_menu = now
-        log.info("menu: Peak Service -> Start")
-        if not seen(f, "start_peak"):
-            for _ in range(2):  # the first click may only activate the window
-                self.click(564, 166)
-                time.sleep(0.8)
-        f = self.src.grab()
-        start = seen(f, "start_peak") or seen(f, "start")
+        start = seen(self.src.grab(), "start_peak")
         if start:
             self.click(*start)
-            time.sleep(3)
-            self.snap("after_start")
+            self.last_menu = time.monotonic()
+            log.info("menu: Peak Service -> Start")
+            self.wait_for("hdr_beans", 2.6)
+
+    def retry_read(self, name):
+        self.read_failures += 1
+        if self.read_failures >= 5:
+            raise SystemExit(f"stopped: cannot verify {name} after five reads")
+        log.warning("waiting for %s (%d/5)", name, self.read_failures)
+        time.sleep(random.uniform(.20, .31))
 
     def rewards(self, f):
         self.in_run = False
-        if self.served:  # a run we played just ended
+        if self.expect_ft is not None:
+            # Never send a second claim while the first may be in flight.
+            if time.monotonic() - self.claim_at > 6:
+                raise SystemExit("stopped: claim not acknowledged")
+            return
+        if self.served:
             log.info("run finished: %d drinks sent", self.served)
-            self.snap("rewards")
             self.served = 0
         ft, chests = read_fraction(f, FT_BOX), read_fraction(f, CHEST_BOX)
         if ft is None or chests is None:
-            self.snap("ocr_fail")
-            return log.warning("rewards: could not read Free Time %s / chests %s", ft, chests)
-        ft, chests = ft[0], chests[1]
-        k = min(chests, max(0, (ft - self.floor) // CHEST_COST))
-        log.info("rewards: %d chests, Free Time %d, floor %d -> claim %d", chests, ft, self.floor, k)
+            return self.retry_read("Free Time / chest selector")
+        budget, total = ft[0], chests[1]
+        # Respect an already reduced selection, including after a pause.
+        k = min(chests[0], max(0, (budget - self.floor) // CHEST_COST))
         if k == 0:
-            self.click(828, 1320)  # Skip and Exit
-            raise SystemExit(f"done: Free Time {ft} is at the floor {self.floor}")
-        for _ in range(chests - k):
-            self.click(1060, 700, jitter=6)  # "-"
-            time.sleep(0.35)
-        sel = read_fraction(self.src.grab(), CHEST_BOX)
-        if sel != (k, chests):  # never spend Free Time on a count we did not verify
-            self.snap("claim_mismatch")
-            self.click(828, 1320)
-            raise SystemExit(f"stopped: chest selector shows {sel}, expected {k}/{chests}; nothing claimed")
-        self.expect_ft = ft - CHEST_COST * k
-        self.click(1732, 1320)  # Claim Rewards
-        time.sleep(2.5)
-        self.snap("claimed")
+            if seen(self.src.grab(), "claim"):
+                self.click(828, 1320)
+            raise SystemExit(f"done: Free Time {budget} is at the floor {self.floor}")
+        for _ in range(chests[0] - k):
+            self.click(1060, 700, jitter=6, tile=True)
+            time.sleep(random.uniform(.22, .30))
+        # Confirm the count on two fresh frames. Leave the panel untouched on ambiguity.
+        for _ in range(2):
+            self.guard()
+            current = self.src.grab()
+            if not seen(current, "claim") or zh.find(current, "refill", .83):
+                return
+            selected = read_fraction(current, CHEST_BOX)
+            balance = read_fraction(current, FT_BOX)
+            if balance is None or selected is None:
+                return self.retry_read("final reward selection")
+            if selected != (k, total) or balance != ft:
+                raise SystemExit("stopped: reward selection changed")
+        if time.monotonic() < self.retry_until:
+            return
+        self.click(1732, 1320, jitter=6)
+        self.expect_ft = budget - CHEST_COST * k
+        self.claim_at = time.monotonic()
+        self.read_failures = 0
+        log.info("claim sent: %d chests, expected Free Time %d", k, self.expect_ft)
+        self.wait_for("exit2", 2.4)
 
     def after_claim(self, f):
+        if time.monotonic() < self.retry_until:
+            return
         ft = read_fraction(f, FT_BOX)
-        ft = ft and ft[0]
-        log.info("claimed: Free Time now %s (expected %s)", ft, self.expect_ft)
+        if ft is None:
+            return self.retry_read("remaining Free Time")
+        if self.expect_ft is not None and ft[0] != self.expect_ft:
+            if time.monotonic() - self.claim_at < 3.5:
+                return
+            raise SystemExit("stopped: unexpected Free Time")
         self.expect_ft = None
-        if ft is not None and ft - self.floor >= CHEST_COST:
-            again = seen(f, "try_again")
-            self.click(*(again or (1620, 1320)))  # Try Again: straight into the next Peak run
-            return time.sleep(3)
-        self.click(940, 1320)  # Exit
-        raise SystemExit(f"done: Free Time {ft} is at the floor {self.floor}")
+        current = self.src.grab()
+        if not seen(current, "exit2") or seen(current, "claim"):
+            return
+        if ft[0] - self.floor >= CHEST_COST:
+            again = seen(current, "try_again")
+            if not again:
+                return self.retry_read("Try Again button")
+            self.read_failures = 0
+            self.click(*again, jitter=6)
+            self.retry_until = time.monotonic() + 2.5
+            log.info("next Peak Service run, Free Time %d", ft[0])
+            self.wait_for("hdr_beans", 2.4)
+            return
+        self.click(940, 1320)
+        raise SystemExit(f"done: Free Time {ft[0]} is at the floor {self.floor}")
 
-    def read_order_stable(self, timeout=3.0):
+    def read_order_stable(self, timeout=3.0, first_frame=None):
         end, prev = time.monotonic() + timeout, None
         while time.monotonic() < end:
-            o = read_order(self.src.grab())
+            o = read_order(first_frame if first_frame is not None else self.src.grab())
+            first_frame = None
             if o and o == prev:
                 return o
             prev = o
-            time.sleep(0.06)
+            time.sleep(random.uniform(0.035, 0.055))
         return None
 
     def pick(self, items, header, timeout=3.0):
         """Click each tile until its radio shows selected. False if the panel never accepted them."""
         end = time.monotonic() + timeout
         todo, steady = list(items), 0
+        last_tile, retry_at = None, 0.0
         while time.monotonic() < end:
-            f = self.src.grab()
+            f = self.src.panel()
             steady = steady + 1 if seen(f, header) else 0
             if steady < 2:  # panel still sliding/fading in: clicks there are often dropped
                 time.sleep(0.05)
@@ -526,33 +722,61 @@ class Bot:
             todo = [n for n in todo if not is_selected(f, n)]
             if not todo:
                 return True
-            self.click(*TILE[todo[0]])
-            time.sleep(0.15)
+            # Advance on visible selection. A slow checkmark must not trigger a double click.
+            if todo[0] == last_tile and time.monotonic() < retry_at:
+                time.sleep(random.uniform(0.035, 0.055))
+                continue
+            last_tile = todo[0]
+            self.click(*TILE[last_tile], jitter=5, tile=True)
+            retry_at = time.monotonic() + random.uniform(0.29, 0.36)
+            time.sleep(random.uniform(.085, .125))
         log.warning("tiles not accepted: %s", todo)
         return False
 
     def wait_for(self, name, timeout):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
-            if seen(self.src.grab(), name):
+            frame = self.src.panel() if name in ("hdr_beans", "hdr_base") else self.src.grab()
+            if seen(frame, name):
                 return True
-            time.sleep(0.05)
+            self.guard()
+            time.sleep(random.uniform(.035, .055))
         return False
 
-    def make_drink(self):
-        order = self.read_order_stable()
+    def resume_second(self):
+        # The first order can still be visible after the click. Require stable reads.
+        order = self.read_order_stable(1.0)
+        f = self.src.grab()
+        if not order or not seen(f,"hdr_base") or read_order(f)!=order:
+            return
+        need = [n for n in order if n in STEP2]
+        actual = [STEP2[j] for j in zh.ingredients(f)]
+        if set(actual)!=set(need) or any(is_selected(f,n) for n in STEP2 if n not in need):
+            log.warning("step 2: ambiguous ingredients, no input")
+            return time.sleep(.5)
+        if self.pick(need,"hdr_base",4):
+            check = self.src.grab()
+            if (seen(check,"hdr_base") and read_order(check)==order
+                    and set(need)=={n for n in STEP2 if is_selected(check,n)}):
+                log.info("resuming step 2: %s",need)
+                self.tap()
+                self.served += 1
+                time.sleep(.65)
+
+    def make_drink(self, first_frame=None):
+        order = self.read_order_stable(first_frame=first_frame)
         if not order:
             return
         log.info("order %s", "+".join(order))
-        self.think(0.1, 0.3)  # read the ticket; Peak adds 3-4 s per drink, so ~3 s per order keeps the clock alive
+        self.think(.018, .045)
         if random.random() < 0.04:
-            self.think(0.3, 0.9)  # the occasional hesitation
+            self.think(0.09, 0.19)
         step1 = [n for n in order if n in BEANS + CUPS]
         step2 = [n for n in order if n in STEP2]
         if not self.pick(step1, "hdr_beans"):
             return self.snap("step1_fail")
         self.tap()
-        if not self.wait_for("hdr_base", 2.5):
+        if not self.wait_for("hdr_base", 4.0):
             return self.snap("no_step2")
         if step2 and not self.pick(step2, "hdr_base"):
             return self.snap("step2_fail")
@@ -560,7 +784,7 @@ class Bot:
         self.served += 1
         # let the hand-off start before the next order is read (the old order stays visible briefly)
         end = time.monotonic() + 4.0
-        time.sleep(0.5)
+        time.sleep(random.uniform(.36, .44))
         while time.monotonic() < end:
             f = self.src.grab()
             if seen(f, "tamp_label"):
@@ -572,80 +796,87 @@ class Bot:
             time.sleep(0.05)
 
     def tamp(self):
-        """Hold Space; release when the fill reaches the notch (minus lag lead)."""
+        """Release shortly before the moving fill reaches the centre of the notch."""
         f = self.src.grab()
-        lab = seen(f, "adjust_label", 0.6)
-        if not lab:
-            return self.snap("tamp_no_notch")
-        notch = lab[1]
-        if fill_top(self.src.grab(TAMP_BOX)) < BAR_BOT - 10:  # already tamped; its result is still on screen
-            return time.sleep(0.1)
-        lead = self.lead + random.uniform(-0.01, 0.02) * (self.pace > 0)  # a hand is never exact
-        trace, t0, presses = [], time.monotonic(), 1
+        lab = seen(f, "adjust_label", .60)
+        if not lab or time.perf_counter() < self.heat_until:
+            return
+        goal = lab[1]
+        if not BAR_TOP <= goal < BAR_BOT:
+            return
+        lead = max(0., min(.06, self.lead))
+        recent = []
+        started = time.perf_counter()
+        top = BAR_BOT
         self.key(True)
         try:
-            while time.monotonic() - t0 < 6:
-                top = fill_top(self.src.grab(TAMP_BOX))
-                now = time.monotonic() - t0
-                if top >= BAR_BOT - 2 and now > 0.6 * presses and presses < 4:  # press landed before the UI took input
-                    self.key(False)
-                    time.sleep(0.08)
-                    self.key(True)
-                    presses += 1
-                trace.append((now, top))
-                old = [s for s in trace if now - s[0] <= 0.2]
-                v = (old[0][1] - top) / max(1e-3, now - old[0][0]) if len(old) > 1 else 0
-                if top - v * lead <= notch:
+            while time.perf_counter() - started < 2.8:
+                self.guard()
+                img = self.src.grab(TAMP_BOX)
+                now = time.perf_counter()
+                top = fill_top(img)
+                recent = [(t, v) for t, v in recent if now-t <= .09]
+                recent.append((now, top))
+                dt = now-recent[0][0]
+                speed = max(0., (recent[0][1]-top)/dt) if dt >= .025 else 0.
+                # A bounded prediction keeps a highlight or an old sample from releasing early.
+                advance = min(32., speed * lead)
+                if top <= goal + advance:
                     break
+                if now-started > .55 and top >= BAR_BOT-2:
+                    break  # input dropped during transition, let dispatch reacquire the panel
         finally:
             self.key(False)
-        log.info("tamp: notch %d, released at fill %d after %.2fs (%d samples)", notch, top, trace[-1][0], len(trace))
-        time.sleep(0.35)
-        self.snap("tamp_result")
+        self.heat_until = time.perf_counter() + (.18 if top >= BAR_BOT-2 else 1.55)
+        log.info("heat: target %d, release %d", goal, top)
+        time.sleep(random.uniform(.18, .24))
 
     def froth(self):
-        """Hold Space while the arrow is inside the gold band (the ring only fills then, per the
-        capture). If the arrow sits below the band, hold too, in case Space is what lifts it."""
-        if froth_read(self.src.grab(FROTH_BOX))[2] >= 0.8:  # finished round still fading out
-            return time.sleep(0.1)
-        out = open(LOG_DIR / f"froth_{time.strftime('%H%M%S')}.csv", "w", newline="")
-        w = csv.writer(out)
-        w.writerow(["t", "arrow", "band_top", "band_bot", "ring", "hold"])
-        hold, t0, gone, below_since, shot = False, time.monotonic(), 0, None, -1.0
-        frames = LOG_DIR / f"froth_{time.strftime('%H%M%S')}"
-        frames.mkdir(exist_ok=True)
-        try:
-            while time.monotonic() - t0 < 20:
-                now = time.monotonic() - t0
-                img = self.src.grab(FROTH_BOX)
-                ay, band, ring = froth_read(img)
-                if now - shot >= 0.2:  # the ring rule is still unconfirmed; keep evidence
-                    cv2.imwrite(str(frames / f"{now:05.2f}_h{int(hold)}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 70])
-                    shot = now
-                if ay is None or band is None or ring >= 0.97:  # the arrow template is the reliable "UI is up" signal
-                    gone += 1
-                    if hold and ring >= 0.97:
-                        self.key(False)
-                        hold = False
-                    if gone > 25:  # ~0.3 s
-                        break
-                    continue
-                gone = 0
-                m = (band[1] - band[0]) * 0.15
-                inside = ay is not None and band[0] + m <= ay <= band[1] - m
-                below = ay is not None and ay > band[1] - m  # screen y grows downward
-                below_since = (below_since or now) if below else None
-                want = inside or (below_since is not None and now - below_since > 0.5)
-                if want != hold:
-                    self.key(want)
-                    hold = want
-                w.writerow([round(now, 3), ay and round(ay), band[0], band[1], round(ring, 2), int(hold)])
-        finally:
-            if hold:
+        """Predict the crossing of the bright centre and send one short Space pulse."""
+        if time.perf_counter() < self.foam_until:
+            return
+        start = last_seen = time.perf_counter()
+        previous = None
+        while time.perf_counter() - start < 4:
+            self.guard()
+            arrow, band = froth_read(self.src.grab(FROTH_BOX))
+            now = time.perf_counter()
+            if band is None:
+                if now - last_seen > .22:
+                    return
+                time.sleep(.004)
+                continue
+            last_seen = now
+            center = (band[0] + band[1]) / 2
+            if previous is None or abs(center - previous[2]) > 10 or now - previous[0] > .10:
+                previous = now, arrow, center
+                continue
+            dt = now - previous[0]
+            if dt < .008:
+                time.sleep(.002)
+                continue
+            velocity = (arrow - previous[1]) / dt
+            if abs(velocity) > 1800:  # jump to another arrow or a new target
+                previous = None
+                continue
+            if arrow != previous[1]:
+                previous = now, arrow, center
+            # At 60 Hz, 0.8 frames is about 13 ms. Account for capture time without
+            # multiplying by the number of duplicate frames between display updates.
+            predicted = arrow + max(-24., min(24., velocity * .0133))
+            radius = min(24., (band[1] - band[0]) * .32)
+            if abs(predicted - center) > radius or abs(arrow-center) > (band[1]-band[0])*.5:
+                time.sleep(.002)
+                continue
+            self.key(True)
+            try:
+                time.sleep(random.uniform(.050, .060))
+            finally:
                 self.key(False)
-            out.close()
-        log.info("froth done after %.1fs", time.monotonic() - t0)
-        self.snap("froth_result")
+            self.foam_until = time.perf_counter() + .78
+            log.info("foam: arrow %.1f, predicted %.1f, centre %.1f", arrow, predicted, center)
+            time.sleep(random.uniform(.15, .21))
+            return
 
 
 # ---------------------------------------------------------------- offline replay
@@ -685,8 +916,8 @@ def replay(video):
         return cap.read()[1][box[1]:box[3], box[0]:box[2]]
     print("tamp fill top (notch ~601):", [fill_top(crop(t, TAMP_BOX)) for t in np.arange(119.4, 121.3, 0.2)])
     for t in (143.4, 143.8, 144.2, 144.6, 144.9, 145.1, 96.4):
-        ay, bc, ring = froth_read(crop(t, FROTH_BOX))
-        print(f"froth {t}: arrow {ay and round(ay)} band {bc and tuple(map(int, bc))} ring {ring:.2f}")
+        ay, bc = froth_read(crop(t, FROTH_BOX))
+        print(f"froth {t}: arrow {ay and round(ay)} band {bc and tuple(map(int, bc))}")
     return seq
 
 
@@ -714,8 +945,8 @@ def main(argv=None):
     if not hwnd:
         raise SystemExit("Silver Palace window not found")
     _, _, w, h = window.client_rect(hwnd)
-    if abs(w / h - 16 / 9) > 0.01:
-        log.warning("client area %dx%d is not 16:9; positions may be off", w, h)
+    if h < 1 or abs(w / h - 16 / 9) > 0.01:
+        raise SystemExit(f"Coffeehouse requires a 16:9 client area, got {w}x{h}")
     if not args.dry_run and input_idle_seconds() >= 10 and not window.focus(hwnd):
         log.warning("could not bring the game to the front")
     if not args.dry_run:
@@ -726,6 +957,9 @@ def main(argv=None):
                     log.info("you have been idle 30 s: bringing the game to the front")
                     window.focus(hwnd)
         threading.Thread(target=refocus, daemon=True).start()
+    # Overlap model loading with the trip to the counter.
+    if args.start_enabled and not args.dry_run:
+        threading.Thread(target=ocr_engine, daemon=True).start()
     ctx = runner.Ctx(args.dry_run)
     bot = Bot(ctx, Screen(hwnd), args.floor, args.lead, args.pace, args.stop_file)
     try:
