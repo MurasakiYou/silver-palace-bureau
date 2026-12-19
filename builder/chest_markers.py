@@ -1,7 +1,7 @@
 """Build the exploration marker mod: the nearest unfinished one-time finds get the quest-style world marker.
 
-Covers chests, lost packages, mini-games (POI tasks) and locked Cognito Pins. The game loads which of the first three
-are done for every district of the current city at login, so they work city-wide; pins only while on the minimap.
+Covers selected static collections, Compendium conversations, mini-games (POI tasks) and locked Cognito Pins.
+Pins are available only while on the minimap.
 
 The marker shows direction, height and distance, also through walls. It patches the minimap's Refresh and uses
 the game's own navigation points (type Default, which the game neither saves nor sends to the server).
@@ -95,6 +95,7 @@ ADDED = """
         return Same[World]
       end})
       local function Add(ID, Icon, X, Y, Z, World, Locked)
+        if not (World and X and Y and Z) then return end
         local DX, DY, DZ = X - Player.X, Y - Player.Y, Z - Player.Z
         local Dist = DX * DX + DY * DY + DZ * DZ
         if not Hidden and Same[World] and not (Locked and Dist > NEAR * NEAR) then
@@ -104,29 +105,63 @@ ADDED = """
 
       local Collect = Main:GetSubModule("CollectionObjectSystem")
       local Items = Collect and Collect.SubSystems.WorldCollectionSystem
-      if Items and Items.WorldCollectObjTable then
+      if Items and Items.WorldCollectObjTable and Items.CollectionObjectTable then
         if self.FindItems ~= Items then
           self.FindItems, self.FindIDs = Items, {}
+          local Icons = {[301] = 52, [302] = 101033, [203] = 101033} -- postbox, Festive Chest, Fine Chest
+          for Template = 2010304, 2010328 do Icons[Template] = 120 end -- paintings
+          for Template = 2010204, 2010223 do Icons[Template] = 120 end -- records
+          -- Placed objects whose fixed drop grants a Classical Curation (Compendium type 102).
+          for _, Template in ipairs({
+            40000, 40001, 40002, 40003, 40011, 40013, 40018, 40022, 40023, 40058, 40059, 40060,
+            40061, 40062, 40073, 40074, 40075, 40077, 40078, 40082, 40083, 40084, 40090, 40091,
+            40092, 40093, 40094, 40095, 40096, 40097, 40099, 40100, 40104, 40108, 40109, 40113,
+            40115, 40118, 40127, 40128, 40131, 40132, 40133, 40134, 40135, 40136, 40140, 40141,
+          }) do Icons[Template] = 101037 end
           for ID, Data in pairs(Items.WorldCollectObjTable) do
             local Config = Items.CollectionObjectTable[Data.TemplateID]
-            local Icon = Config and (Config.IconID == 3 and 101033 or Config.IconID == 2 and 72)
-            local World = Icon and Region:GetWorldID(Data.ClientBlockID)
+            local Kind = Config and (Config.IconID == 3 and "Chests" or Config.IconID == 2 and "Lost packages")
+            local Icon = Icons[Data.TemplateID] or (Kind and (Kind == "Chests" and 101033 or 72))
+            local World = Icon and Data.ClientBlockID and Region:GetWorldID(Data.ClientBlockID)
             if World then
-              self.FindIDs[ID] = {Icon = Icon, World = World, Block = Data.BlockID}
+              self.FindIDs[ID] = {Icon = Icon, Kind = Kind, World = World, Block = Data.BlockID}
             end
           end
         end
-        local Synced = Collect.SubSystems.CollectionSystem.SyncedCollectionMapIDs
+        local System = Collect.SubSystems.CollectionSystem
+        local Synced = System and System.SyncedCollectionMapIDs or {}
         for ID, Find in pairs(self.FindIDs) do
           local Item = Items:GetStaticItemInfo(ID)
-          local Open = Item and Synced[Find.Block] and Item.status < 2
-          if Left and Synced[Find.Block] and Same[Find.World] then -- the game drops the Item once it is collected
-            Count(Find.Block, Find.Icon == 72 and "Lost packages" or "Chests", Open and 1 or 0, 1)
+          local Open = Item and Synced[Find.Block] and Item.status and Item.status < 2
+          if Left and Find.Kind and Synced[Find.Block] and Same[Find.World] then -- collected items may disappear
+            Count(Find.Block, Find.Kind, Open and 1 or 0, 1)
           end
-          if Open then
+          if Open and Item.location then
             Add(ID, Find.Icon, Item.location.x, Item.location.y, Item.location.z, Find.World, Item.status == 0)
           end
         end
+      end
+
+      -- NPC positions can load later than the Compendium. Retry without blocking other markers.
+      if not Hidden then
+        pcall(function()
+          local Book = Main:GetSubModule("Compendium")
+          local NPCs = Main:GetSubModule("FunctionalNPCModule")
+          if not (Book and NPCs and Book:IsCompendiumDataReady()) then return end
+          self.FindNPCs = self.FindNPCs or {
+            [611305001] = 1030001, [611305003] = 1030002, [731305015] = 1030003,
+            [731305018] = 1030004, [731305020] = 1030005, [63120505701] = 1030006,
+            [741305003] = 1030007, [681305025] = 1030008, [681305028] = 1030009,
+            [741305001] = 1020048, -- grants a Classical Curation
+          }
+          for ID, Entry in pairs(self.FindNPCs) do
+            if not Book:IsCompendiumUnlocked(Entry) then
+              local Row = NPCs:GetNPCRowConfigByID(ID)
+              local Pos = Row and Row.Position
+              if Pos then Add(ID, 80, Pos.x, Pos.y, Pos.z, NPCs:GetNPCWorldID(ID)) end
+            end
+          end
+        end)
       end
 
       local TaskModule = Main:GetSubModule("POITaskModule")
@@ -240,7 +275,16 @@ def check(script):
     function Task(id, x, icon)
       Tasks[id], Places[id] = icon, {POI_Point = x .. ".5,0,0", WorldID = 100, SubregionID = 100001, task_name = 500 + id % 2}
     end
+    NPCs, Unlocked = {}, {}
     local Modules = {
+      Compendium = {
+        IsCompendiumDataReady = function() return Ready end,
+        IsCompendiumUnlocked = function(_, entry) return Unlocked[entry] end,
+      },
+      FunctionalNPCModule = {
+        GetNPCRowConfigByID = function(_, id) return NPCs[id] end,
+        GetNPCWorldID = function(_, id) return NPCs[id].World end,
+      },
       CollectionObjectSystem = {SubSystems = {WorldCollectionSystem = Items, CollectionSystem = {SyncedCollectionMapIDs = {[100001] = true}}}},
       POITaskModule = {GetCurActivePOITaskID = function() return Playing end, SubSystems = {POITask = {
         UnlockPOITaskTable = Tasks, IsHuntPOITask = function(_, id) return id == 39 end,
@@ -287,6 +331,13 @@ def check(script):
     g.Item(16, 200, 90000, 0, 100001)  # far away
     g.Item(17, 200, 80000, 0, 100001)  # nearer, but locked
     g.Status[17] = 0
+    for id, template in enumerate((301, 40000, 2010304, 2010223, 302, 203), 21):
+        g.Item(id, template, id * 10, 0, 100001)
+        g.Gone[id] = True
+    g.Item(27, 40051, 1, 0, 100001)  # task-only book
+    g.Item(28, 301, 2, 0, 100002)  # unsynced
+    g.Item(29, 2010328, 20000, 0, 100001)
+    g.Status[29] = 0  # locked, outside the radius
     g.Task(31, 300, 73)  # undiscovered mini-game
     g.Task(32, 400, 101040)  # nightmare
     g.Task(39, 5, 12)  # bounty hunt
@@ -322,6 +373,29 @@ def check(script):
     g.Nav.CurMutexGroupMap[1] = None
     assert g.Shown() == "77"
 
+    for id in range(21, 27):
+        g.Gone[id] = False
+    g.NPCs[611305001] = lua.eval("{World = 100, Position = {x = 10, y = 20, z = 30}}")
+    g.NPCs[741305001] = lua.eval("{World = 100}")
+    g.NPCs[63120505701] = lua.eval("{World = 101, Position = {x = 1, y = 0, z = 0}}")
+    assert g.Shown() == "21,22,23,24,25,77"  # Compendium not ready
+    assert [points[i].IconPath for i in range(21, 26)] == ["icon52", "icon101037", "icon120", "icon120", "icon101033"]
+    g.Ready = True
+    assert g.Shown() == "21,22,23,24,77,611305001"
+    talk = points[611305001]
+    assert (talk.IconPath, talk.LocationX, talk.LocationY, talk.LocationZ) == ("icon80", 10, 20, 30)
+    g.Status[21], g.Gone[22] = 2, True
+    g.NPCs[741305001].Position = lua.eval("{x = 40, y = 0, z = 0}")
+    assert g.Shown() == "23,24,25,77,611305001,741305001"
+    g.Off = True
+    assert g.Shown() == "77"
+    g.Off = False
+    g.Unlocked[1030001] = g.Unlocked[1020048] = True
+    for _ in range(20):
+        assert g.Shown() == "23,24,25,26,77"
+    assert points[26].IconPath == "icon101033"
+    assert g.List == "Boutique\tChests\t1\t4\nBoutique\tLost packages\t0\t1"
+
 
 if __name__ == "__main__":
-    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v6")
+    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v7")
