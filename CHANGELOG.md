@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Exploration markers** also mark postboxes, paintings, records, some Classical Curations, Fine and Festive Chests, and
+  the Words on the Street conversations (until their Compendium entry unlocks). Thanks to @hfjohn123 (#3).
+- **Coffeehouse bot**: works with the game in Simplified Chinese (experimental), picks ingredients faster, aims for the
+  inner froth band, and checks the chest count and Free Time twice before claiming. A window that is not 16:9 now stops
+  the bot instead of warning. Chinese UI crops from Gloaming02/silverpalace-auto (MIT). Thanks to @VailElla (#6).
+
 ## 1.3.1 · 2026-12-18
 
 - Fixed: in 1.3.0 most of the Bureau window stopped working (settings, Combat Assist and Hilbert's Hotel switches did

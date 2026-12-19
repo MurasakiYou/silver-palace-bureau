@@ -10,7 +10,7 @@ Website: https://murasakiyou.github.io/silver-palace-bureau/
 
 ## Features
 
-- Exploration markers: on-screen markers (through walls) for the nearest chests, Lost Packages, mini-games and Cognito Pins; every chest in Collective Nightmares.
+- Exploration markers: on-screen markers (through walls) for the nearest chests, Lost Packages, postboxes, paintings, records, Classical Curations, Words on the Street, mini-games and Cognito Pins; every chest in Collective Nightmares.
 - Puzzle item markers: Electrified Cores, Streetscape Recreation objects, Ruins Restoration shards, Spinotrode Voltacells.
 - Combat Assist (new in 1.1): in Casual Mode, locks on, holds Basic Attack and answers Parry / Dodge prompts; F9 toggles; any game language.
 - Mute in background (new in 1.3): mutes the game while another window has focus, through the Windows volume mixer; no game files or memory.
@@ -41,5 +41,5 @@ Website: https://murasakiyou.github.io/silver-palace-bureau/
 - Switches choose mods for the next Play; live mods (markers, solid characters) also switch instantly in a running modded session.
 - After a game update, Play with mods waits for a Bureau release with an Everlight for the new exe; Standard Launch still works.
 - Problems: Settings → About → Open log folder (%APPDATA%\Silver Palace Bureau\logs), then open a GitHub issue.
-- Coffeehouse bot needs the English game interface, a 16:9 window and accepting the Windows permission prompt.
+- Coffeehouse bot needs the English or Simplified Chinese (experimental) game interface, a 16:9 window and accepting the Windows permission prompt.
 - "Windows blocked writing to the game folder": run the Bureau as administrator.
