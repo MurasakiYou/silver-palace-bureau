@@ -96,4 +96,3 @@ the helper compares the ticket with the visible ingredient tiles before advancin
 
 The UI template archive and ingredient matching logic come from
 [Gloaming02/silverpalace-auto v1.0.20](https://github.com/Gloaming02/silverpalace-auto/tree/v1.0.20/coffee).
-See [the MIT notice](../automation/templates/coffee_zh.LICENSE).
