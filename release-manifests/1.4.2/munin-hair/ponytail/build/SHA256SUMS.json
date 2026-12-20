@@ -1,0 +1,19 @@
+{
+  "stem": "pakchunk0-MuninHair-WindowsClient_99_P",
+  "version": "v3",
+  "variant": "ponytail",
+  "files": {
+    "pakchunk0-MuninHair-WindowsClient_99_P.pak": {
+      "size": 565,
+      "sha256": "444efa7850337241bec2370f6e83072243b42c1b370b8243986413c4b665324b"
+    },
+    "pakchunk0-MuninHair-WindowsClient_99_P.ucas": {
+      "size": 2613527,
+      "sha256": "a9f113ba6ccafc0973f3fddc9b30bbf75397531562ffb76257387275ec55ae58"
+    },
+    "pakchunk0-MuninHair-WindowsClient_99_P.utoc": {
+      "size": 1110,
+      "sha256": "ff29ed962cb94513ee6a3d9500d0b0346792eab77fde699e21b0c23afd01813e"
+    }
+  }
+}

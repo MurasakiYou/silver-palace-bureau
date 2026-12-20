@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.2 · 2026-12-19
 
 - **Map legend** (Gameplay → Exploration): 18 switches choose which marker kinds show (chests, balloon chests, postboxes,
   paintings, Words on the Street, mini-games, puzzle items, Nightmare loot …). They work live while you play; the
