@@ -4,9 +4,9 @@
 
 # Silver Palace Bureau
 
-**The mod launcher and quality-of-life toolkit for _Silver Palace_ (白银之城) on PC.**<br>
-Mods again on game 1.0.1.11, loaded for one session and gone when the game closes · Combat Assist (auto parry and dodge) ·
-Hilbert's Hotel auto run · safe passcodes · Coffeehouse auto-play · gift guide · exploration checklist.
+**The quality-of-life toolkit for _Silver Palace_ (白银之城) on PC.**<br>
+Exploration markers · Combat Assist (auto parry and dodge) · Hilbert's Hotel auto run · Coffeehouse auto-play ·
+checklist and gift guide · a few mods of its own. Works alongside Aurora Launcher.
 
 [![Latest release](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=download&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/MurasakiYou/silver-palace-bureau/total?color=80ddc3)](https://github.com/MurasakiYou/silver-palace-bureau/releases)
@@ -20,12 +20,12 @@ Hilbert's Hotel auto run · safe passcodes · Coffeehouse auto-play · gift guid
 
 </div>
 
-> [!IMPORTANT]
-> **Mods are back (1.2.0+).** Since game update 1.0.1.9 the game unloads every mod at startup. The Bureau now starts the game
-> itself: press **Play Silver Palace** and the mods you chose load for that session through **Everlight**, the loader from
-> [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) by Daturaxoxo. When the game closes, the Bureau removes everything
-> and the game folder is stock again. **Standard Launch** starts the game without mods.
-> See [FAQ](#faq) and [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2) for details.
+> [!NOTE]
+> **Looking for a mod manager for GameBanana mods?** Use [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) by
+> Daturaxoxo. The Bureau isn't one: it's a set of tools that runs next to the game however you start it. Already use Aurora?
+> Turn on **I use Aurora Launcher** in Settings and the Bureau's own mods load through Aurora too
+> ([FAQ](#faq)). Without Aurora, the Bureau's **Play** button loads its mods for one session through Everlight, Aurora's
+> loader, and removes them when the game closes.
 
 ## Download
 

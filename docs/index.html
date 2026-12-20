@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Silver Palace Bureau · Mod manager & QoL toolkit for Silver Palace (白银之城)</title>
-<meta name="description" content="Free mod launcher and quality-of-life toolkit for Silver Palace (白银之城) on PC: mods working again on 1.0.1.11, loaded for one session only; Combat Assist (auto parry and dodge), Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, hide UID, Munin short ponytail, Coffeehouse auto-play bot and gift guide. English and 简体中文.">
-<meta name="keywords" content="Silver Palace mod, Silver Palace mods, Silver Palace chest locations, Silver Palace chest finder, Silver Palace tool, Silver Palace Coffeehouse bot, Silver Palace safe code, Silver Palace hide UID, Silver Palace Munin ponytail, Silver Palace mods 1.0.1.11, Silver Palace mod loader, Silver Palace auto parry, Silver Palace auto battle, Silver Palace Hilbert's Hotel bot, Silver Palace lockbox code, 白银之城 自动战斗, 白银之城 希尔伯特旅馆, 白银之城 模组, 白银之城 宝箱, 白银之城 工具箱, 白银之城 咖啡工坊, 白银之城 保险箱密码">
+<title>Silver Palace Bureau · QoL toolkit for Silver Palace (白银之城): markers, Combat Assist, bots</title>
+<meta name="description" content="Free quality-of-life toolkit for Silver Palace (白银之城) on PC that works alongside Aurora Launcher: Combat Assist (auto parry and dodge), Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, hide UID, Munin short ponytail, Coffeehouse auto-play bot and gift guide. English and 简体中文.">
+<meta name="keywords" content="Silver Palace mod, Silver Palace mods, Silver Palace chest locations, Silver Palace chest finder, Silver Palace tool, Silver Palace Coffeehouse bot, Silver Palace safe code, Silver Palace hide UID, Silver Palace Munin ponytail, Silver Palace mods 1.0.1.11, Silver Palace auto parry, Silver Palace auto battle, Silver Palace Hilbert's Hotel bot, Silver Palace lockbox code, 白银之城 自动战斗, 白银之城 希尔伯特旅馆, 白银之城 模组, 白银之城 宝箱, 白银之城 工具箱, 白银之城 咖啡工坊, 白银之城 保险箱密码">
 <link rel="canonical" href="https://murasakiyou.github.io/silver-palace-bureau/">
 <link rel="alternate" hreflang="en" href="https://murasakiyou.github.io/silver-palace-bureau/">
 <link rel="alternate" hreflang="zh-CN" href="https://murasakiyou.github.io/silver-palace-bureau/#zh">
 <link rel="icon" href="images/icon.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Silver Palace Bureau: mod launcher & QoL toolkit for Silver Palace (白银之城)">
-<meta property="og:description" content="Mods on game 1.0.1.11, one session at a time. Combat Assist, Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, Coffeehouse bot and more. One click, open source.">
+<meta property="og:title" content="Silver Palace Bureau: QoL toolkit for Silver Palace (白银之城)">
+<meta property="og:description" content="Combat Assist, Hilbert's Hotel auto run, lockbox passcodes, chest and exploration markers, puzzle item finder, better subtitles, camera unlock, Coffeehouse bot and more. Works alongside Aurora Launcher. Free and open source.">
 <meta property="og:url" content="https://murasakiyou.github.io/silver-palace-bureau/">
 <meta property="og:image" content="https://murasakiyou.github.io/silver-palace-bureau/images/launcher-en.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,11 +21,11 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Silver Palace Bureau",
-  "alternateName": ["白银之城 事务局", "Silver Palace mod manager"],
-  "description": "Mod manager and quality-of-life toolkit for the PC game Silver Palace (白银之城): Combat Assist with auto parry and dodge, Hilbert's Hotel auto run, lockbox passcodes, exploration and chest markers, puzzle item markers, native subtitles, hide UID, free camera pitch, solid characters, Munin hair options, Coffeehouse bot, exploration checklist, gift guide and an MCP server for AI assistants.",
+  "alternateName": ["白银之城 事务局"],
+  "description": "Quality-of-life toolkit for the PC game Silver Palace (白银之城): Combat Assist with auto parry and dodge, Hilbert's Hotel auto run, lockbox passcodes, exploration and chest markers, puzzle item markers, native subtitles, hide UID, free camera pitch, solid characters, Munin hair options, Coffeehouse bot, exploration checklist, gift guide and an MCP server for AI assistants.",
   "applicationCategory": "GameApplication",
   "operatingSystem": "Windows 10, Windows 11",
-  "softwareVersion": "1.4.1",
+  "softwareVersion": "1.4.3",
   "license": "https://opensource.org/licenses/MIT",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "downloadUrl": "https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe",
@@ -81,17 +81,15 @@
     <nav><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#zh">中文</a><a href="https://github.com/MurasakiYou/silver-palace-bureau">GitHub</a></nav>
   </header>
 
-  <p class="alert"><strong>Mods work on game 1.0.1.11.</strong> Press Play in the Bureau and your mods load for that session
-    through Everlight, the loader from <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a>; the game folder is stock again when the game closes.
-    Details in the <a href="#faq">FAQ</a> and <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>.<br>
-    <span lang="zh-CN">模组在游戏 1.0.1.11 上可用。在事务局点击“启动”，模组会通过 Aurora Launcher 的加载器 Everlight 在本次游戏中加载；游戏关闭后游戏目录恢复原版。
-    详情见<a href="#faq">常见问题</a>与 <a href="https://github.com/MurasakiYou/silver-palace-bureau/issues/2">issue #2</a>。</span></p>
+  <p class="alert"><strong>Looking for GameBanana mods?</strong> Use <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a> by Daturaxoxo.
+    The Bureau isn't a mod manager: it's a set of tools that works however you start the game, Aurora included. Details in the <a href="#faq">FAQ</a>.<br>
+    <span lang="zh-CN">想用 GameBanana 模组？请使用 Daturaxoxo 的 <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a>。事务局不是模组管理器，而是一套工具，无论怎样启动游戏（包括 Aurora）都能使用。详情见<a href="#faq">常见问题</a>。</span></p>
 
   <section class="hero">
-    <h1>The mod launcher and quality-of-life toolkit for <em>Silver Palace</em></h1>
-    <p class="lead">Play with chest markers, bigger subtitles, a free camera and Munin's short ponytail, loaded for one session and gone
-      when the game closes. Let Combat Assist parry and dodge for you, have Hilbert's Hotel played for you, see every Lockbox passcode and let a bot
-      run the Coffeehouse. Free and open source.</p>
+    <h1>The quality-of-life toolkit for <em>Silver Palace</em></h1>
+    <p class="lead">Markers for every chest and collectible nearby, Combat Assist that parries and dodges for you, Hilbert's Hotel played for you,
+      a bot for the Coffeehouse, and a checklist and gift guide. A few mods of its own too: bigger subtitles, a free camera, safe passcodes.
+      Works alongside Aurora Launcher. Free and open source.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">Download for Windows</a>
       <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau">View on GitHub</a>
@@ -134,14 +132,14 @@
 
   <section id="zh" lang="zh-CN">
     <h2>白银之城 事务局</h2>
-  <details><summary>使用 Aurora Launcher？</summary><p>在设置 → 模组加载器中开启我使用 Aurora Launcher。在事务局选择模组，再从 Daturaxoxo 开发的 <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a> 启动游戏。事务局在游戏关闭时同步 AuroraMods 中的自有文件，游戏中仍可使用即时开关。关闭此设置即可移除事务局的模组文件。</p></details>
-    <p class="lead">《白银之城》PC 版的模组启动器与便利工具箱。模组在游戏 1.0.1.11 上重新可用：点击启动，模组只在本次游戏加载，游戏关闭后自动还原。另有战斗辅助（自动化解与闪避）、希尔伯特旅馆自动通关、后台静音，以及宝箱/探索标记（可穿墙，集群噩梦全宝箱）、谜题道具标记（电激核心、重现街景、古迹修复、重启极锥）、
+    <p class="lead">《白银之城》PC 版便利工具箱，可与 Aurora Launcher 一起使用。包括战斗辅助（自动化解与闪避）、希尔伯特旅馆自动通关、后台静音，以及宝箱/探索标记（可穿墙，集群噩梦全宝箱）、谜题道具标记（电激核心、重现街景、古迹修复、重启极锥）、
       觅闻锁箱保险箱密码、字幕增强、隐藏 UID、解锁镜头俯仰、角色不透明、雾宁短马尾与去胸前卷发、咖啡工坊峰值营业自动游玩、探索清单与礼物图鉴。
       即时模组可在游戏中立刻开关，界面支持简体中文，免费开源。</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">下载 Windows 版</a>
       <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau/blob/main/README.zh-CN.md">中文说明</a>
     </div>
+    <details><summary>使用 Aurora Launcher？</summary><p>在设置 → 模组加载器中开启我使用 Aurora Launcher。在事务局选择模组，再从 Daturaxoxo 开发的 <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a> 启动游戏。事务局在游戏关闭时同步 AuroraMods 中的自有文件，游戏中仍可使用即时开关。关闭此设置即可移除事务局的模组文件。</p></details>
   </section>
 
   <footer>

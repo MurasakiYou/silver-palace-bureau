@@ -1,6 +1,6 @@
 # AGENTS.md: guide for AI coding agents
 
-Silver Palace Bureau is a Windows mod launcher and QoL toolkit for the game Silver Palace (白银之城, UE 5.4, global PC client).
+Silver Palace Bureau is a Windows QoL toolkit (with a few built-in mods) for the game Silver Palace (白银之城, UE 5.4, global PC client).
 
 ## Layout
 

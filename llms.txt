@@ -1,8 +1,9 @@
 # Silver Palace Bureau
 
-> Free, open-source (MIT) mod launcher and quality-of-life toolkit for the PC game Silver Palace (Chinese: 白银之城), the
+> Free, open-source (MIT) quality-of-life toolkit for the PC game Silver Palace (Chinese: 白银之城), the
 > Victorian detective open-world gacha RPG on Unreal Engine 5 by Silver Studio / Happy Elements, published by Elementa.
-> Windows 10/11, global PC client. One installer. Mods load for one session (Play) and are removed when the game closes.
+> Windows 10/11, global PC client. One installer. Not a mod manager: for GameBanana mods use Aurora Launcher
+> (github.com/Daturaxoxo/Aurora); the Bureau works alongside it.
 
 Repository: https://github.com/MurasakiYou/silver-palace-bureau
 Download: https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe

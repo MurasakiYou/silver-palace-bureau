@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.3 · 2026-12-20
 
 - Added optional support for Aurora Launcher by Daturaxoxo. Choose mods in the Bureau and launch from Aurora. Session cleanup now preserves other loaders.
 

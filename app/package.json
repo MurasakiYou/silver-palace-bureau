@@ -1,8 +1,8 @@
 {
   "name": "silver-palace-bureau",
   "productName": "Silver Palace Bureau",
-  "version": "1.4.2",
-  "description": "Mod launcher and quality-of-life toolkit for Silver Palace (白银之城): exploration and chest markers, puzzle helpers, safe passcodes, native subtitles, camera unlock, Coffeehouse bot, gift guide.",
+  "version": "1.4.3",
+  "description": "Quality-of-life toolkit for Silver Palace (白银之城), works alongside Aurora Launcher: exploration and chest markers, puzzle helpers, safe passcodes, native subtitles, camera unlock, Coffeehouse bot, gift guide.",
   "author": "Murasaki",
   "license": "MIT",
   "homepage": "https://github.com/MurasakiYou/silver-palace-bureau",

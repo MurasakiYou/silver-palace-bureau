@@ -4,9 +4,9 @@
 
 # 白银之城 事务局 · Silver Palace Bureau
 
-**《白银之城》(Silver Palace) PC 版的模组启动器与便利工具箱。**<br>
-游戏 1.0.1.11 上模组重新可用：只在本次游戏加载，游戏关闭即还原 · 战斗辅助（自动化解与闪避）·
-希尔伯特旅馆自动通关 · 保险箱密码 · 咖啡工坊自动游玩 · 礼物图鉴 · 探索清单。
+**《白银之城》(Silver Palace) PC 版便利工具箱。**<br>
+探索标记 · 战斗辅助（自动化解与闪避）· 希尔伯特旅馆自动通关 · 咖啡工坊自动游玩 ·
+探索清单与礼物图鉴 · 少量自带模组。可与 Aurora Launcher 一起使用。
 
 [![最新版本](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=%E4%B8%8B%E8%BD%BD&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
 [![下载量](https://img.shields.io/github/downloads/MurasakiYou/silver-palace-bureau/total?label=%E4%B8%8B%E8%BD%BD%E9%87%8F&color=80ddc3)](https://github.com/MurasakiYou/silver-palace-bureau/releases)
@@ -20,11 +20,11 @@
 
 </div>
 
-> [!IMPORTANT]
-> **模组回来了（1.2.0+）。** 自游戏更新 1.0.1.9 起，游戏启动时会卸载所有模组。现在由事务局来启动游戏：点击 **启动白银之城**，
-> 你选择的模组会通过 **Everlight**（Daturaxoxo 的 [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) 中的加载器）
-> 在本次游戏中加载。游戏关闭后，事务局会删除全部相关文件，游戏目录恢复为原版。**标准启动** 不带模组进入游戏。
-> 详情见[常见问题](#常见问题)与 [issue #2](https://github.com/MurasakiYou/silver-palace-bureau/issues/2)。
+> [!NOTE]
+> **想用 GameBanana 上的模组？** 请使用 Daturaxoxo 的 [Aurora Launcher](https://github.com/Daturaxoxo/Aurora)。
+> 事务局不是模组管理器，而是一套工具，无论你用什么方式启动游戏都能配合使用。已经在用 Aurora？在设置中开启
+> **我使用 Aurora Launcher**，事务局自带的模组也会通过 Aurora 加载（见[常见问题](#常见问题)）。不用 Aurora 时，
+> 事务局的 **启动** 按钮会通过 Aurora 的加载器 Everlight 只在本次游戏加载自带模组，游戏关闭后自动移除。
 
 ## 下载
 
