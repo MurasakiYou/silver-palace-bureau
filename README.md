@@ -69,6 +69,7 @@ for administrator rights once per start, because the game runs as administrator 
    (the app is not code-signed): click **More info → Run anyway**.
 2. **Open the Bureau.** It finds your game automatically. If it can't, go to **Settings → Game folder → Change folder**
    and pick your `SilverPalaceLauncherGlobal` folder.
+   If the launcher is installed separately, select its official `Launcher.exe` when prompted. You can change it under **Settings → Game folder → Choose launcher**.
 3. **Switch on what you like, then press Play Silver Palace** and click Start Game in the official launcher. The first Play
    with mods downloads Everlight from Aurora's GitHub. In game, **Alt+D** opens the drawer over the game (change it in Settings).
 

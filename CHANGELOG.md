@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1 · 2026-12-19
+
+- Added a moonlit city illustration to the desktop launcher.
+- If the official launcher is installed separately, Play now asks where it is and remembers the selection for both launch buttons. Change it under Settings → Game folder → Choose launcher.
+- Fixed a blank area below the window when toggling Spend Vitality or other options in a scrolled panel.
+
 ## 1.4.0 · 2026-12-19
 
 - Exploration markers now follow the current map layer. The checklist lists sewer finds separately and includes chests without map icons.

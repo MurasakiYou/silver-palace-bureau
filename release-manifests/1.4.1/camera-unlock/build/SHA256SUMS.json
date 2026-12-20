@@ -1,0 +1,1023 @@
+{
+  "stem": "pakchunk0-CameraUnlock-WindowsClient_99_P",
+  "files": {
+    "pakchunk0-CameraUnlock-WindowsClient_99_P.pak": {
+      "size": 594,
+      "sha256": "00a60a6e605ca10f559c429104895ae533beca87af984237dd1c269475ede7d7"
+    },
+    "pakchunk0-CameraUnlock-WindowsClient_99_P.ucas": {
+      "size": 6970151,
+      "sha256": "4d18a2c1a29b01fd7a5415fc1cc800a6de8935683c9f3a505d648b4b1a63005c"
+    },
+    "pakchunk0-CameraUnlock-WindowsClient_99_P.utoc": {
+      "size": 5419,
+      "sha256": "199e32ce8a1ab8855c50693837825c24ba151fcdcf1722668f5ce4b8d9b952bd"
+    }
+  },
+  "packages": [
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/CameraProxyTemplates/DA_EntryPointConfig_Explore_Template",
+      "patched": 23,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/CameraProxyTemplates/DA_EntryPointConfig_InBattle_Template",
+      "patched": 3,
+      "old_limits": [
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -35.0,
+          10.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/CameraProxyTemplates/DA_EntryPointConfig_InBattle_CynthiaCustom_Template",
+      "patched": 4,
+      "old_limits": [
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -25.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Alf",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ],
+        [
+          -5.0,
+          25.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Argos",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          45.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Ashley",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_AshleyQuestOnly",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Bentham",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Cordelia",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Cynthia",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ],
+        [
+          -20.0,
+          50.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Faessy",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Firtho",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Gratia",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Grimm",
+      "patched": 26,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -25.0,
+          0.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Guna",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Hugin",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Lisa",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ],
+        [
+          -20.0,
+          50.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Lorin",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Morgane",
+      "patched": 26,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Munin",
+      "patched": 26,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_RexHero",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          45.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Rosy",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          45.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Skink",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Susan",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          35.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_System",
+      "patched": 3,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_Tinsley",
+      "patched": 25,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          50.0
+        ],
+        [
+          -35.0,
+          10.0
+        ],
+        [
+          -30.0,
+          30.0
+        ],
+        [
+          -30.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ],
+        [
+          -20.0,
+          35.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_VehicleHorse",
+      "patched": 17,
+      "old_limits": [
+        [
+          -60.0,
+          -45.0
+        ],
+        [
+          -60.0,
+          20.0
+        ],
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -60.0,
+          50.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          50.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/Data/CameraEntryPointConfig/DA_EntryPointConfig_VehicleRaceHorse",
+      "patched": 17,
+      "old_limits": [
+        [
+          -60.0,
+          -45.0
+        ],
+        [
+          -60.0,
+          20.0
+        ],
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -60.0,
+          50.0
+        ],
+        [
+          -50.0,
+          20.0
+        ],
+        [
+          -45.0,
+          50.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/DataAsset/DA_ExploreCameraStateConfig",
+      "patched": 11,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ],
+        [
+          -60.0,
+          40.0
+        ],
+        [
+          -60.0,
+          50.0
+        ],
+        [
+          -20.0,
+          30.0
+        ]
+      ]
+    },
+    {
+      "asset": "/Game/LogicRes/Configs/SPCharacterDataDriven/InstanceCharacterData/VehicleHorse/CameraProxyData/DA_ExploreCameraStateConfig_Horse",
+      "patched": 3,
+      "old_limits": [
+        [
+          -60.0,
+          35.0
+        ]
+      ]
+    }
+  ]
+}

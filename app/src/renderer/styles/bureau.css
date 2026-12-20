@@ -211,11 +211,10 @@ kbd { align-self:center; font:20px var(--font-serif) }
   background:
     radial-gradient(ellipse 44% 19% at 27% 90%,#ffbd5521,transparent),
     radial-gradient(ellipse 42% 32% at 29% 37%,#ffd2971e,transparent),
-    radial-gradient(circle at 78% 42%,#2f5a6e66,transparent 38%),
-    radial-gradient(circle at 70% 70%,#1d3d5244,transparent 45%),
-    linear-gradient(#071522 32px,#0b1d2c 55%,#071522);
+    linear-gradient(#071522 32px,transparent 15%,transparent 48%,#071522cc 70%,#071522 82%),
+    linear-gradient(75deg,#061322ee,#0715229c 42%,transparent 75%),
+    url("../assets/nocturne.webp") right 0 top 32px / auto 78% no-repeat;
 }
-#hero > .backseal { position:absolute; z-index:-1; right:-60px; top:110px; width:520px; color:#efdaaa10; pointer-events:none }
 .engraving { position:absolute; inset:70px 15px 15px; border:1px solid #d3b98142; pointer-events:none; color:#d3b98188 }
 .engraving svg { position:absolute; width:80px; height:80px; overflow:visible }
 .engraving svg:nth-child(1) { top:-1px; left:-1px }
