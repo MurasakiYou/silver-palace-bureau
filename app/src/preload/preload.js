@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("bureau", {
   launchVanilla: () => ipcRenderer.invoke("session:launch-vanilla"),
   cleanSession: () => ipcRenderer.invoke("session:clean"),
   onSession: (fn) => ipcRenderer.on("bureau:session", (_e, state) => fn(state)),
+  chooseLauncher: () => ipcRenderer.invoke("bureau:choose-launcher"),
   chooseGameDir: () => ipcRenderer.invoke("bureau:choose-game-dir"),
   getAutoStart: () => ipcRenderer.invoke("bureau:get-autostart"),
   setAutoStart: (enable) => ipcRenderer.invoke("bureau:set-autostart", enable),

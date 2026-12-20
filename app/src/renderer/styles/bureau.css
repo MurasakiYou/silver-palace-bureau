@@ -100,7 +100,7 @@ main { flex:1; overflow:auto; scrollbar-width:thin; scrollbar-color:#baa67d66 tr
 .spec-card span { font-size:11.5px; color:var(--dim) }
 
 .pair { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:12px 0 6px }
-.toggle { cursor:pointer }
+.toggle { position:relative; cursor:pointer }
 .toggle:has(:disabled) { opacity:.45; cursor:default }
 .toggle input { position:absolute; opacity:0; width:1px; height:1px }
 .native-row { gap:14px; padding:11px 0; min-height:60px }
@@ -189,7 +189,7 @@ kbd { align-self:center; font:20px var(--font-serif) }
 /* desktop launcher (no game) and overlay (game found) */
 [data-mode=overlay] :is(#hero,#btnMinimize),
 [data-mode=launcher] #drawer .launch-bar { display:none }
-[data-mode=launcher] #backdrop { overflow:hidden; border:1px solid #d3b98166; border-radius:4px; background:#0d1823 }
+[data-mode=launcher] #backdrop { overflow:clip; border:1px solid #d3b98166; border-radius:4px; background:#0d1823 }
 [data-mode=launcher] :is(header,.archive) { -webkit-app-region:drag }
 :is(button,input,select,summary,label) { -webkit-app-region:no-drag }
 [data-mode=launcher] #drawer { flex:none; box-shadow:-8px 0 32px #020b1370 }

@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Settings = require("./settings");
 const { NativeMods } = require("./native-mods");
-const { ModSession } = require("./mod-session");
+const { ModSession, isLauncher } = require("./mod-session");
 const { findGameDir, normalize } = require("./game-dir");
 const coffeeBot = require("./coffee-bot");
 const combatBot = require("./combat-bot");
@@ -255,8 +255,33 @@ async function watchGame() {
 }
 
 // ---------- play ----------
+async function chooseLauncher() {
+  const zh = settings.data.language === "zh" || (!settings.data.language && /^zh/i.test(app.getLocale()));
+  const selected = await dialog.showOpenDialog(win, {
+    title: zh ? "选择白银之城官方启动器 Launcher.exe" : "Choose the official Silver Palace launcher (Launcher.exe)",
+    properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
+  });
+  if (selected.canceled) return { ok: false };
+  const file = selected.filePaths[0];
+  if (!isLauncher(file)) return { ok: false, error: "Select Launcher.exe or SilverPalaceLauncherGlobal.exe." };
+  if (!settings.save({ launcherExe: file })) return { ok: false, error: "Could not save launcher settings." };
+  modSession.opts.launcherExe = file;
+  modSession.lastError = "";
+  modSession._emit();
+  return { ok: true };
+}
+
 async function launchSession(kind) {
   if (!modSession) return { ok: false, error: "The Bureau is still starting." };
+  if (modSession.gameDir && modSession.phase === "idle" && !isLauncher(modSession.launcherExe)) {
+    open("launch");
+    const choice = await chooseLauncher();
+    if (!choice.ok) {
+      modSession.lastError = choice.error || "Choose the official Silver Palace launcher in Settings.";
+      modSession._emit();
+      return { ok: false, error: modSession.lastError };
+    }
+  }
   const res = kind === "vanilla" ? await modSession.launchVanilla() : await modSession.launchModded();
   if (!res.ok) open("launch"); // tray and command-line launches show why in the launch bar
   return res;
@@ -481,7 +506,7 @@ function wireIpc() {
       }
       if (tray) tray.setToolTip(`Silver Palace Bureau (${activeHotkey})`);
     }
-    const { gameDir: _ignored, ...rest } = patch || {}; // the folder only changes through choose-game-dir
+    const { gameDir: _ignored, launcherExe: _launcher, ...rest } = patch || {}; // the folder only changes through choose-game-dir
     settings.save(rest);
     if (["combatParry", "combatDodge", "combatLock", "combatBg"].some((k) => k in rest) && combat.state().running) combat.restart();
     if (rest.checkUpdates) checkForUpdate();
@@ -498,6 +523,7 @@ function wireIpc() {
   ipcMain.handle("session:launch-modded", () => launchSession("modded"));
   ipcMain.handle("session:launch-vanilla", () => launchSession("vanilla"));
   ipcMain.handle("session:clean", () => modSession.cleanup());
+  ipcMain.handle("bureau:choose-launcher", chooseLauncher);
   ipcMain.handle("bureau:choose-game-dir", async () => {
     const res = await dialog.showOpenDialog(win, {
       title: "Choose the Silver Palace folder (e.g. SilverPalaceLauncherGlobal)",
@@ -586,6 +612,7 @@ app.whenReady().then(async () => {
     onChange: (snap) => { if (alive()) win.webContents.send("bureau:native-mods", snap); },
   });
   modSession = new ModSession(USER_DIR, nativeMods, log, {
+    launcherExe: settings.data.launcherExe,
     loaderDll: settings.data.everlightLoader,
     cleanupScript: path.join(__dirname, "session_cleanup.ps1"),
     onChange: (st) => { if (alive()) win.webContents.send("bureau:session", st); },

@@ -2,6 +2,10 @@
 // Simplified Chinese, using the game's own Chinese terms (from its c_zh text table).
 // Static text is translated once at start; app.js wraps the text it sets in t().
 const ZH = {
+  "Choose launcher": "选择启动器",
+  "Choose the official Silver Palace launcher in Settings.": "请在设置中选择白银之城官方启动器。",
+  "Select Launcher.exe or SilverPalaceLauncherGlobal.exe.": "请选择 Launcher.exe 或 SilverPalaceLauncherGlobal.exe。",
+  "Could not save launcher settings.": "无法保存启动器设置。",
   "Silver Palace": "白银之城",
   "The Bureau": "事务局",
   "Settings": "设置",

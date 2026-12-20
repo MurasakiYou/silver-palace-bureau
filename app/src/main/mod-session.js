@@ -98,11 +98,16 @@ async function defaultDownload(url) {
 }
 
 /** The Silver Palace launcher: <install>\Launcher.exe next to the "Silver Palace" folder. */
+function isLauncher(file) {
+  if (!file || !path.isAbsolute(file) || !/^(Launcher|SilverPalaceLauncherGlobal)\.exe$/i.test(path.basename(file))) return false;
+  try { return fs.statSync(file).isFile(); } catch { return false; }
+}
+
 function findLauncher(gameDir) {
   const parent = path.dirname(gameDir || ".");
   for (const name of ["Launcher.exe", "SilverPalaceLauncherGlobal.exe"]) {
     const p = path.join(parent, name);
-    if (gameDir && fs.existsSync(p)) return p;
+    if (gameDir && isLauncher(p)) return p;
   }
   return path.join(parent, "Launcher.exe");
 }
@@ -145,7 +150,9 @@ class ModSession {
   get exePath() { return path.join(this.binDir, "SilverPalaceClient-Win64-Shipping.exe"); }
   get everlightDir() { return path.join(this.binDir, "Everlight"); }
   get modsDir() { return path.join(this.gameDir, "SilverPalace", "Content", "Paks", MOD_FOLDER); }
-  get launcherExe() { return this.opts.launcherExe || findLauncher(this.gameDir); }
+  get launcherExe() {
+    return isLauncher(this.opts.launcherExe) ? this.opts.launcherExe : findLauncher(this.gameDir);
+  }
 
   _loadState() {
     try {
@@ -212,6 +219,7 @@ class ModSession {
     const st = this._loadState();
     return {
       phase: this.phase,
+      launcherExe: isLauncher(this.launcherExe) ? this.launcherExe : "",
       loaderDll: this.loaderDll,
       everlight: { ready: this._payloadReady(), source: this.pin.source, commit: this.pin.commit },
       loadedModIds: st.active ? st.loadedModIds || [] : [],
@@ -338,7 +346,7 @@ class ModSession {
   }
 
   async _spawn() {
-    if (!fs.existsSync(this.launcherExe)) return this._fail(`Silver Palace launcher not found: ${this.launcherExe}`);
+    if (!isLauncher(this.launcherExe)) return this._fail("Choose the official Silver Palace launcher in Settings.");
     try {
       await this.spawnLauncher(this.launcherExe);
     } catch (e) {
@@ -509,4 +517,4 @@ class ModSession {
   }
 }
 
-module.exports = { ModSession, EVERLIGHT, SEED_TRUSTED_EXE_SHA256, VALID_LOADERS, bureauSig, CLEANED };
+module.exports = { isLauncher, ModSession, EVERLIGHT, SEED_TRUSTED_EXE_SHA256, VALID_LOADERS, bureauSig, CLEANED };

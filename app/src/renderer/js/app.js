@@ -209,6 +209,12 @@ async function chooseGameDir() {
     syncNativeMods();
   }
 }
+$("btnLauncher").addEventListener("click", async () => {
+  if (!api) return;
+  const res = await api.chooseLauncher();
+  $("gameDirMsg").textContent = res.error ? t(res.error) : "";
+  $("gameDirMsg").className = res.error ? "native-note err" : "native-note";
+});
 $("btnGameDir").addEventListener("click", chooseGameDir);
 
 // ---------- automation: coffeehouse bot ----------
@@ -525,6 +531,7 @@ function renderChips(ids) {
 
 function syncSession() {
   const s = sessionState;
+  $("launcherPath").textContent = s.launcherExe || t("Choose the official Silver Palace launcher in Settings.");
   const n = Object.values(nativeState.mods || {}).filter((m) => m.staged).length;
   const modded = s.phase === "active_modded" || s.phase === "waiting_launcher";
   const running = s.phase === "active_modded" || (gameUp && s.phase === "idle");

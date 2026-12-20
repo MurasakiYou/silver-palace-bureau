@@ -190,3 +190,32 @@ test("Everlight.sig rewrite keeps line endings and adds missing keys", () => {
   assert.match(bureauSig(SIG), /^Folder = BureauMods$/m);
   assert.equal(Object.keys(EVERLIGHT.files).length, 5);
 });
+
+test("a separate launcher survives restart and both launch buttons use it", async (t) => {
+  const { root, stateDir, ms, env, nm } = setup();
+  t.after(() => { ms._stopTimer(); fs.rmSync(root, { recursive: true, force: true }); });
+  const Settings = require("../src/main/settings");
+  const file = path.join(stateDir, "settings.json");
+  const launcher = path.join(root, "other", "Launcher.exe");
+  fs.mkdirSync(path.dirname(launcher));
+  fs.renameSync(ms.launcherExe, launcher);
+  assert.equal(ms.getState().launcherExe, "");
+  assert.equal(Settings.open(file).save({ launcherExe: launcher }), true);
+  ms.opts.launcherExe = Settings.open(file).data.launcherExe;
+  assert.equal((await ms.launchVanilla()).ok, true);
+  await nm.setDesired("chestMarkers", true);
+  assert.equal((await ms.launchModded()).ok, true);
+  assert.deepEqual(env.spawned, [launcher, launcher]);
+  await ms.cleanup();
+});
+
+test("a stale choice falls back to the installed launcher and rejects unrelated executables", (t) => {
+  const { root, ms } = setup();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fallback = ms.launcherExe;
+  ms.opts.launcherExe = path.join(root, "missing", "Launcher.exe");
+  assert.equal(ms.launcherExe, fallback);
+  ms.opts.launcherExe = path.join(root, "Other.exe");
+  write(ms.opts.launcherExe, "other");
+  assert.equal(ms.launcherExe, fallback);
+});

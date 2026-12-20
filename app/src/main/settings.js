@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const DEFAULTS = Object.freeze({
   hotkey: "Alt+D",
+  launcherExe: "",
   gameDir: "", // the "Silver Palace" folder; found automatically when empty
   language: "", // "en" or "zh"; empty follows Windows
   checkUpdates: true,
