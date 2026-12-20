@@ -226,7 +226,7 @@ const ZH = {
   "Windows blocked writing to the game folder. Quit the Bureau and run it as administrator (right-click → Run as administrator).": "Windows 阻止写入游戏目录。请退出事务局，然后右键“以管理员身份运行”。",
   "Choose your Silver Palace folder in Settings first.": "请先在设置中选择白银之城的游戏目录。",
   "Silver Palace · The Bureau": "白银之城 · 事务局",
-  "Mods, automation and a field guide, from one launcher": "模组、自动化与图鉴，一个启动器全包",
+  "Markers, automation and a field guide for every session": "标记、自动化与图鉴，每次游戏都用得上",
   "Mods for the next session": "下次游戏加载的模组",
   "Mods in this session": "本次游戏加载的模组",
   "Bureau settings": "事务局设置",

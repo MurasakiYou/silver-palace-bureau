@@ -16,7 +16,7 @@
 
 [English](README.md) · **简体中文**
 
-<img src="docs/images/launcher-zh.png" alt="事务局启动器：带 5 个模组启动白银之城（仅限本次），以及模组开关" width="100%">
+<img src="docs/images/launcher-zh.png" alt="事务局启动器：带 6 个模组启动白银之城（仅限本次），以及模组开关" width="100%">
 
 </div>
 

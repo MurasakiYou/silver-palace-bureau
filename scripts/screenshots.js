@@ -18,7 +18,7 @@ const DEMO = (lang) => `(() => {
   const on = ["nativeSubtitles", "hideUid", "chestMarkers", "coreMarker", "safeCode", "muninHair"];
   for (const [id, m] of Object.entries(nativeState.mods)) Object.assign(m, { staged: on.includes(id), desired: on.includes(id), activeInSession: on.includes(id) });
   Object.assign(nativeState, { gameDir: "C:\\\\Games\\\\Silver Palace", gameVersion: "1.0.1.11", builtFor: "1.0.1.8" });
-  appVersion = "1.2.0";
+  renderMarkerLegend(async () => [{ title: "City & sewers", rows: [["chests", "Chests"], ["balloons", "Balloon chests"], ["postboxes", "Postboxes"], ["packages", "Lost packages"]].map(([key, label]) => ({ key, label, enabled: key !== "balloons" })) }]);
   $("previewSwitch")?.remove();
   sessionState = { ...sessionState, phase: "active_modded", loadedModIds: on, everlight: { ready: true } };
   syncNativeMods();

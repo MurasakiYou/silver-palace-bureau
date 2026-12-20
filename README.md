@@ -16,7 +16,7 @@ checklist and gift guide · a few mods of its own. Works alongside Aurora Launch
 
 **English** · [简体中文](README.zh-CN.md)
 
-<img src="docs/images/launcher-en.png" alt="The Bureau's launcher: Play Silver Palace with five mods for this session only, and the mod switches" width="100%">
+<img src="docs/images/launcher-en.png" alt="The Bureau's launcher: Play Silver Palace with six mods for this session only, and the mod switches" width="100%">
 
 </div>
 

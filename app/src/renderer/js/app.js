@@ -5,7 +5,7 @@ const api = window.bureau || null;
 let hostSettings = { hotkey: "Alt+D", closeWithGame: true, activeTab: "interface", language: "", checkUpdates: true };
 let nativeState = {
   gameRunning: false, gameFound: true, gameDir: "", gameVersion: "", builtFor: "", sessionActive: false, stagedCount: 0, lastError: "",
-  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "muninHair", "muninCurl"]
+  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "safeCode", "muninHair", "muninCurl"]
     .map((id) => [id, { available: true, staged: id === "nativeSubtitles", desired: id === "nativeSubtitles", activeInSession: false }])),
 };
 let sessionState = { phase: "idle", stale: false, exeMismatch: false, chksumMismatch: false, lastError: "", message: "", loadedModIds: [],
@@ -361,13 +361,13 @@ hilbertBtn.addEventListener("click", async () => {
 for (const key of HILBERT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
 
 // ---------- gameplay: map legend (which marker kinds show; live while playing) ----------
-async function renderMarkerLegend() {
+async function renderMarkerLegend(load = () => api.markerLegend()) {
   const container = $("markerGroups");
   const status = $("markerError");
   const inputs = [];
   const updateCount = () => { $("markerCount").textContent = inputs.filter((i) => i.checked).length + " / " + inputs.length; };
   try {
-    for (const { title, rows } of await api.markerLegend()) {
+    for (const { title, rows } of await load()) {
       const heading = document.createElement("h4");
       heading.textContent = t(title);
       container.append(heading);
