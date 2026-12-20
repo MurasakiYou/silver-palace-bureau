@@ -12,12 +12,9 @@ SMC_Common_BattleDynamicUI.luac, and UMG_FoolProof_Pop.uasset):
         (DT_RichImageData / DT_RichImageData_PS); they are matched too and answered with RMB / Shift.
 
 ON by default: the Bureau starts it with the game. While ON it waits for a fight:
-  - In combat = the "Casual Mode ◎" badge at the top of the right-side key-hint column
-    (Casual Mode / Lock-On / Parry / Dodge). It is `UMG_EasyMode` inside
-    c_UMG_CharacterSkillButtonNewV3_PC, whose input binds live in InputState.Fighting; out of combat
-    the column is gone and bottom-right shows Jump / Dash / Walk instead
-    Only the badge's circle icon is matched, so any game text language works (checked by --self-test).
-    Combat entry: Middle Mouse lock-on once, then hold LMB. Badge gone for 1.75 s: release LMB.
+  - The right-side combat column shows Lock-On / Dodge / Parry (锁定 / 闪避 / 化解).
+    Match available key-hint templates, then fall back to the language-independent circle icon
+    of the "Casual Mode ◎" badge (`UMG_EasyMode` inside c_UMG_CharacterSkillButtonNewV3_PC).
   - Parry / Dodge prompts are answered whenever ON. A prompt also starts (or extends) the fight for 12 s,
     since the badge is not matched in every fight (live 23:26-23:27: 9 Parries + 3 Dodges at hud 0.29-0.38).
   - Menu cursor (foreground) or minimised window: LMB released, resumes by itself.
@@ -89,7 +86,10 @@ PROMPT_COMBAT_S = 12.0  # a Parry / Dodge prompt means a fight: hold LMB this lo
 # Boxes are in client-height units because the widget is right-anchored and scales with height:
 # (left, right) measured from the right edge, then (top, bottom).
 HUD_TEMPLATE = ASSETS_DIR / "hud_casual.png"
-HUD_TEXT_TEMPLATES = ("hud_lockon.png", "hud_dodge.png", "hud_parry.png")
+HUD_TEXT_TEMPLATES = (
+    "hud_lockon.png", "hud_dodge.png", "hud_parry.png",
+    "hud_lockon_zh.png", "hud_dodge_zh.png", "hud_parry_zh.png",
+)
 HUD_BOX = (0.1764, 0.0597, 0.4583, 0.4889)  # the badge on a 2560x1440 combat frame (template crop)
 HUD_ROI = (0.24, 0.02, 0.40, 0.65)          # covers Casual Mode ◎, Lock-On, Parry, and Dodge
 HUD_NORM = 1080.0
@@ -386,8 +386,7 @@ def hud_rect_local(w: int, h: int, box: tuple[float, float, float, float] = HUD_
 
 
 class CombatHud:
-    """In combat? Matches masked "Lock-On" / "Dodge" / "Parry" text (every fight, PC & gamepad, bright-bg
-    immune via 3x3 glyph+outline mask) and falls back to the "Casual Mode ◎" badge (adaptive modes)."""
+    """Match masked combat hints (English and optional Simplified Chinese) or the Casual Mode badge."""
 
     def __init__(self, path: Path = HUD_TEMPLATE) -> None:
         tg = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
@@ -1155,8 +1154,10 @@ def _self_test_hud(assets_dir: Path, work_dir: Path) -> None:
     pos_scores, times_ms = [], []
     for p in pos:
         im = cv2.imread(str(p))
-        for size in (None, (1280, 720), (1920, 1080), (3840, 2160)):
-            frame = im if size is None else cv2.resize(im, size, interpolation=cv2.INTER_AREA)
+        h, w = im.shape[:2]
+        for height in (h, 720, 1080, 2160):
+            size = (round(w * height / h), height)
+            frame = im if height == h else cv2.resize(im, size, interpolation=cv2.INTER_AREA)
             t0 = time.perf_counter()
             sc = hud.frame_score(frame)
             times_ms.append((time.perf_counter() - t0) * 1000.0)
