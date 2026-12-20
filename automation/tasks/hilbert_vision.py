@@ -1,9 +1,9 @@
-"""Vision & state classifier for Silver Palace's Hilbert's Hotel roguelike (English client).
+"""Vision & state classifier for Silver Palace's Hilbert's Hotel roguelike (English and Simplified Chinese clients).
 
 Combines:
   1. Optional door marker sprites (assets/hilbert/door_*.png; not shipped: doors are found by their labels).
   2. Glowing hourglass beacon finder for starting combat rooms.
-  3. RapidOCR on compact UI regions for exact English screen & button classification
+  3. RapidOCR on compact UI regions for English and Simplified Chinese screen and button classification
      (Card picks, Random Events, Supplies Shop, F-prompts, Check-Out settlement, Combat HUD).
 """
 from __future__ import annotations
@@ -13,12 +13,15 @@ import difflib
 from pathlib import Path
 import re
 import sys
+import time
 
 import cv2
 import numpy as np
+from automation.tasks import hilbert_zh as zh
 
 REPO = Path(__file__).resolve().parents[2]
 ASSETS_DIR = Path(getattr(sys, "_MEIPASS", REPO)) / "assets/hilbert"
+TEMPLATE_DIR = Path(getattr(sys, "_MEIPASS", REPO / "automation")) / "templates" / "hilbert"
 NORM_W, NORM_H = 1280, 720
 
 # Door priority (lower index = preferred when multiple doors are visible)
@@ -129,7 +132,7 @@ EVENT_DIALOGUE_XY = (0.50, 0.87)  # Random Event dialogue box (bottom centre); t
 
 
 def _norm(text: str) -> str:
-    return " ".join(text.lower().split())
+    return zh.canonical(text)
 
 
 def _hue_tier(hue: float) -> int:
@@ -140,9 +143,12 @@ def _hue_tier(hue: float) -> int:
 def is_inworld_hud(boxes: list[OcrBox]) -> bool:
     """The room objective line is on screen under the left HUD, so this is the 3D world, not a fullscreen panel
     (the Random Event panel shows only its own "Progress" copy)."""
-    return any(b.cx < 0.32 and 0.18 <= b.cy <= 0.45 and (any(c in (t := _norm(b.text)) for c in INWORLD_OBJECTIVES)
-                                                           or DOOR_OBJECTIVE_RE.search(t.replace(" ", "")))
-               for b in boxes)
+    for b in boxes:
+        if b.cx < 0.32 and 0.18 <= b.cy <= 0.45:
+            text = zh.objective(b.text)
+            if any(c in text for c in INWORLD_OBJECTIVES) or DOOR_OBJECTIVE_RE.search(text.replace(" ", "")):
+                return True
+    return False
 
 
 @dataclass
@@ -171,7 +177,7 @@ class BeaconTarget:
     nx: float
     ny: float
     height_720: int
-    kind: str       # 'blue' | 'red'
+    kind: str       # hourglass, event, reward or checkout marker
 
 
 @dataclass
@@ -245,6 +251,8 @@ class HilbertObservation:
     prompt_count: int = 0
     cards: list[RewardCard] = field(default_factory=list)
     objective: str = ""     # room objective read: 'door' (room done, pick a door), 'target' (interact first), ''
+    reward_ready: bool = False  # the close hint is visible after the reward animation
+    wait_for_read: bool = False  # do not dismiss an ambiguous choice or reward menu
     final_room: bool = False      # the last room's objective (Check Out, Check-In Incentives)
     confirm_enabled: bool = False  # card pick: Confirm lit (a card is selected)
     confirm_visible: bool = False  # card pick: Confirm on screen (read or lit); hidden while the screen closes
@@ -267,7 +275,7 @@ def _crop_icon(rgba: np.ndarray, alpha_thresh: int = 100) -> tuple[np.ndarray, n
 
 
 class HilbertVision:
-    """English-client vision engine for Hilbert's Hotel."""
+    """Bilingual vision engine for Hilbert's Hotel."""
 
     def __init__(self, assets_dir: Path = ASSETS_DIR, use_ocr: bool = True) -> None:
         self.assets_dir = Path(assets_dir)
@@ -275,13 +283,259 @@ class HilbertVision:
         self._use_ocr = use_ocr
         self._door_bank: list[tuple[str, int, np.ndarray, np.ndarray]] = []
         self._load_doors()
+        self._track = None
+        self._tracked_progress = ""
+        self._sweep = 0
+        self._route = None
+        self._grid_cache = None
+
+    @staticmethod
+    def _part(frame, region):
+        h, w = frame.shape[:2]
+        x0, y0, x1, y1 = region
+        return frame[round(y0 * h):round(y1 * h), round(x0 * w):round(x1 * w)]
+
+    def _lines(self, frame, regions):
+        """Read known single-line fields as one batch, without running the text detector."""
+        engine = self._get_ocr()
+        if engine is None:
+            return []
+        images = [np.ascontiguousarray(self._part(frame, region)) for region in regions]
+        try:
+            result = engine.recognize_txt(images)
+        except Exception:
+            # Empty animated fields and older versions both fall back to the regular reader.
+            return []
+        if result is None or not result.txts or len(result.txts) != len(regions):
+            return []
+        return [OcrBox(text.strip(), float(score), (x0 + x1) / 2, (y0 + y1) / 2, x0, y0, x1, y1)
+                for text, score, (x0, y0, x1, y1) in zip(result.txts, result.scores, regions)
+                if text and score >= .70]
+
+    def battle_count(self, frame):
+        """Read the small objective field independently of the exploration progress."""
+        for b in self._lines(frame, [(.039, .233, .156, .271)]):
+            m = re.fullmatch(r"击败所有敌人[:：]?(\d{1,3})/(\d{1,3})", zh.compact(b.text))
+            if m and b.score >= .93:
+                done, total = map(int, m.groups())
+                if 0 <= done <= total and total > 0:
+                    return done, total
+        return None
+
+    def boss_health(self, frame):
+        """Estimate the filled portion of the white bar, excluding the gold stagger gauge."""
+        h, w = frame.shape[:2]
+        if abs(w / h - 16 / 9) > .02:
+            return None
+        labels = self._lines(frame, [(.038, .235, .124, .268), (.038, .233, .156, .271)])
+        titles = {"击败雷可司督察", "击败经理&总监"}
+        if not any(b.score >= .90 and re.sub('[“”"·]', '', zh.compact(b.text)) in titles
+                   for b in labels):
+            return None
+        strip = self._part(frame, (.3492, .0694, .6508, .0771))
+        white = np.median(strip, axis=(0, 2)) > 170
+        edge = int(white.sum())
+        # Reject an obscured or broken bar, including isolated damage flashes.
+        if edge == 0 or np.count_nonzero(~white[:edge]) > len(white) * .025:
+            return None
+        return max(1, round(100 * edge / len(white)))
+
+    def highlighted_purchase(self, frame):
+        """Verify the current interaction row, not the floating shop label or table."""
+        if frame is None:
+            return False
+        for b in self.ocr_region(frame, .532, .404, .732, .650, max_w=490):
+            if b.score < .85 or _norm(b.text) != "purchase" or not (.54 < b.cx < .685):
+                continue
+            # The selected row has two long gold rules. A dim unselected
+            # row and a floating label have neither. Test both at native scale.
+            band = self._part(frame, (.519, b.cy - .038, .622, b.cy + .038))
+            if band.size == 0:
+                continue
+            blue, green, red = cv2.split(band.astype(np.int16))
+            gold = (red > 120) & (green > 100) & (red - blue > 26) & (green - blue > 14) & (red - green < 61)
+            rim = max(1, round(.21 * len(gold)))
+            if min(gold[:rim].mean(axis=1).max(), gold[-rim:].mean(axis=1).max()) > .43:
+                return True
+        return False
+
+    def _quick_panel(self, frame):
+        # Chinese header starts just after the icon. The next control may be well to its right.
+        header = self.ocr_region(frame, .043, .027, .29, .094, max_w=408)
+        title = next((_norm(b.text) for b in header if b.score >= .82 and b.cx < .21
+                      and _norm(b.text) in CARD_KEYWORDS + SHOP_TITLES), None)
+        if title in SHOP_TITLES:
+            # Make sure a modal hasn't covered the store before taking the fast path.
+            button = self.ocr_region(frame, .775, .874, .959, .961, max_w=320)
+            if not any(_norm(b.text) == "purchase" and b.score >= .82 for b in button):
+                return None
+            scan = self.shop_scan(frame, button=button)
+            return HilbertObservation("shop", f"Shop ({len(scan.cards)} cards, vouchers {scan.balance})",
+                                      menu=True, ocr=title, boxes=header + button, shop=scan)
+        if title not in CARD_KEYWORDS:
+            # Only dismiss a reward after BOTH its heading and the finished-animation
+            # prompt are readable. Never infer that a blank overlay is clickable.
+            if getattr(self, "expect_tip", False):
+                fields = self._lines(frame, [(.433, .036, .563, .082), (.445, .803, .56, .848)])
+                if (len(fields) == 2 and min(b.score for b in fields) >= .9
+                        and _norm(fields[0].text) in DISMISS_TITLES
+                        and zh.compact(fields[1].text) in ("点击空白处关闭", "点击任意位置关闭")):
+                    return HilbertObservation("dismiss", "Reward tip", menu=True, reward_ready=True,
+                                              boxes=fields, click_pos=(.50, .86))
+            return None
+        fields = [(cx - .045, .373, cx + .045, .409) for cx in CARD_SLOTS_X]
+        fields.append((.853, .893, .932, .941))
+        values = self._lines(frame, fields)
+        confirm = self._find_button(values, ("confirm",), .86)
+        if not confirm:
+            button = self.ocr_region(frame, .79, .855, .985, .975, max_w=340)
+            confirm = self._find_button(button, ("confirm",), .86)
+            values += button
+        # Missing confirm can mean a popup. Let regular classification check it.
+        if not confirm:
+            return None
+        if "catalyst" in title and sum(bool(LEVEL_RE.search(_norm(b.text))) for b in values) < 3:
+            # Some card layouts print Lv. above the emblem instead of beneath it.
+            values += self.ocr_region(frame, .178, .228, .822, .431, max_w=1030)
+        cards = self.card_scan(frame, values, compact=True)
+        return HilbertObservation("card_select", title, menu=True, ocr=title, boxes=header + values,
+                                  cards=cards, confirm_pos=confirm, confirm_visible=True,
+                                  confirm_enabled=self.confirm_lit(frame))
+
+    @staticmethod
+    def _door_img(frame):
+        small = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
+        return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+
+    def _remember_door(self, frame, hit, boxes):
+        label = next((b for b in boxes if b.cx == hit.nx and b.cy == hit.ny), None)
+        if label is None:
+            return
+        img = self._door_img(frame)
+        x0, x1 = max(0, round(label.x0 * 1280)), min(1280, round(label.x1 * 1280))
+        y0, y1 = max(0, round(label.y0 * 720)), min(720, round(label.y1 * 720))
+        word = img[y0:y1, x0:x1]
+        if 18 <= x1 - x0 <= 225 and 9 <= y1 - y0 <= 55 and word.std() > 22:
+            self._track = (hit.kind, word.copy(), self._door_hud(img), time.monotonic(), hit.nx, hit.ny)
+
+    @staticmethod
+    def _door_hud(img):
+        # Keep the bright strokes of the room number and objective, ignoring the wall
+        # behind the translucent HUD. Require both anchors before reusing a label.
+        def strokes(crop):
+            return cv2.subtract(crop, cv2.GaussianBlur(crop, (9, 9), 2.1))
+        return strokes(img[99:124, 29:87]), strokes(img[193:220, 48:211])
+
+    def _cache_route(self, frame, progress, final):
+        self._route = (self._door_hud(self._door_img(frame)), progress, final, time.monotonic(), 0)
+
+    def _route_from_hud(self, frame, redeem):
+        """Find a distant goal directly from two high-confidence HUD lines.
+        When anything is ambiguous defer to normal OCR and prompt detection.
+        """
+        if frame.shape[1] < 1600 or abs(frame.shape[1] / frame.shape[0] - 16 / 9) > .02:
+            return None
+        lines = self._lines(frame, [(.022, .135, .068, .177), (.035, .262, .173, .299)])
+        if len(lines) != 2 or lines[0].score < .90 or lines[1].score < .92:
+            return None
+        progress = zh.compact(lines[0].text)
+        text = zh.compact(lines[1].text).lstrip(")")
+        if text == "选择一扇门进入下一房间" and re.fullmatch(r"(?:[1-9]|10|11)/12", progress):
+            signs = self._distant_doors(frame)
+            if signs and getattr(self, "leaving_shop", "") != progress:
+                self._cache_route(frame, progress, False)
+                return HilbertObservation("select_door", "Distant door", door=signs[0],
+                                          progress=progress, objective="door", boxes=lines)
+        elif progress == "12/12" and text == "交互后结算本局":
+            beacon = self.final_beacon(frame, redeem, fast=True)
+            if beacon and beacon.kind == "lobby":
+                self._cache_route(frame, progress, True)
+                return HilbertObservation("find_target", "Approaching checkout", progress=progress,
+                                          objective="target", final_room=True, beacon=beacon, boxes=lines)
+        return None
+
+    def _quick_route(self, frame, door_search, redeem):
+        """Only navigate on a recently confirmed, still-visible Chinese objective.
+        Interaction, spending and entering combat always go through fresh classification.
+        """
+        if not self._route or getattr(self, "search_shop", False) or getattr(self, "leaving_shop", ""):
+            return None
+        anchors, progress, final, stamp, steps = self._route
+        self._route = None
+        if final == door_search or time.monotonic() - stamp > 3.0 or steps >= 4:
+            return None
+        for old, cur in zip(anchors, self._door_hud(self._door_img(frame))):
+            if old.std() < 8 or cv2.matchTemplate(old, cur[5:-5, 5:-5], cv2.TM_CCOEFF_NORMED).max() < .70:
+                return None
+        if final:
+            if getattr(self, "near_checkout", False):
+                return None
+            marker = self.final_beacon(frame, redeem, fast=True)
+            if marker is None and steps >= 2:
+                return None
+            if marker and marker.kind != "lobby":
+                return None
+            obs = HilbertObservation("find_target", "Scanning for checkout", progress=progress,
+                                     objective="target", final_room=True, beacon=marker)
+        else:
+            hits = self._distant_doors(frame)
+            if not hits and (steps >= 2 or getattr(self, "approaching_door", False)):
+                return None
+            obs = HilbertObservation("select_door", "Approaching sign" if hits else "Scanning for sign",
+                                     objective="door", progress=progress, door=hits[0] if hits else None)
+        self._route = (anchors, progress, final, stamp, steps + 1)
+        return obs
+
+    def _follow_door(self, frame):
+        if self._track is None:
+            return None
+        kind, word, anchors, start, prior, prev_y = self._track
+        self._track = None
+        if time.monotonic() - start > 3.0 or getattr(self, "search_shop", False):
+            return None
+        img = self._door_img(frame)
+        for sample, old in zip(self._door_hud(img), anchors):
+            # The overlay itself drifts by a couple of pixels during movement.
+            if old.std() < 8 or cv2.matchTemplate(old, sample[5:-5, 5:-5], cv2.TM_CCOEFF_NORMED).max() < .72:
+                return None
+        left = max(0, round(1280 * min(prior, .42)) - 148)
+        right = min(1280, round(1280 * max(prior, .5)) + 148)
+        top = max(0, round(prev_y * 720) - 142)
+        area = img[top:min(720, round(prev_y * 720) + 82), left:right]
+        peaks = []
+        for scale in (1., 1.10, .93, 1.22, 1.37):
+            patch = cv2.resize(word, None, fx=scale, fy=scale)
+            h, w = patch.shape
+            if h > area.shape[0] or w > area.shape[1]:
+                continue
+            scores = cv2.matchTemplate(area, patch, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (x, y) = cv2.minMaxLoc(scores)
+            if score < .81:
+                continue
+            scores[max(0, y - 10):y + 11, max(0, x - 15):x + 16] = 0
+            nx, ny = (left + x + w / 2) / 1280, (top + y + h / 2) / 720
+            peaks.append((score, nx, ny, float(scores.max())))
+        if not peaks:
+            return None
+        corr, nx, ny, alternate = max(peaks)
+        if alternate > corr - .052 or any(
+                score > corr - .052 and (abs(nx - x) > .025 or abs(ny - y) > .035)
+                for score, x, y, _ in peaks):
+            return None
+        self._track = (kind, word, anchors, start, nx, ny)
+        return HilbertObservation("select_door", "Tracking door", door=DoorTarget(kind, nx, ny, corr, 0),
+                                  objective="door", progress=self._tracked_progress)
 
     def _get_ocr(self):
         if not self._use_ocr:
             return None
         if self._ocr is None:
             from rapidocr import RapidOCR
-            self._ocr = RapidOCR(params={"Global.use_cls": False, "Det.limit_type": "max"})
+            self._ocr = RapidOCR(params={
+                "Global.use_cls": False, "Det.limit_type": "max", "Det.limit_side_len": 1280,
+                "EngineConfig.onnxruntime.intra_op_num_threads": 3,
+                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+            })
         return self._ocr
 
     def _load_doors(self) -> None:
@@ -329,15 +583,17 @@ class HilbertVision:
         if not res or not getattr(res, "txts", None):
             return []
         out: list[OcrBox] = []
-        inv = 1.0 / scale
+        # Use the exact per-axis resize factors, including rounding of small crops.
+        inv_x = (px1 - px0) / crop.shape[1]
+        inv_y = (py1 - py0) / crop.shape[0]
         boxes_arr = res.boxes if res.boxes is not None else []
         txts = res.txts or []
         scores = res.scores if res.scores is not None else [1.0] * len(txts)
         for pts, txt, conf in zip(boxes_arr, txts, scores):
             if not txt or float(conf) < 0.55:
                 continue
-            xs = [float(p[0]) * inv + px0 for p in pts]
-            ys = [float(p[1]) * inv + py0 for p in pts]
+            xs = [float(p[0]) * inv_x + px0 for p in pts]
+            ys = [float(p[1]) * inv_y + py0 for p in pts]
             x0, x1 = min(xs) / w, max(xs) / w
             y0, y1 = min(ys) / h, max(ys) / h
             out.append(OcrBox(str(txt).strip(), float(conf), (x0 + x1) * 0.5, (y0 + y1) * 0.5, x0, y0, x1, y1))
@@ -391,28 +647,188 @@ class HilbertVision:
         dedup.sort(key=lambda d: (prio.index(d.kind) if d.kind in prio else 9, -d.score))
         return dedup
 
+    def _continuity(self, doors):
+        # The moving camera recentres the selected marker. A similar marker at the
+        # other end of the wall must not win on a tiny OCR score difference.
+        preferred = getattr(self, "preferred_sign", None)
+        if not preferred or not doors or doors[0].kind == "boss":
+            return doors
+        stable = [d for d in doors if d.kind == preferred and abs(d.nx - .43) < .16]
+        if stable:
+            target = min(stable, key=lambda d: abs(d.nx - .43) - .11 * d.score)
+            return [target] + [d for d in doors if d is not target]
+        # A fresh full read is better than committing to a different, distant sign.
+        return [] if abs(doors[0].nx - .43) > .235 else doors
+
+    def _distant_doors(self, frame):
+        """Collect small shop and battle signs that disappear in a panoramic text pass."""
+        if not hasattr(self, "_small_signs"):
+            self._small_signs = []
+            for name in ("h-hard", "h-fight", "h-shop", "h-boss"):
+                path = TEMPLATE_DIR / (name + ".png")
+                if path.is_file():
+                    patch = cv2.imread(str(path))
+                    if patch is not None:
+                        for size in (.76, .88, 1., 1.15, 1.32, 1.55, 1.85):
+                            kernel = cv2.resize(patch, None, fx=size * .5, fy=size * .5, interpolation=cv2.INTER_AREA)
+                            kind = {"h-shop": "shop", "h-boss": "boss"}.get(name, "battle")
+                            self._small_signs.append((kind, kernel, cv2.cvtColor(kernel, cv2.COLOR_BGR2GRAY)))
+        if not self._small_signs:
+            return []
+        img = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
+        area = img[105:350, :]
+        candidates = []
+        gray = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY)
+        for kind, kernel, mono in self._small_signs:
+            _, rough, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(gray, mono, cv2.TM_CCOEFF_NORMED))
+            if rough < .72:
+                continue
+            tile = area[y:y + mono.shape[0], x:x + mono.shape[1]]
+            confidence = float(cv2.matchTemplate(tile, kernel, cv2.TM_CCOEFF_NORMED)[0, 0])
+            if confidence > .80:
+                nx, ny = (x + kernel.shape[1] * .5) / 1280, (105 + y + kernel.shape[0] * .5) / 720
+                cx, base = round(nx * 1280), 105 + y + kernel.shape[0]
+                caption = img[base:base + 2 * kernel.shape[0], max(0, cx - 21):cx + 22]
+                if not (nx < .088 and ny < .317) and (caption.min(axis=2) > 130).sum() >= 6:
+                    candidates.append(DoorTarget(kind, nx, ny + kernel.shape[0] * 1.05 / 720, confidence, kernel.shape[0]))
+        return self._continuity(sorted(candidates, key=lambda t: (DOOR_PRIORITY_SAFE.index(t.kind), -t.score)))
+
     def find_door_labels(self, frame_bgr: np.ndarray, prefer_safe: bool = True) -> tuple[list[DoorTarget], list[OcrBox]]:
-        """Room doors by their floating English label ("Combat", "Supplies Shop"...), best first, plus the OCR boxes
+        """Room doors by their floating room label ("Combat", "Supplies Shop"...), best first, plus the OCR boxes
         (each text once; the left tile also reads the left HUD, so a cleared room needs no other OCR).
 
         A box cut by a tile's inner edge is dropped, the other tile has it whole: the hourglass's "Start Battle" read
         as "t Battle" was taken for a battle door (18:56)."""
         boxes: list[OcrBox] = []
-        for tx0, tx1 in DOOR_TILES:
-            for b in self.ocr_region(frame_bgr, tx0, DOOR_Y0, tx1, DOOR_Y1, max_w=736):
+        # Alternate a single overview with detailed overlapping reads for small/distant text.
+        self._sweep += 1
+        detail = self._sweep % 3 == 0
+        for tx0, tx1 in (DOOR_TILES if detail else ((0., 1.),)):
+            for b in self.ocr_region(frame_bgr, tx0, DOOR_Y0, tx1, DOOR_Y1, max_w=850 if detail else 1200):
                 cut = (tx0 > 0 and b.x0 < tx0 + 0.005) or (tx1 < 1 and b.x1 > tx1 - 0.005)
                 if not cut and not any(abs(b.cx - k.cx) < 0.03 and abs(b.cy - k.cy) < 0.015 for k in boxes):
                     boxes.append(b)
         hits: list[DoorTarget] = []
         for b in boxes:
-            if b.cx < 0.24 and b.cy < 0.31:  # left HUD; a door label below it (x 0.05, y 0.33) counts
+            if b.cx < 0.24 and b.cy < 0.31 and not (b.cx > .12 and zh.door(b.text) and b.score >= .9):  # left HUD; a door label below it (x 0.05, y 0.33) counts
+                continue
+            if zh.has_han(b.text):
+                kind = zh.door(b.text)
+                if kind and b.score >= .68:
+                    hits.append(DoorTarget(kind, b.cx, b.cy, b.score, 0))
                 continue
             m = difflib.get_close_matches(_norm(b.text).strip(" .").replace(" ", ""), DOOR_LABELS, n=1, cutoff=0.8)
             if m:
                 hits.append(DoorTarget(DOOR_LABELS[m[0]], b.cx, b.cy, b.score, 0))
         prio = DOOR_PRIORITY_SAFE if prefer_safe else DOOR_PRIORITY_ALL
-        hits.sort(key=lambda d: (prio.index(d.kind), -d.score))
-        return hits, boxes
+        # Among equally reliable readings prefer the door on our walking line.
+        hits.sort(key=lambda d: (prio.index(d.kind), -int(d.score * 10), abs(d.nx - .44), -d.score))
+        return self._continuity(hits), boxes
+
+    def _final_sign(self, small, redeem):
+        """Match exit and gift pictograms with a luminous caption. Blue walls alone
+        cannot be navigation targets. A fresh F row is still required for any action."""
+        if not hasattr(self, "_final_templates"):
+            self._final_templates = {}
+            for kind in ("gift", "exit"):
+                path = TEMPLATE_DIR / ("h-" + kind + ".png")
+                if not path.is_file():
+                    continue
+                ref = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+                if ref is not None:
+                    self._final_templates[kind] = [
+                        cv2.resize(ref, (round(ref.shape[1] * h / ref.shape[0]), h), interpolation=cv2.INTER_AREA)
+                        for h in (10, 12, 14, 16, 18, 20, 22, 24, 27, 30, 34, 38, 44, 50, 56)]
+        gray = cv2.cvtColor(small[:468], cv2.COLOR_BGR2GRAY)
+        for kind in (("gift", "exit") if redeem else ("exit",)):
+            best = None
+            for t in self._final_templates.get(kind, ()):
+                _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(gray[:375], t, cv2.TM_CCOEFF_NORMED))
+                if score < .803 or (best and score <= best[0]):
+                    continue
+                h, w = t.shape
+                cx = x + w // 2
+                caption = gray[y + h:y + 2 * h + 4, max(0, cx - 2 * h):cx + 2 * h]
+                if y < 6 or (caption > 152).sum() < max(10, h * h * .09):
+                    continue
+                best = score, cx, y, h
+            if best:
+                _, cx, y, h = best
+                if kind == "gift":
+                    if h < 24:
+                        return BeaconTarget(cx / 1280, y / 720, round(3.65 * h), "lobby")
+                    return BeaconTarget(cx / 1280, y / 720, round(1.38 * h), "reward")
+                if redeem and h >= 33:
+                    continue
+                if h < 28 or redeem:
+                    return BeaconTarget(min(.965, (cx + (5.15 * h if redeem else 0)) / 1280),
+                                        y / 720, round(3.65 * h), "lobby")
+                return BeaconTarget(cx / 1280, y / 720, round(3.8 * h), "exit")
+        return None
+
+    def final_beacon(self, frame, redeem, fast=False):
+        """In the last room a low blue chest and a tall blue exit have separate nameplates.
+        Use the floating labels ONLY for steering. Interaction still needs a fresh F row.
+        """
+        small = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
+        sign = self._final_sign(small, redeem)
+        if sign or fast:
+            return sign
+        hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, (102, 30, 94), (132, 210, 255))
+        mask[:65] = 0
+        mask[555:] = 0
+        mask[:, :65] = 0
+        mask[:, 1215:] = 0
+        merged = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+        _, _, stats, _ = cv2.connectedComponentsWithStats(merged, connectivity=8)
+        candidates = []
+        for x, y, width, height, area in stats[1:]:
+            if area < 160 or width < 18 or height < 10 or width > 295 or height > 450:
+                continue
+            nx = (x + width * .5) / 1280
+            ratio = width / height
+            if not (.09 < nx < .94) or not ((1.15 < ratio < 4.8) if redeem else (.26 < ratio < .93)):
+                continue
+            if area < .32 * width * height:
+                continue
+            candidates.append((int(area), nx, y / 720, height))
+        for area, nx, ny, height in sorted(candidates, reverse=True)[:3]:
+            # Nameplate immediately above the hologram. The left HUD also mentions rewards.
+            boxes = self.ocr_region(frame, max(0, nx - .107), max(0, ny - min(.35, .14 + height / 720 * .90)), min(1, nx + .107), min(.79, ny + .045), max_w=540)
+            for b in boxes:
+                if abs(b.cx - nx) > .054 or b.cy > ny + .02:
+                    continue
+                key = zh.compact(b.text)
+                if redeem and ("住宿" in key or "incentives" in _norm(b.text)):
+                    return BeaconTarget(nx, ny, height, "reward")
+                if not redeem and ("退房" in key or "check out" in _norm(b.text)):
+                    return BeaconTarget(nx, ny, height, "exit")
+        return None
+
+    def _crimson_glass(self, frame):
+        """A large red hourglass can extend past the top of the screen's label area."""
+        if not hasattr(self, "_glass_bank"):
+            self._glass_bank = []
+            path = TEMPLATE_DIR / "h-glass.png"
+            if path.is_file():
+                sample = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+                if sample is not None:
+                    for h in (80, 90, 100, 112, 126, 140, 152, 168, 188, 210, 235):
+                        self._glass_bank.append(cv2.resize(sample, (round(h * .585), h), interpolation=cv2.INTER_AREA))
+        small = cv2.resize(frame, (640, 360), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        best = None
+        for needle in self._glass_bank:
+            _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(gray, needle, cv2.TM_CCOEFF_NORMED))
+            if score < .61 or (best and score <= best[0]):
+                continue
+            h, w = needle.shape
+            b, g, r = cv2.split(small[y:y + h, x:x + w].astype(np.int16))
+            pink = ((r >= 165) & (r - b > 32) & (b > 85) & (b >= g - 4) & (r - g >= 45))
+            if min(pink[:h // 2].mean(), pink[h // 2:].mean()) > .12:
+                best = score, BeaconTarget((x + w / 2) / 640, (y + h / 2) / 360, h * 2, "crimson")
+        return best[1] if best else None
 
     def find_hourglass_beacon(self, frame_720: np.ndarray) -> BeaconTarget | None:
         """Locate the glowing blue or crimson combat-start hourglass in the center 3D room."""
@@ -450,12 +866,25 @@ class HilbertVision:
                     best = (rank, BeaconTarget(cx, cy, bh, kind))
         return best[1] if best else None
 
-    def shop_scan(self, frame_bgr: np.ndarray) -> ShopScan:
+    def shop_scan(self, frame_bgr: np.ndarray, button=None) -> ShopScan:
         """Voucher balance, the visible item cards (price, quality, Sold Out), and the buy button's state."""
         h, w = frame_bgr.shape[:2]
-        # Two overlapping tiles (one wide crop gets shrunk and loses prices); keep the longer copy of overlap duplicates.
-        raw = (self.ocr_region(frame_bgr, 0.0, 0.08, 0.37, 0.98, max_w=736)
-               + self.ocr_region(frame_bgr, 0.33, 0.08, 0.72, 0.98, max_w=736))
+        # Cache only a visually unchanged list. Balance, current price and button stay live.
+        grid_img = self._part(frame_bgr, (.01, .10, .68, .956))
+        thumb = cv2.resize(cv2.cvtColor(grid_img, cv2.COLOR_BGR2GRAY), (388, 260), interpolation=cv2.INTER_AREA)
+        cached = self._grid_cache
+        raw = None
+        if cached and time.monotonic() - cached[0] < 4.0:
+            delta = cv2.absdiff(thumb, cached[1])
+            if delta.mean() < 1.3 and np.count_nonzero(delta > 38) < 145:
+                raw = cached[2]
+        if raw is None:
+            raw = self.ocr_region(frame_bgr, .005, .083, .695, .975, max_w=931)
+            # Keep small or unusual price labels readable if the single pass missed them.
+            if not any(PRICE_RE.fullmatch(b.text.strip()) for b in raw):
+                raw = (self.ocr_region(frame_bgr, 0, .08, .37, .98, max_w=880)
+                       + self.ocr_region(frame_bgr, .33, .08, .72, .98, max_w=880))
+            self._grid_cache = time.monotonic(), thumb, raw
         grid: list[OcrBox] = []
         for b in sorted(raw, key=lambda b: -len(b.text)):
             if not any(abs(b.cx - k.cx) < 0.02 and abs(b.cy - k.cy) < 0.012 for k in grid):
@@ -479,10 +908,11 @@ class HilbertVision:
             price = int(m.group(1))
             ny = p.cy - CARD_CLICK_DY
             cards.append(ShopCard(name or f"#{price}@{p.cx:.2f},{ny:.2f}", price, tier, lv, sold, p.cx, ny))
-        top = self.ocr_region(frame_bgr, 0.80, 0.0, 0.95, 0.11)
+        top = self.ocr_region(frame_bgr, .843, .019, .927, .094, max_w=216)
         balance = next((int(x.group(1)) for b in top if 0.84 < b.cx < 0.92
                         and (x := re.fullmatch(r"(\d{1,6})\D{0,2}", b.text.strip()))), None)
-        right = self.ocr_region(frame_bgr, 0.70, 0.74, 1.0, 0.98)
+        right = (self.ocr_region(frame_bgr, .76, .79, .966, .879, max_w=320) + button
+                 if button else self.ocr_region(frame_bgr, .70, .74, 1., .98, max_w=484))
         sel = next((int(x.group(1)) for b in right if b.cy < 0.885 and (x := PRICE_RE.fullmatch(b.text.strip()))), None)
         buy = next(((b.cx, b.cy) for b in right if b.cy >= 0.86 and _norm(b.text).strip(" .") in ("purchase", "confirm")),
                    None)
@@ -492,7 +922,7 @@ class HilbertVision:
             enabled = patch.size > 0 and float(patch.mean()) > 120
         return ShopScan(balance, cards, sel, buy, enabled)
 
-    def card_scan(self, frame_bgr: np.ndarray, seen: list[OcrBox] = ()) -> list[RewardCard]:
+    def card_scan(self, frame_bgr: np.ndarray, seen: list[OcrBox] = (), compact=False) -> list[RewardCard]:
         """Quality and catalyst level of the three reward cards (keys 1/2/3, left to right).
 
         Quality: the most common quality hue among bright, saturated pixels of the card (same glow hues as the Store).
@@ -500,16 +930,16 @@ class HilbertVision:
         falls back to key 1 when a pick does not take. Upgrade once a real 2-card frame is captured."""
         h, w = frame_bgr.shape[:2]
         hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
-        boxes = (self.ocr_region(frame_bgr, 0.15, CARD_Y0 - 0.06, 0.52, CARD_Y1 + 0.06, max_w=736)
-                 + self.ocr_region(frame_bgr, 0.48, CARD_Y0 - 0.06, 0.85, CARD_Y1 + 0.06, max_w=736) + list(seen))
+        boxes = list(seen)
+        if not compact and sum(bool(LEVEL_RE.search(_norm(b.text))) for b in boxes) < 3:
+            boxes += self.ocr_region(frame_bgr, .15, .276, .85, .448, max_w=1152)
         out: list[RewardCard] = []
         for slot, cx in enumerate(CARD_SLOTS_X, 1):
             px = hsv[int(CARD_Y0 * h):int(CARD_Y1 * h), int((cx - CARD_HALF_W) * w):int((cx + CARD_HALF_W) * w)].reshape(-1, 3)
             lit = px[(px[:, 1] > 90) & (px[:, 2] > 110)]
-            counts = {t: 0 for t in (4, 3, 2)}
-            for t in map(_hue_tier, lit[:, 0].astype(float)):
-                if t in counts:
-                    counts[t] += 1
+            hue = lit[:, 0]
+            counts = {tier: int(np.count_nonzero((hue >= lo) & (hue < hi)))
+                      for tier, lo, hi in ((4, 10, 35), (3, 122, 165), (2, 90, 122))}
             tier = max(counts, key=counts.get)
             tier = tier if counts[tier] >= 0.015 * max(1, len(px)) else 1
             # "Lv. 1 > Lv. 2" (an upgrade): the level after the pick, the larger one.
@@ -552,12 +982,36 @@ class HilbertVision:
         (they cover the left HUD too) and the F prompts, and never run the hourglass finder.
         redeem: the runner wants the last room's Check-In Incentives: its F prompt comes first and "Check Out" is not
         taken meanwhile. Off: the Check-In Incentives prompt is never taken."""
+        if door_search and not cursor_visible:
+            tracked = self._follow_door(frame_bgr)
+            if tracked:
+                return tracked
+        else:
+            self._track = None
+        if cursor_visible or getattr(self, "fighting", False):
+            self._route = None
+        elif self._route:
+            quick = self._quick_route(frame_bgr, door_search, redeem)
+            if quick:
+                return quick
+        if (not cursor_visible and not getattr(self, "fighting", False)
+                and not getattr(self, "search_shop", False) and not getattr(self, "near_checkout", False)
+                and not door_search):
+            early = self._route_from_hud(frame_bgr, redeem)
+            if early:
+                return early
+        if cursor_visible or (not door_search and not getattr(self, "fighting", False)):
+            panel = self._quick_panel(frame_bgr)
+            if panel:
+                return panel
         if cursor_visible:
             obs = self._classify_menu(frame_bgr)
             # The cursor also shows in the world after focus comes back to the game: the room objective decides.
             # Its own crop, as the whole frame gets too small for that line (real close-up frame). "shop" too: the
             # clerk's "Purchase" prompt is a shop keyword.
-            if (obs.state not in ("unknown", "event", "shop")
+            if obs.wait_for_read:
+                return obs
+            if (obs.state not in ("unknown", "event", "shop", "entrance")
                     or not is_inworld_hud(self.ocr_region(frame_bgr, 0.0, 0.10, 0.32, 0.40))):
                 return obs
             world = self._classify_world(frame_bgr, prefer_safe_doors, shop_prompt, door_search, redeem)
@@ -568,6 +1022,14 @@ class HilbertVision:
     def _classify_menu(self, frame_bgr: np.ndarray) -> HilbertObservation:
         # Whole frame: the screen titles sit in the top-left corner ("Store", "Catalyst Shop", "Select Catalysts").
         boxes = self.ocr_region(frame_bgr, 0.0, 0.0, 1.0, 1.0, max_w=1280)
+        # A 1440p frame downsampled as one image can lose the short title.
+        # Read only the header at native scale when the overview did not recognize it.
+        if frame_bgr.shape[1] >= 1920 and not any(
+                b.cy < .17 and (_norm(b.text) in CARD_KEYWORDS + SHOP_TITLES + DISMISS_TITLES)
+                for b in boxes):
+            for extra in self.ocr_region(frame_bgr, 0, 0, .44, .155, max_w=1200):
+                if zh.has_han(extra.text) and _norm(extra.text) in CARD_KEYWORDS + SHOP_TITLES + DISMISS_TITLES + SETTLE_TITLES + SHOP_KEYWORDS:
+                    boxes.append(extra)
         texts = [_norm(b.text).strip(" .") for b in boxes]
         joined = " | ".join(texts)
 
@@ -577,16 +1039,46 @@ class HilbertVision:
         def obs(state: str, detail: str, **kw) -> HilbertObservation:
             return HilbertObservation(state, detail, menu=True, ocr=joined[:160], boxes=boxes, **kw)
 
+        chinese = any(zh.has_han(b.text) for b in boxes)
+        cn_text = " ".join(zh.compact(b.text) for b in boxes)
+        if chinese and re.search(r"精力补充|补充精力|精力不足|兑换次数|兑换精力|恢复精力", cn_text.replace(" ", "")):
+            return obs("stamina_topup", "Closing the Vitality top-up")
+        if (chinese and "已获得" in cn_text and "点击空白区域关闭" in cn_text
+                and not any(t in SETTLE_TITLES for t in texts)):
+            return obs("dismiss", "Reward tip", reward_ready=True, click_pos=(.50, .918))
+        if chinese and ("extend stay" in texts or "check in" in texts or
+                        ("希尔伯特旅馆" in cn_text and "规则说明" in cn_text and not has(CARD_KEYWORDS))):
+            return obs("entrance", "Check in or extend your stay manually", wait_for_read=True)
+        if chinese and "是否结算" in cn_text:
+            return obs("tally_confirm", "Cancelling early check-out")
+        if chinese and ("leave for now" in texts or "end and tally" in texts):
+            return obs("pause_menu", "Closing the pause menu")
+        if chinese and "住宿激励" in cn_text and any(
+                t in ("claim (1x)", "claim (2x)", "give up") for t in texts):
+            # Never guess a multiplier from ordering, or mistake the generic Confirm for a claim.
+            def cn_button(key):
+                matches = [(b.cx, b.cy) for b, t in zip(boxes, texts)
+                           if t == key and b.cy >= .48 and b.score >= .80]
+                return matches[0] if len(matches) == 1 else None
+            one, two = cn_button("claim (1x)"), cn_button("claim (2x)")
+            if not (one or two):
+                return obs("unknown", "Reading reward options", wait_for_read=True)
+            return obs("redeem_popup", "Check-In Incentives", give_up_pos=cn_button("give up"),
+                       claim_1x_pos=one, claim_2x_pos=two)
+
+        if chinese and ("单倍领取" in cn_text or "双倍领取" in cn_text or "消耗精力获得住宿激励" in cn_text):
+            return obs("unknown", "Reading Check-In Incentives", wait_for_read=True)
+
         # The Vitality top-up spends items: recognised first, so it is only ever closed.
         if any(k in joined for k in STAMINA_KEYWORDS) and not has(EVENT_KEYWORDS) and not any(t in SHOP_TITLES for t in texts):
             return obs("stamina_topup", "Vitality top-up (closing, never confirmed)")
-        if "incentives" in joined and has(REDEEM_KEYWORDS) and not has(("finish & check out", "extend stay")):
+        if "住宿激励" not in cn_text and "incentives" in joined and has(REDEEM_KEYWORDS) and not has(("finish & check out", "extend stay")):
             claims: dict[int, tuple[float, float]] = {}
             cl = sorted((b for b, t in zip(boxes, texts) if t.startswith("claim")), key=lambda b: b.cx)
             for i, b in enumerate(cl):  # left to right: 1x, 2x; the multiplier when OCR read it
                 m = CLAIM_RE.match(_norm(b.text))
                 claims.setdefault(int(m.group(1)) if m and m.group(1) in ("1", "2") else i + 1, (b.cx, b.cy))
-            give_up = next(((b.cx, b.cy) for b, t in zip(boxes, texts) if "give up" in t), None)
+            give_up = next(((b.cx, b.cy) for b, t in zip(boxes, texts) if t.replace(" ", "") == "giveup"), None)
             free = FREE_RE.search(joined)
             return obs("redeem_popup", f"Check-In Incentives (claims {sorted(claims)}, free {free.group(1) if free else '?'})",
                        give_up_pos=give_up, claim_1x_pos=claims.get(1), claim_2x_pos=claims.get(2))
@@ -595,14 +1087,15 @@ class HilbertVision:
         tip_title = any(t in DISMISS_TITLES for b, t in zip(boxes, texts) if b.cy < 0.15)
         if (has(DISMISS_KEYWORDS) or tip_title) and not settle:
             return obs("dismiss", "Reward tip", click_pos=(0.50, 0.86))
-        if any(t in SHOP_TITLES for t in texts) or has(SHOP_KEYWORDS):
+        if (any(t in SHOP_TITLES for t in texts) or has(SHOP_KEYWORDS)) and not (
+                chinese and (settle or has(CARD_KEYWORDS))):
             scan = self.shop_scan(frame_bgr)
             return obs("shop", f"Shop ({len(scan.cards)} cards, vouchers {scan.balance})", shop=scan)
         if settle:
             return obs("settlement", "Results screen", confirm_pos=self._find_button(boxes, ("exit",)))
-        if has(ENTRANCE_KEYWORDS):
+        if has(ENTRANCE_KEYWORDS) and not (chinese and (has(CARD_KEYWORDS) or has(EVENT_KEYWORDS))):
             return obs("entrance", "Hotel lobby panel: Check In / Extend Stay yourself")
-        if has(TALLY_KEYWORDS):
+        if has(TALLY_KEYWORDS) and not (chinese and has(CARD_KEYWORDS)):
             return obs("tally_confirm", "Tally popup (cancelling)")
         if has(PAUSE_KEYWORDS):
             return obs("pause_menu", "Pause menu (closing)")
@@ -614,14 +1107,17 @@ class HilbertVision:
                 f"{c.slot}={TIER_NAMES[c.tier]}{f'/Lv{c.level}' if c.level else ''}" for c in cards)
                 + (" [Confirm lit]" if lit else " [Confirm off]" if confirm else " [Confirm hidden]"),
                 confirm_pos=confirm, cards=cards, confirm_enabled=lit, confirm_visible=lit or confirm is not None)
+        if chinese and any(t in cn_text for t in ("催化剂选择", "纪念品选择", "礼宾卡选择", "仿生品选择")):
+            return obs("unknown", "Reading card choices", wait_for_read=True)
         if has(EVENT_KEYWORDS) or "progress" in texts:
             # Random Event panel (UMG_WP_AdventurePanel_V2): options in List_Select, a column centred at about
             # (0.78, 0.52); the dialogue (SizeBox 308 px) at the bottom centre, y 0.79..0.94; Btn_Click covers the whole
             # screen and advances the dialogue. Pick the topmost option, else click the dialogue box.
             opts = sorted(
                 (b for b, t in zip(boxes, texts)
-                 if 0.60 <= b.cx <= 0.97 and 0.22 <= b.cy <= 0.80 and len(t) >= 4 and any(c.isalpha() for c in t)
-                 and t not in ("progress", "continue") and not any(f in t for f in FORBIDDEN_BUTTONS)),
+                 if 0.60 <= b.cx <= 0.97 and 0.22 <= b.cy <= 0.80 and len(t) >= (2 if zh.has_han(b.text) else 4) and any(c.isalpha() for c in t)
+                 and t not in ("progress", "continue", "confirm", "cancel", "exit") and not any(f in t for f in FORBIDDEN_BUTTONS)
+                 and not re.search(r"精力补充|消耗精力|退房|结算|购买|刷新|兑换|放弃|领取|充值|登记入住", b.text)),
                 key=lambda b: b.cy,
             )
             pick = (opts[0].cx, opts[0].cy) if opts else EVENT_DIALOGUE_XY
@@ -640,19 +1136,31 @@ class HilbertVision:
             top_boxes, top_txt = [], ""
             obj_boxes = [b for b in label_boxes if b.cx < 0.32 and 0.10 <= b.cy <= 0.40]
         else:
-            top_boxes = self.ocr_region(frame_bgr, 0.30, 0.0, 0.70, 0.26)
-            top_txt = _norm(" ".join(b.text for b in top_boxes))
+            top_boxes = self.ocr_region(frame_bgr, .30, 0, .70, .26, max_w=628)
+            top_txt = zh.objective(" ".join(b.text for b in top_boxes))
             timer = TIMER_RE.search(top_txt)
             if timer or any(c in top_txt for c in HORDE_CUES):
                 return HilbertObservation("battle", f"Timed battle ({timer.group(0) if timer else 'horde'})",
                                           ocr=top_txt[:80], boxes=top_boxes)
-            obj_boxes = self.ocr_region(frame_bgr, 0.0, 0.10, 0.32, 0.40)
-        obj_txt = _norm(" ".join(b.text for b in obj_boxes))
+            obj_boxes = self.ocr_region(frame_bgr, 0., .10, .32, .40, max_w=580)
+        obj_txt = zh.objective(" ".join(b.text for b in obj_boxes))
+        obj_txt = re.sub(r"\binteroct\b", "interact", obj_txt)
+        obj_txt = re.sub(r"\bbonus challeng\b", "bonus challenge", obj_txt)
         if OBJECTIVE_RE.search(obj_txt):
             return HilbertObservation("battle", f"Combat ({obj_txt[:40]})", ocr=obj_txt[:80], boxes=obj_boxes)
 
-        inter_boxes = self.ocr_region(frame_bgr, 0.45, 0.40, 0.80, 0.68) if not door_search or shop_prompt else []
-        inter_txt = _norm(" ".join(b.text for b in inter_boxes))
+        # Door tiles already include the middle of the screen. Only rescan the interaction
+        # panel when the objective changes or we are close to a shop / last-room NPC.
+        simple_door = door_search and DOOR_OBJECTIVE_RE.search(obj_txt.replace(" ", "")) and not any(
+            c in obj_txt for c in TARGET_OBJECTIVES)
+        if simple_door and self._sweep % 3 and not getattr(self, "search_shop", False):
+            inter_boxes = [b for b in label_boxes if .45 <= b.cx <= .80 and .40 <= b.cy <= .62]
+        else:
+            inter_boxes = self.ocr_region(frame_bgr, .45, .40, .80, .68, max_w=622)
+
+        # Only merge neighbouring fragments of the same recognized action, never two rows.
+        inter_boxes = zh.merge_rows(inter_boxes)
+        inter_txt = " ".join(_norm(b.text) for b in inter_boxes)
         boxes = top_boxes + obj_boxes + inter_boxes
         pm = PROGRESS_RE.search(obj_txt)
         progress = f"{pm.group(1)}/{pm.group(2)}" if pm else ""
@@ -661,9 +1169,26 @@ class HilbertVision:
         # the top row is selected whenever the list opens, F runs the selected row, each wheel notch moves one row.
         rows = sorted((b for b in inter_boxes if any(p in _norm(b.text) for p in ALL_PROMPTS)), key=lambda b: b.cy)
         final = any(c in obj_txt for c in FINISH_CUES)
+        # Intermediate elite rooms can also offer a Vitality chest. Only use the setting
+        # at the actual end of the stay, never at an optional mid-route chest.
+        if pm and int(pm[1]) < int(pm[2]) and not any(t in obj_txt for t in ("结算本局", "额外挑战", "tally the results")):
+            final = False
+        if not final:
+            redeem = False
         labels = (REDEEM_PROMPT,) + tuple(p for p in PROMPT_LABELS if p != "check out") if redeem else PROMPT_LABELS
         wanted = labels + (("purchase",) if shop_prompt else ()) + (("restore hp",) if HEAL_OBJECTIVE in obj_txt else ())
         for kw in wanted:
+            if kw == "purchase" and not any(
+                    .51 < b.cx < .755 and .418 < b.cy < .653 and b.score >= .77
+                    and _norm(b.text) == "purchase" for b in rows):
+                continue
+            if kw == "claim rewards" and not redeem and ("消耗精力" in obj_txt or final):
+                continue
+            if final and kw in ("claim rewards", "incentives", "check out") and not any(
+                .515 < b.cx < .746 and .437 < b.cy < (.634 if zh.has_han(b.text) else .67)
+                and kw in _norm(b.text) for b in rows
+            ):
+                continue
             i = next((i for i, b in enumerate(rows) if kw in _norm(b.text)), 0 if kw in inter_txt else None)
             if i is not None:  # 0 when the label was split over two OCR boxes
                 return HilbertObservation("start_prompt", f"Interact: {kw} (row {i + 1}/{len(rows)})", interact_label=kw,
@@ -673,7 +1198,8 @@ class HilbertVision:
         # "Interact with the target..." wants the hourglass (the doors stay locked until then); "Select a room door
         # to enter." wants a door and never the hourglass finder, which lights up on the glowing floor and thresholds.
         # A rest room ("Interact to heal.") or the last room ("Interact to finish this run ...") wants its NPC.
-        target_mode = any(c in obj_txt for c in TARGET_OBJECTIVES)
+        target_mode = (any(c in obj_txt for c in TARGET_OBJECTIVES)
+                       or bool(re.search(r"interact with the", obj_txt)))
         npc = HEAL_OBJECTIVE if HEAL_OBJECTIVE in obj_txt else "finish" if final else ""
         door_mode = not target_mode and bool(DOOR_OBJECTIVE_RE.search(obj_txt.replace(" ", "")))
         objective = "target" if target_mode else "door" if door_mode else ""
@@ -685,16 +1211,61 @@ class HilbertVision:
             boxes += [b for b in label_boxes if b not in obj_boxes]
             ocr += f" doors[{' | '.join(b.text for b in label_boxes if b not in obj_boxes)[:60]}]"
         # The door tiles run in a door search whatever the objective: the last room's optional bonus door is no next door.
+        if door_mode and not doors:
+            doors = self._distant_doors(frame_bgr)
+        if getattr(self, "leaving_shop", "") and (not progress or self.leaving_shop == progress):
+            doors = [d for d in (doors or []) if d.kind != "shop"]
         if not target_mode and (doors or door_mode or door_search):
+            if not door_mode and not door_search and not progress and doors and "首领战斗" in top_txt:
+                return HilbertObservation("unknown", "Waiting for the battle intro", boxes=boxes)
+            if door_mode and progress and "选择" in obj_txt and not getattr(self, "search_shop", False):
+                self._cache_route(frame_bgr, progress, False)
+            if doors and door_mode:
+                self._tracked_progress = progress
+                self._remember_door(frame_bgr, doors[0], label_boxes)
             return HilbertObservation("select_door", f"Next door ({doors[0].kind if doors else 'searching'})",
                                       door=doors[0] if doors else None, ocr=ocr, boxes=boxes, progress=progress,
                                       objective=objective)
         if npc:
+            if final and progress == "12/12" and "结算" in obj_txt:
+                self._cache_route(frame_bgr, progress, True)
+            destination = self.final_beacon(frame_bgr, redeem) if final else None
             return HilbertObservation("find_target", "Rest room: find the healer" if npc == HEAL_OBJECTIVE
                                       else "Last room: find the Check-In Incentives" if redeem
                                       else "Last room: find the Check Out NPC", ocr=ocr, boxes=boxes, progress=progress,
-                                      objective=objective, final_room=final)
+                                      objective=objective, final_room=final, beacon=destination)
 
+        # Crimson props and player flame effects overlap in hue. Only steer to the
+        # floating stage title when the Chinese objective requests a combat start.
+        if target_mode and "开启战斗" in zh.compact(obj_txt):
+            names = ("boss",) if pm and pm[1] == pm[2] else ("elite", "battle", "boss")
+            def combat_sign(pool):
+                return next((b for b in pool if b.score >= .72 and zh.door(b.text) in names
+                             and .018 < b.cy < .50 and not (b.cx < .18 and .255 < b.cy < .305)), None)
+            sign = combat_sign(boxes + label_boxes)
+            if not sign:
+                prop = self._crimson_glass(frame_bgr)
+                if prop:
+                    return HilbertObservation("approach_hourglass", "Approaching crimson hourglass", beacon=prop,
+                                              objective=objective, progress=progress, boxes=boxes, ocr=ocr)
+                sign = combat_sign(self.ocr_region(frame_bgr, .012, .012, .988, .49, max_w=1232))
+            if sign:
+                marker = BeaconTarget(sign.cx, sign.cy, round((sign.y1 - sign.y0) * 2150), zh.door(sign.text))
+                return HilbertObservation("approach_hourglass", "Approaching combat sign", beacon=marker,
+                                          objective=objective, progress=progress, boxes=boxes, ocr=ocr)
+            return HilbertObservation("find_target", "Looking for the combat sign", objective=objective,
+                                      progress=progress, boxes=boxes, ocr=ocr)
+        # The event table is not an hourglass. Match its floating name before looking for glows.
+        if target_mode and ("随机事件" in obj_txt or "random event" in obj_txt):
+            labels = self.ocr_region(frame_bgr, .025, .04, .975, .52, max_w=1248)
+            marker = next((b for b in labels if b.score >= .68 and _norm(b.text) == "random event"
+                           and not (b.cx < .18 and .25 < b.cy < .31)), None)
+            if marker:
+                event = BeaconTarget(marker.cx, marker.cy, round((marker.y1 - marker.y0) * 3700), "event")
+                return HilbertObservation("approach_hourglass", "Approaching event table", beacon=event,
+                                          objective=objective, progress=progress, boxes=boxes, ocr=ocr)
+            return HilbertObservation("find_target", "Scanning for event table", objective=objective,
+                                      progress=progress, boxes=boxes, ocr=ocr)
         beacon = self.find_hourglass_beacon(cv2.resize(frame_bgr, (NORM_W, NORM_H), interpolation=cv2.INTER_AREA))
         if beacon:
             return HilbertObservation("approach_hourglass", "Hourglass beacon visible", beacon=beacon, ocr=ocr, boxes=boxes,

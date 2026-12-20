@@ -341,7 +341,13 @@ function syncHilbert() {
     `${s.itemsBought || 0} ${t("bought")}`, s.vouchers != null && `${s.vouchers} ${t("vouchers")}`,
   ].filter(Boolean).join(" · ");
   const note = $("hilbertNote");
-  note.textContent = s.error ? t(s.error) : s.running ? `${s.detail || t("Running")} (${stats}) · ${t("F10 stops it")}`
+  let detail = t(s.detail || "Running");
+  if (s.bossHealth != null) detail = `${t("Boss HP")} ≈ ${s.bossHealth}%`;
+  else if (s.enemies) {
+    detail = `${t("Defeated")} ${s.enemies.join("/")}`;
+    if (s.stalled) detail += ` · ${t("No progress for 45 s")}`;
+  }
+  note.textContent = s.error ? t(s.error) : s.running ? `${detail} (${stats}) · ${t("F10 stops it")}`
     : s.phase === "complete" ? `${t("Last run done")} (${stats})` : "";
   note.className = s.error ? "native-note err" : "native-note";
 }

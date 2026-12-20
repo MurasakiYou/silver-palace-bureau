@@ -28,6 +28,30 @@ test("state() surfaces the runner's room progress, vouchers and items bought", (
   }
 });
 
+test("combat readings are bounded and cleared outside a fight", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hilbert-"));
+  const live = path.join(root, "hilbert");
+  fs.mkdirSync(live);
+  fs.writeFileSync(path.join(live, "pid.txt"), String(process.pid));
+  const runner = hilbertBot(root, root);
+  function readings(phase, enemies, bossHealth, stalled = true) {
+    fs.writeFileSync(path.join(live, "status.json"), JSON.stringify({ phase, enemies, bossHealth, stalled }));
+    const s = runner.state();
+    return [s.enemies, s.bossHealth, s.stalled];
+  }
+  try {
+    assert.deepStrictEqual(readings("fighting", [3, 8], null), [[3, 8], null, true]);
+    assert.deepStrictEqual(readings("fighting_bg", null, 65), [null, 65, false]);
+    assert.deepStrictEqual(readings("fighting", [9, 8], 101), [null, null, false]);
+    assert.deepStrictEqual(readings("fighting", ["0", 8], -1), [null, null, false]);
+    assert.deepStrictEqual(readings("navigating", [3, 8], 65), [null, null, false]);
+    fs.unlinkSync(path.join(live, "pid.txt"));
+    assert.deepStrictEqual(readings("fighting", [3, 8], 65), [null, null, false]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Spend Vitality is off by default and passed to the launcher only when on", async () => {
   const Settings = require("../src/main/settings");
   assert.strictEqual(Settings.DEFAULTS.hilbertSpendVitality, false);

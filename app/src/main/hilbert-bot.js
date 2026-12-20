@@ -43,6 +43,10 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
     const isRunning = running();
     const st = readStatus();
     const s = isRunning ? st : (st && st.phase === "complete" ? st : null);
+    const fighting = isRunning && (s?.phase === "fighting" || s?.phase === "fighting_bg");
+    const counts = fighting && s.enemies;
+    const enemies = Array.isArray(counts) && counts.length === 2 && counts.every(Number.isInteger)
+      && counts[0] >= 0 && counts[0] <= counts[1] && counts[1] > 0 ? counts : null;
     return {
       available: fs.existsSync(exe),
       running: isRunning,
@@ -50,6 +54,9 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
       stopping: isRunning && fs.existsSync(stopFile),
       phase: s ? s.phase : "off",
       detail: s ? (s.detail || "") : "",
+      enemies,
+      bossHealth: fighting && Number.isInteger(s.bossHealth) && s.bossHealth >= 0 && s.bossHealth <= 100 ? s.bossHealth : null,
+      stalled: enemies !== null && s.stalled === true,
       roomsCleared: s ? (s.roomsCleared || 0) : 0,
       cardsPicked: s ? (s.cardsPicked || 0) : 0,
       parries: s ? (s.parries || 0) : 0,
