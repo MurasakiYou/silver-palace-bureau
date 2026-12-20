@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Map legend** (Gameplay → Exploration): 18 switches choose which marker kinds show (chests, balloon chests, postboxes,
+  paintings, Words on the Street, mini-games, puzzle items, Nightmare loot …). They work live while you play; the
+  checklist still counts everything.
+- **Exploration markers**: no more markers on empty spots (collected chests, empty book carts and crates); locked chests
+  within 100 m show again; balloon chests and exploration events are marked.
+
 ## 1.4.1 · 2026-12-19
 
 - Install 1.4.1 manually once. For future releases, click **Update & restart** in either edition. Your settings stay in place.

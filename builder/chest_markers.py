@@ -97,11 +97,25 @@ ADDED = """
         Same[World] = Region:IsWorldBelongSame(Here, World)
         return Same[World]
       end})
-      local function Add(ID, Icon, X, Y, Z, World, Locked)
+      local Off = FILTERS
+      local function Add(Category, ID, Icon, X, Y, Z, World, Locked, Objects, UID)
+        if Off[Category] then return end
         if not (World and X and Y and Z) then return end
         local DX, DY, DZ = X - Player.X, Y - Player.Y, Z - Player.Z
         local Dist = DX * DX + DY * DY + DZ * DZ
         if not Hidden and World == Layer and not (Locked and Dist > NEAR * NEAR) then
+          if Category == "curations" then
+            local Obj = Objects and Objects[UID]
+            if Locked or not Obj or Obj.IsDeActive or Obj.CollectStatus ~= 1
+              or not Obj.IsServerUnlocked or Obj.CanLockAndUnlock == false then return end
+            local Handle = Obj.InteractingObjectHandle
+            if not Handle or (Handle.InteractingObjectInstanceID or 0) <= 0 then return end
+          elseif Icon == 101033 then
+            -- Locked chests can be tracked before spawning, within the usual 100 m radius.
+            local Obj = Objects and Objects[UID]
+            if Obj and Obj.CollectStatus and Obj.CollectStatus >= 2 then return end
+            if not Locked and Dist <= 1500 * 1500 and (not Obj or Obj.IsDeActive) then return end
+          end
           Finds[#Finds + 1] = {ID = ID, Icon = Icon, X = X, Y = Y, Z = Z, World = World, Dist = Dist}
         end
       end
@@ -121,13 +135,17 @@ ADDED = """
             40092, 40093, 40094, 40095, 40096, 40097, 40099, 40100, 40104, 40108, 40109, 40113,
             40115, 40118, 40127, 40128, 40131, 40132, 40133, 40134, 40135, 40136, 40140, 40141,
           }) do Icons[Template] = 101037 end
+          local Categories = {[301] = "postboxes", [302] = "balloons"}
           for ID, Data in pairs(Items.WorldCollectObjTable) do
             local Config = Items.CollectionObjectTable[Data.TemplateID]
             local Kind = Config and ((Config.IconID == 3 or Config.CollectionType == 1) and "Chests" or Config.IconID == 2 and "Lost packages")
             local Icon = Icons[Data.TemplateID] or (Kind and (Kind == "Chests" and 101033 or 72))
             local World = Icon and Data.ClientBlockID and Region:GetWorldID(Data.ClientBlockID)
             if World then
-              self.FindIDs[ID] = {Icon = Icon, Kind = Kind, World = World, Block = Data.BlockID}
+              local Category = Categories[Data.TemplateID] or (Icon == 72 and "packages")
+                or (Icon == 101037 and "curations")
+                or (Icon == 120 and (Data.TemplateID >= 2010304 and "paintings" or "records")) or "chests"
+              self.FindIDs[ID] = {Category = Category, Icon = Icon, Kind = Kind, World = World, Block = Data.BlockID}
             end
           end
         end
@@ -140,7 +158,8 @@ ADDED = """
             Count(Find.Block, Find.Kind, Open and 1 or 0, 1, Find.World ~= Host)
           end
           if Open and Item.location then
-            Add(ID, Find.Icon, Item.location.x, Item.location.y, Item.location.z, Find.World, Item.status == 0)
+            Add(Find.Category, ID, Find.Icon, Item.location.x, Item.location.y, Item.location.z, Find.World,
+              Item.status == 0, Items.CollectionObjList, Item.uniq_id or ID)
           end
         end
       end
@@ -157,11 +176,18 @@ ADDED = """
             [741305003] = 1030007, [681305025] = 1030008, [681305028] = 1030009,
             [741305001] = 1020048, -- grants a Classical Curation
           }
+          local TalkIcon = "/Game/UI/Common/Atlas/Icon/Navigation_Hud/T_Navigation_Hud_Dialogue_Special.T_Navigation_Hud_Dialogue_Special"
           for ID, Entry in pairs(self.FindNPCs) do
-            if not Book:IsCompendiumUnlocked(Entry) then
+            local Instances = NPCs.SubSystems.FunctionalNPC.FunctionalNPCInstances
+            local NPC = Instances and Instances[ID]
+            local Handle = NPC and NPC.InteractingObjectHandle
+            local ObjectID = Handle and Handle.InteractingObjectInstanceID
+            if ObjectID and ObjectID > 0 and not Book:IsCompendiumUnlocked(Entry) then
               local Row = NPCs:GetNPCRowConfigByID(ID)
               local Pos = Row and Row.Position
-              if Pos then Add(ID, 80, Pos.x, Pos.y, Pos.z, NPCs:GetNPCWorldID(ID)) end
+              if Pos then
+                Add(Entry == 1020048 and "curationTalk" or "gossip", ID, TalkIcon, Pos.x, Pos.y, Pos.z, NPCs:GetNPCWorldID(ID))
+              end
             end
           end
         end)
@@ -182,7 +208,9 @@ ADDED = """
           end
           if Place and Icon > 0 and ID ~= TaskModule:GetCurActivePOITaskID()
             and not Tasks.TaskInfoSystem:IsTaskFinished(Enum.EGameTaskType.POIQuest, ID) then
-            Add(ID, Icon, Place.X, Place.Y, Place.Z, Place.World)
+            local Category = Icon == 73 and "unknown" or Icon == 101040 and "nightmares"
+              or Icon == 14 and "explore" or "games"
+            Add(Category, ID, Icon, Place.X, Place.Y, Place.Z, Place.World)
             if Left and Place.District and Place.Name and Same[Place.World] then
               Count(Place.District, _SP.MultiLanguageManager:GetLanguageTransData(Place.Name), 1, 0, Place.World ~= Host)
             end
@@ -193,7 +221,7 @@ ADDED = """
       for ID, Icon in pairs(self.TagWidgetTable[Enum.MapTagType.Teleport] or {}) do
         local Tag = Icon.TagInfoWrap.TagInfo
         if Tag.IconID == 7 then
-          Add(ID, 7, Tag.LocationX, Tag.LocationY, Tag.LocationZ, Tag.MapID)
+          Add("pins", ID, 7, Tag.LocationX, Tag.LocationY, Tag.LocationZ, Tag.MapID)
         end
       end
       table.sort(Finds, function(A, B) return A.Dist < B.Dist end)
@@ -213,7 +241,7 @@ ADDED = """
         local Param = Nav:GetNavParam()
         Param.WorldID = Find.World
         Param.LocationX, Param.LocationY, Param.LocationZ = Find.X, Find.Y, Find.Z
-        Param.IconPath = self.MapUIModule:GetIconPath(Find.Icon)
+        Param.IconPath = type(Find.Icon) == "string" and Find.Icon or self.MapUIModule:GetIconPath(Find.Icon)
         Param.bAutoExitNav = false
         Param.bDisableNewLog = true
         Nav:SetNavigationPoint(Type, ID, Param)
@@ -239,7 +267,10 @@ ADDED = """
       end
     end
   end)
-""".replace("COUNT", str(COUNT)).replace("NEAR", str(NEAR)).replace("HIDDEN", off_check("chestMarkers"))
+""".replace("FILTERS", "{" + ", ".join(
+    f"{key} = {off_check('marker_' + key)}"
+    for key in "chests balloons postboxes packages curations paintings records gossip curationTalk unknown nightmares explore games pins".split()
+) + "}").replace("COUNT", str(COUNT)).replace("NEAR", str(NEAR)).replace("HIDDEN", off_check("chestMarkers"))
 
 
 def patch(original):
@@ -269,24 +300,28 @@ def check(script):
     Status, Tasks, Done, Gone = {}, {}, {}, {}
     local Places = {}
     local Items = {WorldCollectObjTable = {}, CollectionObjectTable = {[200] = {IconID = 3, CollectionType = 1}, [999] = {CollectionType = 1}, [3002] = {IconID = 2, CollectionType = 0}, [9] = {CollectionType = 0}}}
+    Objects = {}
+    Items.CollectionObjList = Objects
     function Items:GetStaticItemInfo(id)
       local d = self.WorldCollectObjTable[id]
       return not Gone[id] and {status = Status[id], block_id = d.BlockID, location = {x = d.PosX, y = 0, z = d.PosZ}}
     end
     function Item(id, template, x, z, block, client_block)
       Status[id] = 1
+      Objects[id] = {CollectStatus = 1}
       Items.WorldCollectObjTable[id] = {TemplateID = template, PosX = x, PosZ = z, BlockID = block, ClientBlockID = client_block or block}
     end
     function Task(id, x, icon, world, district)
       Tasks[id], Places[id] = icon, {POI_Point = x .. ".5,0,0", WorldID = world or 100, SubregionID = district or 100001, task_name = 500 + id % 2}
     end
-    NPCs, Unlocked = {}, {}
+    NPCs, Unlocked, Instances, Disabled = {}, {}, {}, {}
     local Modules = {
       Compendium = {
         IsCompendiumDataReady = function() return Ready end,
         IsCompendiumUnlocked = function(_, entry) return Unlocked[entry] end,
       },
       FunctionalNPCModule = {
+        SubSystems = {FunctionalNPC = {FunctionalNPCInstances = Instances}},
         GetNPCRowConfigByID = function(_, id) return NPCs[id] end,
         GetNPCWorldID = function(_, id) return NPCs[id].World end,
       },
@@ -309,7 +344,7 @@ def check(script):
       LoadManager = {EncodingOptions = {ForceUTF8WithoutBOM = 4},
         SaveStringToFile = function(_, path, s, dir, enc) List, Saves = s, (Saves or 0) + 1 end},
     }
-    UE = {UBlueprintPathsLibrary = {FileExists = function() return Off end}}
+    UE = {UBlueprintPathsLibrary = {FileExists = function(path) return Off or Disabled[path:match("marker_(%w+)%.off$")] end}}
     View = {
       MapType = 2, QueryMapID = 100, TickQueue = {}, PendingCreatePoolNum = 0, TagWidgetTable = {[16] = {}},
       MapDuctMgr = {OnTick = nop}, IndoorUIMgr = {OnTick = nop}, MapTileMgr = {OnTick = nop},
@@ -357,7 +392,15 @@ def check(script):
         "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
     )
     points = g.Nav.NavPoints[1]
+    assert points[31].IconPath == "icon73"
     assert points[12].WorldID == 100 and points[12].IconPath == "icon72" and points[31].LocationX == 300.5
+    for category, target in [("chests", 11), ("packages", 12), ("unknown", 31), ("nightmares", 32), ("pins", 51)]:
+        g.Disabled[category] = True
+        assert str(target) not in g.Shown().split(",") and points[77]
+        g.Disabled[category] = None
+        assert str(target) in g.Shown().split(",")
+    assert g.Saves == 1
+    g.View.ListTime = 0  # start a fresh checklist interval after exercising filters
     # Stepping into Sewer 103 switches QueryMapID to 103: ground markers vanish, ONLY sewer 18 & 33 appear!
     g.View.QueryMapID = 103
     assert g.Shown() == "18,33,77" and points[18].WorldID == 103 and points[33].WorldID == 103
@@ -368,6 +411,12 @@ def check(script):
     assert g.Shown() == "11,15,31,32,51,77"
     g.Tasks[31] = 13  # discovered: the icon follows
     assert g.Shown() == "11,15,31,32,51,77" and points[31].IconPath == "icon13"
+    for icon, key in [(13, "games"), (14, "explore")]:
+        g.Tasks[31] = icon
+        g.Disabled[key] = True
+        assert g.Shown() == "11,15,32,51,77"
+        g.Disabled[key] = None
+        assert g.Shown() == "11,15,31,32,51,77"
     g.Playing = 31
     assert g.Shown() == "11,15,32,51,77"
     g.Done[31] = g.Done[32] = True
@@ -396,15 +445,45 @@ def check(script):
     g.NPCs[611305001] = lua.eval("{World = 100, Position = {x = 10, y = 20, z = 30}}")
     g.NPCs[741305001] = lua.eval("{World = 100}")
     g.NPCs[63120505701] = lua.eval("{World = 101, Position = {x = 1, y = 0, z = 0}}")
+    assert g.Shown() == "21,23,24,25,26,77"  # no interaction at the curation coordinates
+    book = g.Objects[22]
+    book.IsServerUnlocked = True
+    book.InteractingObjectHandle = lua.eval("{InteractingObjectInstanceID = 1}")
     assert g.Shown() == "21,22,23,24,25,77"  # Compendium not ready
+    for field, value in (("IsDeActive", True), ("CollectStatus", 2), ("IsServerUnlocked", False),
+                         ("CanLockAndUnlock", False), ("InteractingObjectHandle", None)):
+        old = book[field]
+        book[field] = value
+        assert g.Shown() == "21,23,24,25,26,77"
+        book[field] = old
+    g.Status[22] = 0
+    assert g.Shown() == "21,23,24,25,26,77"
+    g.Status[22] = 1
+    assert g.Shown() == "21,22,23,24,25,77"
     assert [points[i].IconPath for i in range(21, 26)] == ["icon52", "icon101037", "icon120", "icon120", "icon101033"]
     g.Ready = True
+    assert g.Shown() == "21,22,23,24,25,77"  # coordinates alone do not mean an NPC is present
+    for key, target in zip(("postboxes", "curations", "paintings", "records", "balloons"), range(21, 26)):
+        g.Disabled[key] = True
+        assert str(target) not in g.Shown().split(",") and points[26]
+        g.Disabled[key] = None
+    for npc in (611305001, 741305001):
+        g.Instances[npc] = lua.eval("{InteractingObjectHandle = {InteractingObjectInstanceID = 1}}")
     assert g.Shown() == "21,22,23,24,77,611305001"
     talk = points[611305001]
-    assert (talk.IconPath, talk.LocationX, talk.LocationY, talk.LocationZ) == ("icon80", 10, 20, 30)
+    assert talk.IconPath == "/Game/UI/Common/Atlas/Icon/Navigation_Hud/T_Navigation_Hud_Dialogue_Special.T_Navigation_Hud_Dialogue_Special"
+    assert (talk.LocationX, talk.LocationY, talk.LocationZ) == (10, 20, 30)
     g.Status[21], g.Gone[22] = 2, True
     g.NPCs[741305001].Position = lua.eval("{x = 40, y = 0, z = 0}")
     assert g.Shown() == "23,24,25,77,611305001,741305001"
+    assert points[741305001].IconPath == talk.IconPath
+    g.Disabled.gossip = True
+    assert g.Shown() == "23,24,25,26,77,741305001"
+    g.Disabled.gossip, g.Disabled.curationTalk = None, True
+    assert g.Shown() == "23,24,25,26,77,611305001"
+    g.Disabled.curationTalk = None
+    g.Instances[611305001] = None
+    assert g.Shown() == "23,24,25,26,77,741305001"
     g.Off = True
     assert g.Shown() == "77"
     g.Off = False
@@ -412,6 +491,23 @@ def check(script):
     for _ in range(20):
         assert g.Shown() == "23,24,25,26,77"
     assert points[26].IconPath == "icon101033"
+    # Two independent chests 10 cm apart. One opens while the other unloads.
+    g.Objects[25].CollectStatus = 2
+    g.Objects[26].IsDeActive = True
+    assert g.Shown() == "23,24,77"
+    g.Objects[26].IsDeActive = False
+    assert g.Shown() == "23,24,26,77"
+    g.Objects[26] = None
+    assert g.Shown() == "23,24,77"
+    g.Status[26] = 0  # locked chest remains marked even before spawning
+    assert g.Shown() == "23,24,26,77"
+    g.Objects[26] = lua.eval("{CollectStatus = 0, IsDeActive = true}")
+    assert g.Shown() == "23,24,26,77" and points[26].IconPath == "icon101033"
+    g.Objects[26].CollectStatus = 2
+    assert g.Shown() == "23,24,77"
+    g.Objects[26] = lua.eval("{CollectStatus = 1}")
+    g.Status[26] = 1
+    assert g.Shown() == "23,24,26,77"
     assert g.List == (
         "Boutique\tChests\t1\t4\nBoutique\tLost packages\t0\t1\n"
         "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
@@ -419,4 +515,4 @@ def check(script):
 
 
 if __name__ == "__main__":
-    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v8")
+    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v14")

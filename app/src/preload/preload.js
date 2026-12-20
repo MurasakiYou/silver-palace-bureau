@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("bureau", {
   quit: () => ipcRenderer.send("bureau:quit"),
   getMeta: () => ipcRenderer.invoke("bureau:get-meta"),
   saveSettings: (patch) => ipcRenderer.invoke("bureau:save-settings", patch),
+  markerLegend: () => ipcRenderer.invoke("markers:legend"),
+  setMarkerCategory: (key, enabled) => ipcRenderer.invoke("markers:set", key, enabled),
   getNativeMods: () => ipcRenderer.invoke("native-mods:get-state"),
   setNativeMod: (id, enable) => ipcRenderer.invoke("native-mods:set", id, enable),
   getSession: () => ipcRenderer.invoke("session:get"),

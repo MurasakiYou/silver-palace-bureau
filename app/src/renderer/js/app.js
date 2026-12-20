@@ -360,6 +360,52 @@ hilbertBtn.addEventListener("click", async () => {
 });
 for (const key of HILBERT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
 
+// ---------- gameplay: map legend (which marker kinds show; live while playing) ----------
+async function renderMarkerLegend() {
+  const container = $("markerGroups");
+  const status = $("markerError");
+  const inputs = [];
+  const updateCount = () => { $("markerCount").textContent = inputs.filter((i) => i.checked).length + " / " + inputs.length; };
+  try {
+    for (const { title, rows } of await api.markerLegend()) {
+      const heading = document.createElement("h4");
+      heading.textContent = t(title);
+      container.append(heading);
+      for (const { key, label, enabled } of rows) {
+        const row = document.createElement("label");
+        row.className = "toggle marker-row";
+        const text = document.createElement("span");
+        text.textContent = t(label);
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = enabled;
+        input.id = "marker-" + key;
+        inputs.push(input);
+        input.onchange = async () => {
+          status.textContent = "";
+          input.disabled = true;
+          try {
+            await api.setMarkerCategory(key, input.checked);
+          } catch {
+            input.checked = !input.checked;
+            status.textContent = t("Could not save this marker setting. Choose the game folder in Settings and try again.");
+          } finally {
+            input.disabled = false;
+            updateCount();
+          }
+        };
+        const track = document.createElement("i");
+        track.className = "track";
+        row.append(text, input, track);
+        container.append(row);
+      }
+    }
+    updateCount();
+  } catch {
+    status.textContent = t("Could not load marker preferences.");
+  }
+}
+
 // ---------- foldouts: remember which ones are open ----------
 const foldKey = (el) => `fold:${el.closest(".view").id}/${el.querySelector("summary").firstChild.textContent.trim()}`;
 function restoreFold(el) {
@@ -703,6 +749,7 @@ if (api) {
     updateState = meta.update || updateState;
     autoStartState = meta.autoStart || autoStartState;
     start(hostSettings.language, meta.locale);
+    renderMarkerLegend();
     hkDisplay.textContent = meta.activeHotkey || hostSettings.hotkey;
     $("closeWithGame").checked = !!hostSettings.closeWithGame;
     $("checkUpdates").checked = !!hostSettings.checkUpdates;

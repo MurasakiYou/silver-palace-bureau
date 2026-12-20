@@ -73,10 +73,11 @@ ADDED = """
       local Puzzles = Main:GetSubModule("PuzzleModule")
       local Active = Puzzles and Puzzles.SubSystems.PuzzleManager.ActivePuzzles or {}
       if next(Active) and not HIDDEN then
+        local Disabled = {[123] = CORES_OFF, [13] = PIECES_OFF}
         for _, Puzzle in pairs(Active) do
           for _, Object in pairs(Puzzle.PuzzleObjects or {}) do
             local Icon = Icons[Object.InteractingObjectID]
-            if Icon then
+            if Icon and not Disabled[Icon] then
               local State, Todo = Object:GetState()
               if Object.FinishStateConfigValid then
                 local A, B = Object.ActiveTransform.Translation, Object.FinishedTransform.Translation
@@ -108,9 +109,10 @@ ADDED = """
             end
           end
         end
+        local Disabled = {[101033] = BOXES_OFF, [72] = PAGES_OFF}
         for ID, Chest in pairs(self.Chests) do
           local Item = Synced[Chest[2]] and Items:GetStaticItemInfo(ID)
-          if Item and Item.status < 2 then -- the game drops an item once it is collected
+          if not Disabled[Chest[1]] and Item and Item.status < 2 then -- the game drops an item once it is collected
             Mark(ID, Item.location.x, Item.location.y, Item.location.z, Chest[1])
           end
         end
@@ -137,7 +139,13 @@ ADDED = """
       end
     end)
   end
-""".replace("HIDDEN", off_check("coreMarker")).replace("CHESTS_OFF", off_check("chestMarkers"))
+"""
+for token, flag in {
+    "HIDDEN": "coreMarker", "CHESTS_OFF": "chestMarkers",
+    "CORES_OFF": "marker_cores", "PIECES_OFF": "marker_pieces",
+    "BOXES_OFF": "marker_dreamChests", "PAGES_OFF": "marker_dreamPackages",
+}.items():
+    ADDED = ADDED.replace(token, off_check(flag))
 
 
 def items():
@@ -225,8 +233,8 @@ def check(script):
       Core.X = 2500               out[3] = Shown()
       Core.X = 300                out[4] = Shown()
       Core.X = 2500
-      Off.coreMarker = true       out[5] = Shown()
-      Off.coreMarker = nil        out[6] = Shown()
+      Off.cores = true       out[5] = Shown()
+      Off.cores = nil        out[6] = Shown()
       assert(Nav.NavPoints[1][9].WorldID == 100)
       Core.State = 8              out[7] = Shown()
       Active[2] = Street          out[8] = Shown()
@@ -238,6 +246,12 @@ def check(script):
       Off.chestMarkers = nil
       Static[501] = nil           out[14] = Shown()
       World, MapUI.MapConfig = 100, {} out[15] = Shown()
+      Active[2], Ornament.State, Off.pieces = Street, 0, true
+      assert(Shown() == "")
+      Active[2], MapUI.MapConfig, World, Off.dreamPackages = nil, nil, 277, true
+      assert(Shown() == "502@6100icon101033")
+      Off.dreamPackages, Off.dreamChests = nil, true
+      assert(Shown() == "504@6300icon72")
       return table.concat(out, ","), Saved
     end""")
     # not started, started, pushed, within reach, switched off, on again, core in place; Streetscape starts, the
@@ -250,4 +264,4 @@ def check(script):
 
 
 if __name__ == "__main__":
-    build("CoreMarker", "core-marker", "s_CSM_N_NavSave", patch, check, "v3")
+    build("CoreMarker", "core-marker", "s_CSM_N_NavSave", patch, check, "v4")
