@@ -5,7 +5,7 @@
 > Windows 10/11, global PC client. One installer. Mods load for one session (Play) and are removed when the game closes.
 
 Repository: https://github.com/MurasakiYou/silver-palace-bureau
-Download: https://github.com/MurasakiYou/silver-palace-bureau/releases/latest
+Download: https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe
 Website: https://murasakiyou.github.io/silver-palace-bureau/
 
 ## Features

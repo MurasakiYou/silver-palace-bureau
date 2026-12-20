@@ -78,7 +78,7 @@ pwsh -File scripts\release.ps1
 2. Copies every `build\mods\…\build` into `build\resources\mods`, adds the manifests of earlier releases
    (`release-manifests\`) so the Bureau recognises, updates and removes files older versions installed, and records the
    game version the mods were built for (`release.json`).
-3. Packages the installer and the portable zip with electron-builder, and `SHA256SUMS.txt`.
+3. Packages the Windows installer with electron-builder and writes `SHA256SUMS.txt`.
 
 Commit `release-manifests\<version>` with the release. After a game update: rebuild the mods, bump `app/package.json`'s
 version, run the script, and publish the files in `build\dist`.

@@ -33,9 +33,8 @@
     ],
     "directories": { "output": "../build/dist" },
     "win": {
-      "target": ["nsis", "zip"],
-      "icon": "src/renderer/assets/icon-256.png",
-      "artifactName": "Silver-Palace-Bureau-portable.${ext}"
+      "target": ["nsis"],
+      "icon": "src/renderer/assets/icon-256.png"
     },
     "nsis": {
       "oneClick": false,

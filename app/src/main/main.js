@@ -333,9 +333,7 @@ async function checkForUpdate() {
     if (!res.ok) return;
     const json = await res.json();
     if (updating || !settings.data.checkUpdates) return;
-    const installed = fs.existsSync(path.join(process.resourcesPath, "elevate.exe")) ||
-      fs.existsSync(path.join(path.dirname(process.execPath), "Uninstall Silver Palace Bureau.exe"));
-    const next = updater.offer(json, app.getVersion(), installed);
+    const next = updater.offer(json, app.getVersion());
     if (next) {
       if (!app.isPackaged) next.file = null;
       showUpdate({ ...next, phase:failedUpdate ? "failed" : "ready" });

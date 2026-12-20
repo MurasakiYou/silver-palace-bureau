@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build a Silver Palace Bureau release: helper.exe, the staged mods, the installer, the portable zip
+  Build a Silver Palace Bureau release: helper.exe, the staged mods, the installer
   and SHA256SUMS.txt, all in build\dist.
 
 .DESCRIPTION
@@ -72,14 +72,15 @@ $builtFor = Get-ChildItem (Join-Path $GameDir 'SilverPalace\Saved\PersistentDown
   ConvertTo-Json | Set-Content (Join-Path $mods 'release.json') -Encoding utf8NoBOM
 "mods built for Silver Palace $builtFor"
 
-# 4. installer + portable zip
+# 4. Windows installer
 Push-Location app
 npm run dist
 if ($LASTEXITCODE) { throw 'electron-builder failed' }
 Pop-Location
 
-# 5. checksums
-Get-ChildItem $dist -File -Include *.exe, *.zip -Recurse | Where-Object { $_.DirectoryName -eq $dist } | ForEach-Object {
-  "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-} | Set-Content (Join-Path $dist 'SHA256SUMS.txt') -Encoding utf8NoBOM
-Get-ChildItem $dist -File | Where-Object Extension -in '.exe', '.zip', '.txt' | Select-Object Name, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
+# 5. installer checksum
+$installer = Get-Item -LiteralPath (Join-Path $dist 'Silver-Palace-Bureau-Setup.exe')
+$sums = Join-Path $dist 'SHA256SUMS.txt'
+"$((Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower())  $($installer.Name)" |
+  Set-Content -LiteralPath $sums -Encoding utf8NoBOM
+Get-Item -LiteralPath $installer.FullName, $sums | Select-Object Name, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

@@ -7,17 +7,17 @@ const { pipeline } = require("node:stream/promises");
 
 const repo = "MurasakiYou/silver-palace-bureau";
 const home = "https://github.com/" + repo + "/releases";
-function offer(json, current, installed) {
+function offer(json, current) {
   const tag = json.tag_name;
   if (json.draft || json.prerelease || !/^v\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(tag)) return null;
   const latest = tag.slice(1);
   const local = current.split(".").map(Number);
   if (!(latest.split(".").reduce((d,n,i) => d || Number(n) - local[i], 0) > 0)) return null;
-  const name = installed ? "Silver-Palace-Bureau-Setup.exe" : "Silver-Palace-Bureau-portable.zip";
+  const name = "Silver-Palace-Bureau-Setup.exe";
   const asset = json.assets?.find(a => a.name === name);
   const ready = /^sha256:[a-f0-9]{64}$/.test(asset?.digest) && Number.isSafeInteger(asset.size) && asset.size > 0 && asset.size < 1024 ** 3;
   return { latest, available:true, url:home + "/tag/" + tag, file:ready ? {
-    name, size:asset.size, hash:asset.digest.slice(7), url:home + "/download/" + tag + "/" + name, installed
+    name, size:asset.size, hash:asset.digest.slice(7), url:home + "/download/" + tag + "/" + name
   } : null };
 }
 
@@ -41,8 +41,7 @@ async function download(file, dest, progress, request = fetch) {
 
 // Stage before quitting. Electron runs the same script again after releasing its file locks.
 async function prepare(file, exe, progress) {
-  const root = path.dirname(exe);
-  const dir = fs.mkdtempSync(path.join(file.installed ? require("node:os").tmpdir() : root, "bureau-update-"));
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "bureau-update-"));
   try {
     await download(file, path.join(dir, file.name), progress);
     const script = path.join(dir, "install.ps1");
