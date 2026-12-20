@@ -34,6 +34,8 @@ Hilbert's Hotel auto run · safe passcodes · Coffeehouse auto-play · gift guid
 | [**Silver-Palace-Bureau-Setup.exe**](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe) | Most people. Installs the Bureau with a Start menu shortcut. |
 | [Silver-Palace-Bureau-portable.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-portable.zip) | No install: unzip anywhere and run `Silver Palace Bureau.exe`. |
 
+Starting with 1.4.1, click **Update & restart** when a new version appears. Both editions keep your settings. Close the game first.
+
 Built for the **global PC client** of Silver Palace (launcher `SilverPalaceLauncherGlobal`), tested on game version **1.0.1.11**.
 Any screen size and window mode; Windows display scaling is handled.
 

@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("bureau", {
   chooseGameDir: () => ipcRenderer.invoke("bureau:choose-game-dir"),
   getAutoStart: () => ipcRenderer.invoke("bureau:get-autostart"),
   setAutoStart: (enable) => ipcRenderer.invoke("bureau:set-autostart", enable),
+  applyUpdate: () => ipcRenderer.invoke("bureau:apply-update"),
   getUpdate: () => ipcRenderer.invoke("bureau:get-update"),
   copyMcpConfig: () => ipcRenderer.invoke("bureau:copy-mcp"),
   open: (what) => ipcRenderer.invoke("bureau:open", what),

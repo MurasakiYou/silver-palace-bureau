@@ -2,6 +2,13 @@
 // Simplified Chinese, using the game's own Chinese terms (from its c_zh text table).
 // Static text is translated once at start; app.js wraps the text it sets in t().
 const ZH = {
+  "Update in progress": "正在更新",
+  "Update & restart": "更新并重启",
+  "Downloading": "正在下载",
+  "Verifying and preparing…": "正在验证并准备更新…",
+  "Close the game and stop helpers first.": "请先关闭游戏并停止辅助工具。",
+  "Update failed. Try again or download manually.": "更新失败，请重试或手动下载。",
+  "Retry": "重试",
   "Choose launcher": "选择启动器",
   "Choose the official Silver Palace launcher in Settings.": "请在设置中选择白银之城官方启动器。",
   "Select Launcher.exe or SilverPalaceLauncherGlobal.exe.": "请选择 Launcher.exe 或 SilverPalaceLauncherGlobal.exe。",

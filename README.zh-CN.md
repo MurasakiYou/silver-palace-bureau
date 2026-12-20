@@ -33,6 +33,8 @@
 | [**Silver-Palace-Bureau-Setup.exe**](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe) | 推荐。安装版，带开始菜单快捷方式。 |
 | [Silver-Palace-Bureau-portable.zip](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-portable.zip) | 免安装版：解压到任意位置，运行 `Silver Palace Bureau.exe`。 |
 
+从 1.4.1 起，发现新版本后，关闭游戏并点击 **更新并重启** 即可。安装版和免安装版都会保留设置。
+
 适用于官方启动器（`SilverPalaceLauncherGlobal`）安装的 **国际服 PC 客户端**，已在游戏版本 **1.0.1.11** 上测试。
 支持任意分辨率和窗口模式，并自动适配 Windows 显示缩放。
 

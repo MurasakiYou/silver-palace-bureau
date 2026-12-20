@@ -2,6 +2,7 @@
 
 ## 1.4.1 · 2026-12-19
 
+- Install 1.4.1 manually once. For future releases, click **Update & restart** in either edition. Your settings stay in place.
 - Added a moonlit city illustration to the desktop launcher.
 - If the official launcher is installed separately, Play now asks where it is and remembers the selection for both launch buttons. Change it under Settings → Game folder → Choose launcher.
 - Fixed a blank area below the window when toggling Spend Vitality or other options in a scrolled panel.

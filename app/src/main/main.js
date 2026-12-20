@@ -272,6 +272,7 @@ async function chooseLauncher() {
 }
 
 async function launchSession(kind) {
+  if (updating) return { ok:false, error:"Update in progress" };
   if (!modSession) return { ok: false, error: "The Bureau is still starting." };
   if (modSession.gameDir && modSession.phase === "idle" && !isLauncher(modSession.launcherExe)) {
     open("launch");
@@ -288,6 +289,40 @@ async function launchSession(kind) {
 }
 
 // ---------- updates ----------
+const updater = require("./updater");
+let updating = false;
+let failedUpdate = process.argv.includes("--update-failed");
+function showUpdate(changes) {
+  Object.assign(update, changes);
+  if (alive()) win.webContents.send("bureau:update", update);
+}
+async function applyUpdate() {
+  if (updating || !update.file || !app.isPackaged || quitting) return;
+  updating = true;
+  const busy = async () => await nativeMods.checkGameRunning() || modSession.phase !== "idle" ||
+    coffee.state().running || combat.state().running || hilbert.busy() || quitting;
+  try {
+    if (await busy()) return showUpdate({ phase:"busy" });
+    showUpdate({ phase:"download", percent:0 });
+    const staged = await updater.prepare(update.file, process.execPath, percent => {
+      showUpdate({ phase:percent === 100 ? "preparing" : "download", percent });
+      if (alive()) win.setProgressBar(percent / 100);
+    });
+    if (await busy()) {
+      fs.rmSync(staged.dir, { recursive:true, force:true, maxRetries:3 });
+      return showUpdate({ phase:"busy" });
+    }
+    app.relaunch({ execPath:staged.execPath, args:staged.args });
+    quitting = true;
+    app.quit();
+  } catch (e) {
+    log("Update failed: " + e.message);
+    showUpdate({ phase:"failed" });
+  } finally {
+    if (alive()) win.setProgressBar(-1);
+    updating = false;
+  }
+}
 async function checkForUpdate() {
   if (!settings.data.checkUpdates) return;
   try {
@@ -297,11 +332,15 @@ async function checkForUpdate() {
     });
     if (!res.ok) return;
     const json = await res.json();
-    const latest = String(json.tag_name || "").replace(/^v/, "");
-    const newer = latest.split(".").map(Number).reduce((d, n, i) => d || n - (app.getVersion().split(".").map(Number)[i] || 0), 0) > 0;
-    update = { latest, url: json.html_url || update.url, available: newer };
-    if (newer) log(`update available: ${latest}`);
-    if (alive()) win.webContents.send("bureau:update", update);
+    if (updating || !settings.data.checkUpdates) return;
+    const installed = fs.existsSync(path.join(process.resourcesPath, "elevate.exe")) ||
+      fs.existsSync(path.join(path.dirname(process.execPath), "Uninstall Silver Palace Bureau.exe"));
+    const next = updater.offer(json, app.getVersion(), installed);
+    if (next) {
+      if (!app.isPackaged) next.file = null;
+      showUpdate({ ...next, phase:failedUpdate ? "failed" : "ready" });
+      failedUpdate = false;
+    }
   } catch (e) {
     debug(`update check failed: ${e.message}`);
   }
@@ -541,6 +580,7 @@ function wireIpc() {
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!enable, args: LOGIN_ARGS });
     return autoStartState();
   });
+  ipcMain.handle("bureau:apply-update", applyUpdate);
   ipcMain.handle("bureau:get-update", () => update);
   ipcMain.handle("bureau:copy-mcp", () => { clipboard.writeText(mcpConfig()); return true; });
   ipcMain.handle("bureau:open", (_e, what) => {
