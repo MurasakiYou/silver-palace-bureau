@@ -33,7 +33,7 @@ checklist and gift guide · a few mods of its own. Works alongside Aurora Launch
 
 Close the game and the Bureau, then run the installer. If you used the portable version, open the Bureau from the Start menu afterward. Your settings carry over. For future releases, click **Update & restart**.
 
-Built for the **global PC client** of Silver Palace (launcher `SilverPalaceLauncherGlobal`), tested on game version **1.0.1.11**.
+Supports the official Windows launchers for **Global 1.0.1.11** and **mainland China 1.0.0.36**.
 Any screen size and window mode; Windows display scaling is handled.
 
 ## Features
@@ -67,7 +67,7 @@ for administrator rights once per start, because the game runs as administrator 
 1. **Download and run** `Silver-Palace-Bureau-Setup.exe`. Windows SmartScreen may warn about an unknown publisher
    (the app is not code-signed): click **More info → Run anyway**.
 2. **Open the Bureau.** It finds your game automatically. If it can't, go to **Settings → Game folder → Change folder**
-   and pick your `SilverPalaceLauncherGlobal` folder.
+   and pick your `SilverPalaceLauncherGlobal` or `SilverPalaceLauncherCN` folder.
    If the launcher is installed separately, select its official `Launcher.exe` when prompted. You can change it under **Settings → Game folder → Choose launcher**.
 3. **Switch on what you like, then press Play Silver Palace** and click Start Game in the official launcher. The first Play
    with mods downloads Everlight from Aurora's GitHub. In game, **Alt+D** opens the drawer over the game (change it in Settings).
@@ -164,8 +164,10 @@ start with `pakchunk0-` and end in `_99_P` in `Content\Paks`; 1.2 removes those 
 <details>
 <summary><b>Does it work with the Chinese (mainland) client, the Epic/Steam version, consoles or mobile?</b></summary>
 
-It is built and tested for the global PC client from the official launcher. Other PC versions may work if their files match;
-choose the game folder by hand and tell me in an issue. Consoles and mobile are not supported.
+The mainland China client uses the same mod switches and Play button. If two copies are present, the Bureau prefers
+`Silver Palace\SilverPalaceGames\Silver Palace`. Select the matching official launcher in Settings if needed.
+Solid characters and exploration markers were observed on CN 1.0.0.36. Individual mod compatibility can vary.
+Epic and Steam are unverified. Consoles and mobile are unsupported.
 </details>
 
 ## Reporting problems

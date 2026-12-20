@@ -264,11 +264,11 @@ async function chooseLauncher() {
   const zh = settings.data.language === "zh" || (!settings.data.language && /^zh/i.test(app.getLocale()));
   const selected = await dialog.showOpenDialog(win, {
     title: zh ? "选择白银之城官方启动器 Launcher.exe" : "Choose the official Silver Palace launcher (Launcher.exe)",
-    properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
+    properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherCN.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
   });
   if (selected.canceled) return { ok: false };
   const file = selected.filePaths[0];
-  if (!isLauncher(file)) return { ok: false, error: "Select Launcher.exe or SilverPalaceLauncherGlobal.exe." };
+  if (!isLauncher(file)) return { ok: false, error: "Select Launcher.exe, SilverPalaceLauncherCN.exe or SilverPalaceLauncherGlobal.exe." };
   if (!settings.save({ launcherExe: file })) return { ok: false, error: "Could not save launcher settings." };
   modSession.opts.launcherExe = file;
   modSession.lastError = "";
@@ -575,7 +575,7 @@ function wireIpc() {
   ipcMain.handle("bureau:choose-launcher", chooseLauncher);
   ipcMain.handle("bureau:choose-game-dir", async () => {
     const res = await dialog.showOpenDialog(win, {
-      title: "Choose the Silver Palace folder (e.g. SilverPalaceLauncherGlobal)",
+      title: "Choose the Silver Palace folder (SilverPalaceLauncherCN / SilverPalaceLauncherGlobal)",
       properties: ["openDirectory"],
       defaultPath: settings.data.gameDir || undefined,
     });
@@ -583,6 +583,7 @@ function wireIpc() {
     const dir = normalize(res.filePaths[0]);
     if (!dir) return { ok: false, error: "Silver Palace was not found in that folder.", state: await nativeMods.getState() };
     setGameDir(dir);
+    modSession._emit();
     return { ok: true, state: await nativeMods.getState() };
   });
   ipcMain.handle("bureau:get-autostart", () => autoStartState());

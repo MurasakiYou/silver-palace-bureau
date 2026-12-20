@@ -24,6 +24,7 @@ const EVERLIGHT = {
     "Wrappers/winmm.dll": "fea1462369c25b0b933c1984f242279bb8b00bbd9ab0cd02a10c475d7b237725",
   },
 };
+const CN_EXE_SHA256 = "651d2612f861bad49099ae1b2da6ce600fb00e463a19e55c65a0c09fef390924"; // CN 1.0.0.36
 const SEED_TRUSTED_EXE_SHA256 = "a100d60c3fd46452060778bcb6931c290382a3a83080717ee4e717eebcda0b45"; // 1.0.1.11
 const VALID_LOADERS = ["dbghelp.dll", "winhttp.dll", "winmm.dll"];
 const MOD_FOLDER = "BureauMods";
@@ -66,7 +67,7 @@ function tasklistHas(pattern) {
   });
 }
 
-// Launcher.exe is a bootstrapper; the launcher window itself is SilverPalaceLauncherGlobal.exe.
+// Launcher.exe is a bootstrapper; both regional launchers run under their own names.
 const defaultCheckLauncherRunning = () => tasklistHas(/"(?:Launcher|SilverPalaceLauncher\w*)\.exe"/i);
 
 const POWERSHELL = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -99,17 +100,31 @@ async function defaultDownload(url) {
 
 /** The Silver Palace launcher: <install>\Launcher.exe next to the "Silver Palace" folder. */
 function isLauncher(file) {
-  if (!file || !path.isAbsolute(file) || !/^(Launcher|SilverPalaceLauncherGlobal)\.exe$/i.test(path.basename(file))) return false;
+  if (!file || !path.isAbsolute(file) || !/^(Launcher|SilverPalaceLauncher(?:Global|CN))\.exe$/i.test(path.basename(file))) return false;
   try { return fs.statSync(file).isFile(); } catch { return false; }
+}
+
+function isCNLauncher(file) {
+  return /(?:^|[\\/])SilverPalaceLauncherCN(?:[\\/]|\.exe$)/i.test(file || "");
 }
 
 function findLauncher(gameDir) {
   const parent = path.dirname(gameDir || ".");
-  for (const name of ["Launcher.exe", "SilverPalaceLauncherGlobal.exe"]) {
-    const p = path.join(parent, name);
-    if (gameDir && isLauncher(p)) return p;
+  // CN keeps its launcher beside the outer game folder, two levels above SilverPalaceGames.
+  const nested = path.basename(parent).toLowerCase() === "silverpalacegames";
+  let dir = parent;
+  if (nested) {
+    dir = path.resolve(parent, "..", "..", "SilverPalaceLauncherCN");
+  } else if (!isLauncher(path.join(parent, "Launcher.exe")) && !isLauncher(path.join(parent, "SilverPalaceLauncherGlobal.exe"))) {
+    const sibling = path.join(parent, "SilverPalaceLauncherCN");
+    if (isLauncher(path.join(sibling, "Launcher.exe")) || isLauncher(path.join(sibling, "SilverPalaceLauncherCN.exe"))) dir = sibling;
   }
-  return path.join(parent, "Launcher.exe");
+  const regional = isCNLauncher(dir + path.sep) ? "SilverPalaceLauncherCN.exe" : "SilverPalaceLauncherGlobal.exe";
+  for (const name of ["Launcher.exe", regional]) {
+    const file = path.join(dir, name);
+    if (gameDir && isLauncher(file)) return file;
+  }
+  return path.join(dir, "Launcher.exe");
 }
 
 class ModSession {
@@ -127,6 +142,7 @@ class ModSession {
     this.spawnLauncher = opts.spawnLauncher || defaultSpawnLauncher;
     this.download = opts.download || defaultDownload;
     this.trustedExe = opts.trustedExe || SEED_TRUSTED_EXE_SHA256;
+    this.trustedCNExe = opts.trustedCNExe || CN_EXE_SHA256;
     this.spawnCleanupWaiter = opts.spawnCleanupWaiter || ((args) => defaultSpawnWaiter(opts.cleanupScript, args));
     this.onChange = opts.onChange || (() => {});
     this.onNotice = opts.onNotice || (() => {});
@@ -151,7 +167,12 @@ class ModSession {
   get everlightDir() { return path.join(this.binDir, "Everlight"); }
   get modsDir() { return path.join(this.gameDir, "SilverPalace", "Content", "Paks", MOD_FOLDER); }
   get launcherExe() {
-    return isLauncher(this.opts.launcherExe) ? this.opts.launcherExe : findLauncher(this.gameDir);
+    const local = findLauncher(this.gameDir);
+    const saved = this.opts.launcherExe;
+    if (!isLauncher(saved)) return local;
+    // A previously selected launcher may belong to the other installation.
+    if ((isLauncher(local) || isCNLauncher(local)) && isCNLauncher(saved) !== isCNLauncher(local)) return local;
+    return saved;
   }
 
   _loadState() {
@@ -280,7 +301,8 @@ class ModSession {
     } catch (e) {
       return this._fail(`Cannot read ${path.basename(this.exePath)} (${e.message})`);
     }
-    if (currentExeHash !== this.trustedExe) {
+    const expected = isCNLauncher(this.launcherExe) ? this.trustedCNExe : this.trustedExe;
+    if (currentExeHash !== expected) {
       this.mismatch = { currentExeHash };
       return this._fail(MISMATCH_ERROR, { exeMismatch: true });
     }
