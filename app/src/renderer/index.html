@@ -222,7 +222,7 @@
         </div>
         <div class="pair coffee-pair">
           <button id="btnHilbert" class="flat">Run Hilbert's Hotel</button>
-          <span></span>
+          <button id="btnResumeHilbert" class="flat" hidden>Resume stay</button>
         </div>
         <p id="hilbertNote" class="native-note" role="status"></p>
         <label class="toggle native-row">
@@ -253,6 +253,14 @@
           </span>
           <input type="checkbox" id="hilbertSpendVitality"><i class="track"></i>
         </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
+            <span class="native-title">Navigation diagnostics</span>
+            <span class="native-desc">Log room, target and recognition time about every 3 seconds while running. Stays on until disabled.</span>
+          </span>
+          <input type="checkbox" id="hilbertDiagnostics"><i class="track"></i>
+        </label>
+        <button id="btnHilbertLog" class="flat">Open log folder</button>
       </details>
       <details class="section" open>
         <summary>Coffeehouse</summary>

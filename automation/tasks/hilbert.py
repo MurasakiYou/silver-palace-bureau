@@ -34,6 +34,7 @@ import logging
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -299,6 +300,7 @@ class HilbertRunner:
         self._card_closing_until = 0.0
         self._card_confirmed_at = 0.0
         self._capture_at = 0.0
+        self._next_diagnostic = 0.0
         self._pending_clear = None
         self._enemy_count = None
         self._boss_hp = None
@@ -353,7 +355,34 @@ class HilbertRunner:
                 inputs.post_mouse_down(hwnd, "left", cx, cy)
         self.lmb_mode = mode
 
-    def _write_status(self, phase: str, detail: str = "", *, force: bool = False) -> None:
+    def resume_current(self) -> bool:
+        """Restore counters only after a clean stop. Never replay inputs or restore spending preferences."""
+        try:
+            saved = json.loads(self.status_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(saved, dict) or saved.get("phase") != "stopped" or saved.get("resumable") is not True:
+            return False
+        fields = {"roomsCleared": "rooms_cleared", "parries": "parries", "dodges": "dodges",
+                  "itemsBought": "items_bought", "cardsPicked": "cards_picked"}
+        progress, vouchers = saved.get("progress"), saved.get("vouchers")
+        if not isinstance(progress, str) or (progress and not re.fullmatch(r"[0-9]{1,2}/[0-9]{1,2}", progress)):
+            return False
+        if vouchers is not None and (type(vouchers) is not int or vouchers < 0):
+            return False
+        if any(type(saved.get(key)) is not int or saved[key] < 0 for key in fields):
+            return False
+        if not isinstance(saved.get("shopDone"), bool) or not isinstance(saved.get("claimAttempted"), bool):
+            return False
+        for key, attr in fields.items():
+            setattr(self, attr, saved[key])
+        self._last_progress, self.vouchers = progress, vouchers
+        self._shop_done = saved["shopDone"]
+        # A previous click may have succeeded even if the reward screen was never observed.
+        self._redeem_done = saved["claimAttempted"]
+        return True
+
+    def _write_status(self, phase: str, detail: str = "", *, force: bool = False, resumable: bool = False) -> None:
         self.phase = phase
         if detail:
             self.detail = detail
@@ -378,6 +407,9 @@ class HilbertRunner:
             "spendVitality": self.spend_vitality,
             "updatedAt": time.strftime("%H:%M:%S"),
         }
+        if phase == "stopped" and resumable:
+            payload.update(resumable=True, shopDone=self._shop_done,
+                           claimAttempted=self._redeem_done or bool(self._redeem_step))
         if phase in ("fighting", "fighting_bg"):
             payload.update(enemies=self._enemy_count, bossHealth=self._boss_hp, stalled=self._enemy_warned)
         tmp = self.status_file.with_suffix(".tmp")
@@ -430,6 +462,18 @@ class HilbertRunner:
                     logging.info("combat objective unchanged for 45s: %d/%d", *count)
                     self._enemy_warned = True
 
+    def _diagnostic_tick(self, obs: HilbertObservation, now: float) -> None:
+        if now < self._next_diagnostic:
+            return
+        self._next_diagnostic = now + 2.8
+        if not (self.live_dir / "watch-now").is_file():
+            return
+        target = obs.door or obs.beacon
+        position = f"{target.kind}@{target.nx:.2f},{target.ny:.2f}" if target else "-"
+        elapsed = now - self._capture_at if self._capture_at else 0.0
+        logging.info("tick state=%s room=%s target=%s recognition=%.3fs", obs.state,
+                     obs.progress or self._last_progress or "-", position, elapsed)
+
     def _note_state(self, obs: HilbertObservation, frame: np.ndarray) -> None:
         """Log state changes with their OCR text; snapshot key screens and long unknown stretches."""
         now = time.monotonic()
@@ -448,6 +492,7 @@ class HilbertRunner:
                               and not obs.door and self._door_seen_y < DOOR_HIGH_Y else None)
         if obs.state == "battle":
             self._battle_detail(obs, frame, now)
+        self._diagnostic_tick(obs, now)
         if obs.state != self._last_state:
             if self._capture_at:
                 logging.info("recognition %s %.3fs", obs.state, now - self._capture_at)
@@ -1656,7 +1701,8 @@ class HilbertRunner:
             self._release_all()
             self._win_cap.close()
             if exit_reason != "run-complete":
-                self._write_status("stopped", f"Stopped ({exit_reason})", force=True)
+                manual = exit_reason in ("stop-file", "hotkey-f10", "stopped-in-battle")
+                self._write_status("stopped", f"Stopped ({exit_reason})", force=True, resumable=manual)
             logging.info(
                 "exit: %s (rooms=%d cards=%d bought=%d parries=%d dodges=%d)",
                 exit_reason, self.rooms_cleared, self.cards_picked, self.items_bought, self.parries, self.dodges,
@@ -2418,6 +2464,7 @@ def main() -> None:
     ap.add_argument("--skip-shop", action="store_true", help="Leave shops without buying (default: spend the vouchers)")
     ap.add_argument("--spend-vitality", action="store_true",
                     help="Last room: claim the Check-In Incentives with Vitality (2x if enough, else 1x; never top-up items)")
+    ap.add_argument("--resume-current", action="store_true", help="Continue the same stay after Stop or F10")
     ap.add_argument("--stop-file", type=Path, default=None, help="Exit cleanly when this file appears")
     ap.add_argument("--log-file", type=Path, default=LIVE_DIR / "hilbert.log")
     ap.add_argument("--self-test", action="store_true", help="Run offline door + OCR + real-battle verification")
@@ -2448,6 +2495,9 @@ def main() -> None:
         stop_file=args.stop_file,
         live_dir=args.log_file.parent,
     )
+    if args.resume_current and not runner.resume_current():
+        logging.error("No valid stopped stay to resume")
+        raise SystemExit(1)
     runner.run()
 
 

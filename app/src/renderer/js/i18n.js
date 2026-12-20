@@ -86,6 +86,14 @@ const ZH = {
   "Start it inside Hilbert's Hotel with Casual Mode on. It starts battles, fights, picks reward cards, spends vouchers in shops (best quality first), walks to the next door and checks out. F10 stops it. Supports English and Simplified Chinese in 16:9, including 2560×1440.":
     "在希尔伯特旅馆内、开启简化模式后启动。自动开始战斗、战斗、选择奖励卡、在商店花掉入住招待券（品质优先）、走向下一扇门并结算。按 F10 停止。支持英文和简体中文，适用 16:9 画面（含 2560×1440）。",
   "Run Hilbert's Hotel": "开始希尔伯特旅馆",
+  "New stay": "开始新一局",
+  "Resume stay": "继续本局",
+  "Resume only if you are still in the same stay.": "仍在同一局旅馆中时，才请选择“继续本局”。",
+  "No stopped stay to resume.": "没有可继续的旅馆记录。",
+  "Navigation diagnostics": "导航诊断日志",
+  "Log room, target and recognition time about every 3 seconds while running. Stays on until disabled.":
+    "运行时约每 3 秒记录房间、目标和识别耗时。开启后持续生效，需手动关闭。",
+  "Could not change navigation logging.": "无法更改导航诊断日志开关。",
   "Boss HP": "首领生命值",
   "Defeated": "已击败",
   "No progress for 45 s": "已连续 45 秒无进展",

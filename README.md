@@ -74,6 +74,14 @@ for administrator rights once per start, because the game runs as administrator 
 
 That's all. Turn **Settings → Start with Windows** on if you want the shortcut ready whenever you play.
 
+### Resuming Hilbert's Hotel
+
+After **Stop** or **F10**, choose **Resume stay** only if you are still in the same stay. The runner reads the current screen and restores room progress, combat and card counts, purchases, vouchers and whether you finished the current shop. It cannot reload a game save. **New stay** starts with fresh counters. Both use your current settings. Resuming skips further Vitality claims if one was already attempted.
+
+To investigate a navigation problem, switch on **Navigation diagnostics** under **Automation → Hilbert's Hotel**. Use **Open log folder** to find `hilbert.log`. While the runner is observing the game, the extra lines record the state, room, target position and recognition time about every three seconds. This is off by default and stays on until you switch it off. You can toggle it during a run.
+
+For the command line, use `helper.exe hilbert --resume-current` with the same `--log-file` as the stopped run. The runner reads `status.json` next to that log. Creating or removing an empty `watch-now` file in that folder also switches diagnostics on or off.
+
 ## How it works
 
 - The mods are ordinary Unreal Engine 5 **pak / IoStore files**. Switches only choose them. **Play** copies them into

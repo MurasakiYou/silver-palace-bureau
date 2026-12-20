@@ -628,10 +628,14 @@ function wireIpc() {
     return combatView(await combat.start(combat.optsFrom(settings.data)));
   });
   ipcMain.handle("hilbert:get", () => hilbert.state());
-  ipcMain.handle("hilbert:start", () => {
+  ipcMain.handle("hilbert:diagnostics", (_e, enabled) => hilbert.diagnostics(enabled));
+  ipcMain.handle("hilbert:start", (_e, resumeCurrent) => {
     combat.stop(); // yields without touching combatEnabled; watchGame brings it back after the run
     const s = settings.data;
-    return hilbert.start({ avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout, autoShop: s.hilbertAutoShop, spendVitality: s.hilbertSpendVitality === true });
+    return hilbert.start({
+      resumeCurrent: resumeCurrent === true, avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout,
+      autoShop: s.hilbertAutoShop, spendVitality: s.hilbertSpendVitality === true,
+    });
   });
   ipcMain.handle("hilbert:stop", () => hilbert.stop());
   ipcMain.handle("bureau:open-log", (_e, which) => {

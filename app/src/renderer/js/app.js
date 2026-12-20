@@ -321,6 +321,7 @@ for (const key of COMBAT_OPTIONS) $(key).addEventListener("change", (e) => { if 
 
 // ---------- automation: Hilbert's Hotel ----------
 const hilbertBtn = $("btnHilbert");
+const resumeHilbertBtn = $("btnResumeHilbert");
 const HILBERT_OPTIONS = ["hilbertAvoidElite", "hilbertAutoCheckout", "hilbertAutoShop", "hilbertSpendVitality"];
 let hilbertState = { available: true, running: false, stopping: false, phase: "off", detail: "", progress: "" };
 const HILBERT_PHASES = {
@@ -333,8 +334,11 @@ function syncHilbert() {
   const pill = $("pillHilbert");
   pill.textContent = t(!s.available ? "Not set up" : s.running ? (s.stopping ? "Stopping" : HILBERT_PHASES[s.phase] || "Running") : s.phase === "complete" ? "Done" : "Off");
   pill.className = s.running ? (s.stopping || s.phase === "paused" || s.phase === "waiting" ? "pill pending" : "pill on") : s.phase === "complete" ? "pill on" : "pill";
-  hilbertBtn.textContent = t(s.running ? "Stop" : "Run Hilbert's Hotel");
-  hilbertBtn.disabled = !s.available || (s.running && s.stopping);
+  hilbertBtn.textContent = t(s.running ? "Stop" : s.resumable ? "New stay" : "Run Hilbert's Hotel");
+  hilbertBtn.disabled = !s.available || s.starting || s.stopping;
+  resumeHilbertBtn.hidden = !s.resumable;
+  resumeHilbertBtn.disabled = hilbertBtn.disabled;
+  $("hilbertDiagnostics").checked = !!s.diagnostics;
   for (const key of HILBERT_OPTIONS) $(key).disabled = s.running;
   const stats = [
     s.progress && `${t("room")} ${s.progress}`, `${s.roomsCleared || 0} ${t("rooms")}`, `${s.cardsPicked || 0} ${t("cards")}`,
@@ -348,6 +352,7 @@ function syncHilbert() {
     if (s.stalled) detail += ` · ${t("No progress for 45 s")}`;
   }
   note.textContent = s.error ? t(s.error) : s.running ? `${detail} (${stats}) · ${t("F10 stops it")}`
+    : s.resumable ? `${t("Resume only if you are still in the same stay.")} (${stats})`
     : s.phase === "complete" ? `${t("Last run done")} (${stats})` : "";
   note.className = s.error ? "native-note err" : "native-note";
 }
@@ -357,13 +362,21 @@ async function refreshHilbert() {
   syncHilbert();
 }
 
-hilbertBtn.addEventListener("click", async () => {
+async function runHilbert(resume) {
   if (!api) return;
-  hilbertBtn.disabled = true;
-  hilbertState = hilbertState.running ? await api.stopHilbert() : await api.startHilbert();
+  hilbertBtn.disabled = resumeHilbertBtn.disabled = true;
+  hilbertState = hilbertState.running ? await api.stopHilbert() : await api.startHilbert(resume);
   syncHilbert();
   refreshCombat();
+}
+hilbertBtn.addEventListener("click", () => runHilbert(false));
+resumeHilbertBtn.addEventListener("click", () => runHilbert(true));
+$("hilbertDiagnostics").addEventListener("change", async (e) => {
+  if (!api) return;
+  hilbertState = await api.hilbertDiagnostics(e.target.checked);
+  syncHilbert();
 });
+$("btnHilbertLog").addEventListener("click", () => api && api.openLog("hilbert"));
 for (const key of HILBERT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
 
 // ---------- gameplay: map legend (which marker kinds show; live while playing) ----------
