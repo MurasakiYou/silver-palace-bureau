@@ -24,6 +24,7 @@ const DEFAULTS = Object.freeze({
   hilbertAutoCheckout: true,
   hilbertAutoShop: true,
   hilbertSpendVitality: false, // last room's Check-In Incentives cost Vitality: only when the user turns it on
+  auroraMode: false,
   everlightLoader: "dbghelp.dll", // the wrapper DLL that loads Everlight for a modded session
 });
 const CHOICES = { everlightLoader: ["dbghelp.dll", "winhttp.dll", "winmm.dll"] };

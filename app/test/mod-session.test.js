@@ -159,7 +159,7 @@ test("a wrapper DLL that is not Everlight's is never overwritten or removed", as
   await nm.setDesired("chestMarkers", true);
   const res = await ms.launchModded();
   assert.equal(res.ok, false);
-  assert.match(res.error, /not Everlight's/);
+  assert.match(res.error, /Aurora/);
   await ms.cleanup();
   assert.equal(fs.readFileSync(path.join(gameDir, "dbghelp.dll"), "utf8"), "someone else's");
 });
@@ -177,6 +177,7 @@ test("session_cleanup.ps1 -SkipWait restores a stock game folder", { skip: proce
   await nm.setDesired("chestMarkers", true);
   await ms.launchModded();
   ms._stopTimer();
+  write(path.join(ms.everlightDir, "Everlight.log"), "session log");
   const script = path.join(__dirname, "..", "src", "main", "session_cleanup.ps1");
   const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   execFileSync(ps, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-GameDir", gameDir,
@@ -218,4 +219,107 @@ test("a stale choice falls back to the installed launcher and rejects unrelated 
   ms.opts.launcherExe = path.join(root, "Other.exe");
   write(ms.opts.launcherExe, "other");
   assert.equal(ms.launcherExe, fallback);
+});
+
+test("foreign Everlight and matching wrappers survive recovery, cleanup and Play", async () => {
+  const { gameDir, bin, nm, ms, env } = setup();
+  write(path.join(bin, "Everlight/Configuration/Everlight.sig"), SIG);
+  write(path.join(gameDir, "winmm.dll"), FAKE["Wrappers/winmm.dll"]);
+  write(path.join(bin, "dbghelp.dll"), FAKE["Wrappers/dbghelp.dll"]);
+  const before = listFiles(gameDir);
+  await nm.setDesired("chestMarkers", true);
+  assert.equal(ms.getState().stale, false);
+  await ms.recoverStale();
+  await ms.cleanup();
+  assert.match((await ms.launchModded()).error, /Aurora/);
+  assert.deepEqual(listFiles(gameDir), before);
+  assert.equal(env.downloads, 0);
+  assert.equal(env.spawned.length, 0);
+});
+
+test("Aurora replacing a stale Bureau signature keeps the matching loader intact", async () => {
+  const { nm, ms, bin } = setup();
+  await nm.setDesired("chestMarkers", true);
+  assert.ok((await ms.launchModded()).ok);
+  write(path.join(bin, "Everlight/Configuration/Everlight.sig"), SIG);
+  assert.ok((await ms.recoverStale()).ok);
+  assert.equal(fs.readFileSync(path.join(bin, "dbghelp.dll"), "utf8"), FAKE["Wrappers/dbghelp.dll"]);
+  assert.equal(fs.readFileSync(path.join(bin, "Everlight/Everlight.asi"), "utf8"), "asi");
+});
+
+test("active cleanup preserves unrecorded and replaced files", async () => {
+  const { gameDir, bin, nm, ms } = setup();
+  await nm.setDesired("chestMarkers", true);
+  assert.ok((await ms.launchModded()).ok);
+  const extra = path.join(gameDir, "winmm.dll");
+  const replaced = path.join(bin, "Everlight/Configuration/Everlight.cfg");
+  write(extra, FAKE["Wrappers/winmm.dll"]);
+  write(replaced, "custom");
+  await ms.cleanup();
+  assert.equal(fs.readFileSync(extra, "utf8"), FAKE["Wrappers/winmm.dll"]);
+  assert.equal(fs.readFileSync(replaced, "utf8"), "custom");
+});
+
+test("Aurora sync defers pak changes, supports live flags and cleans only its own files", async () => {
+  const { nm, ms, env, gameDir, stateDir } = setup();
+  const dir = path.join(nm.paksDir, "AuroraMods");
+  const pak = path.join(dir, "m.pak");
+  const foreign = path.join(dir, "other.pak");
+  write(foreign, "other");
+  nm.auroraMode = true;
+  assert.ok((await nm.setDesired("chestMarkers", true)).ok);
+  assert.equal(fs.readFileSync(pak, "utf8"), "markers");
+  assert.match((await ms.launchModded()).error, /Aurora/);
+  env.game = true;
+  const off = await nm.setDesired("chestMarkers", false);
+  assert.ok(off.state.auroraPending && off.state.mods.chestMarkers.hidden);
+  assert.ok(fs.existsSync(pak));
+  env.game = false;
+  await nm.getState();
+  assert.ok(!fs.existsSync(pak));
+  await nm.setDesired("chestMarkers", true);
+  fs.renameSync(pak, pak + ".llc");
+  const restarted = new NativeMods(nm.modsDir, () => {}, { gameDir, stateDir, checkGameRunning: async () => env.game });
+  env.game = true;
+  assert.ok((await restarted.getState()).auroraPending);
+  assert.ok(fs.existsSync(pak + ".llc"));
+  env.game = false;
+  await restarted.getState();
+  assert.deepEqual(fs.readdirSync(dir), ["other.pak"]);
+  assert.equal(fs.readFileSync(foreign, "utf8"), "other");
+});
+
+test("Aurora refuses a foreign same-name pak and preserves replacements", async () => {
+  const { nm } = setup();
+  const pak = path.join(nm.paksDir, "AuroraMods", "m.pak");
+  write(pak, "foreign");
+  nm.auroraMode = true;
+  assert.equal((await nm.setDesired("chestMarkers", true)).ok, false);
+  assert.equal(fs.readFileSync(pak, "utf8"), "foreign");
+  write(pak, "markers");
+  await nm.getState();
+  write(pak, "replacement");
+  nm.auroraMode = false;
+  await nm.getState();
+  assert.equal(fs.readFileSync(pak, "utf8"), "replacement");
+});
+
+test("Aurora upgrades a previous build and removes all three files on opt-out", async () => {
+  const { nm } = setup();
+  const dir = path.join(nm.paksDir, "AuroraMods");
+  const build = path.join(nm.modsDir, "chest-markers", "build");
+  const files = {};
+  for (const name of ["m.pak", "m.utoc", "m.ucas"]) {
+    write(path.join(build, name), name);
+    files[name] = { sha256: sha(name) };
+  }
+  write(path.join(build, "SHA256SUMS.json"), JSON.stringify({ files }));
+  write(path.join(build, "previous/1.0/SHA256SUMS.json"), JSON.stringify({ files: { "m.pak": { sha256: sha("old") } } }));
+  write(path.join(dir, "m.pak"), "old");
+  nm.auroraMode = true;
+  assert.ok((await nm.setDesired("chestMarkers", true)).ok);
+  for (const name of Object.keys(files)) assert.equal(fs.readFileSync(path.join(dir, name), "utf8"), name);
+  nm.auroraMode = false;
+  await nm.getState();
+  assert.deepEqual(fs.readdirSync(dir), []);
 });

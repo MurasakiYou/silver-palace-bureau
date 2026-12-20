@@ -1,5 +1,5 @@
 // The bundled mods (pak/utoc/ucas builds) and which of them load the next time Silver Palace starts.
-// - Switches only choose mods (<state>/staged.json); they never write to the game folder. mod-session.js copies
+// - Switches save staged.json. Aurora mode syncs its library while closed. Otherwise mod-session.js copies
 //   the chosen files in for one session (Play) and removes them when the game closes.
 // - Live mods hide themselves in the running game while <game>/SilverPalace/Saved/Bureau/<id>.off exists.
 // - Mods an older Bureau installed straight into Content/Paks (the game unloads those since 1.0.1.9) are
@@ -80,6 +80,9 @@ class NativeMods {
     this.modsDir = modsDir;
     this.log = log;
     this.stagedFile = path.join(opts.stateDir || modsDir, "staged.json");
+    this.auroraMode = !!opts.auroraMode;
+    this.auroraFile = path.join(opts.stateDir || modsDir, "aurora.json");
+    this.auroraPending = false;
     this.checkGameRunning = opts.checkGameRunning || defaultCheckGameRunning;
     this.onChange = opts.onChange || (() => {});
     this.setGameDir(opts.gameDir || "");
@@ -193,19 +196,94 @@ class NativeMods {
     return builds.some((b) => b.manifest.files[name]?.sha256 === sha);
   }
 
+  // Persist the installed selection separately from changes queued during play.
+  syncAurora(running) {
+    const receipt = fs.existsSync(this.auroraFile)
+      ? JSON.parse(fs.readFileSync(this.auroraFile, "utf8")) : null;
+    if (!this.auroraMode && !receipt) {
+      if (this.auroraSession) this.sessionMods = null;
+      this.auroraSession = this.auroraPending = false;
+      return;
+    }
+    if (!isGameDir(this.gameDir)) return;
+    const dir = path.join(this.paksDir, "AuroraMods");
+    if (receipt && path.basename(receipt.dir) !== "AuroraMods") throw new Error("Invalid AuroraMods folder.");
+    if (running) {
+      if (!this.sessionMods) {
+        this.sessionMods = receipt?.dir === dir ? receipt.ids : [];
+        this.auroraSession = true;
+      }
+      this.auroraPending = !this.auroraMode || MOD_DEFS.some(({ id }) =>
+        this.staged.has(id) !== this.sessionMods.includes(id));
+      return;
+    }
+    if (this.auroraSession) {
+      this.sessionMods = null;
+      this.auroraSession = false;
+    }
+    const files = this.auroraMode ? this.getStagedFiles() : [];
+    const wanted = new Map(files.map((f) => [f.name, f]));
+    const builds = this._buildPaths();
+    const remove = [];
+    const conflict = "A different file in AuroraMods has the same name. Move it before syncing.";
+    for (const f of files) {
+      if (path.basename(f.name) !== f.name || sha256File(f.srcPath) !== f.sha256)
+        throw new Error(`Mod file damaged: ${f.name}. Reinstall the Bureau.`);
+    }
+    // Aurora can temporarily rename paks for a clean launch.
+    for (const folder of new Set([receipt?.dir, dir].filter(Boolean))) {
+      if (fs.existsSync(folder) && fs.lstatSync(folder).isSymbolicLink()) throw new Error(conflict);
+      const names = new Set([...(folder === receipt?.dir ? receipt.names : []), ...(folder === dir ? wanted.keys() : [])]);
+      for (const name of names) {
+        if (path.basename(name) !== name) throw new Error(conflict);
+        const next = folder === dir && wanted.get(name);
+        for (const suffix of name.endsWith(".pak") ? ["", ".llc", ".disabled"] : [""]) {
+          const dst = path.join(folder, name + suffix);
+          if (!fs.existsSync(dst)) continue;
+          const hash = fs.lstatSync(dst).isFile() && sha256File(dst);
+          if (next && hash === next.sha256 && suffix !== ".disabled") {
+            next.present = true;
+            continue;
+          }
+          if (hash && builds.some((rel) => this._removable(rel, name, hash))) remove.push({ dst, hash });
+          else if (next && !suffix) throw new Error(conflict);
+        }
+      }
+    }
+    if (files.length) fs.mkdirSync(dir, { recursive: true });
+    for (const { dst, hash } of remove) {
+      if (sha256File(dst) !== hash) throw new Error(conflict);
+      fs.unlinkSync(dst);
+    }
+    // Save the names before copying so a partial sync can also be undone.
+    if (this.auroraMode) {
+      fs.mkdirSync(path.dirname(this.auroraFile), { recursive: true });
+      const state = JSON.stringify({ dir, ids: [...this.staged], names: [...wanted.keys()] });
+      fs.writeFileSync(this.auroraFile + ".tmp", state);
+      fs.renameSync(this.auroraFile + ".tmp", this.auroraFile);
+    }
+    for (const f of files) {
+      if (!f.present) fs.copyFileSync(f.srcPath, path.join(dir, f.name), fs.constants.COPYFILE_EXCL);
+    }
+    this.clearLiveFlags();
+    if (!this.auroraMode) fs.rmSync(this.auroraFile, { force: true });
+    this.auroraPending = false;
+    this.lastError = "";
+  }
+
+  _buildPaths() {
+    return [...new Set(MOD_DEFS.flatMap((d) => d.packRel
+      ? [d.variant, "both"].map((v) => path.join(d.packRel, v, "build")) : [d.buildRel]))];
+  }
+
   /** Mod files an older Bureau installed straight into Content/Paks. */
   _legacy() {
     if (!isGameDir(this.gameDir)) return [];
     const found = new Set();
-    for (const def of MOD_DEFS) {
-      const builds = def.packRel
-        ? ["both", ...MOD_DEFS.filter((d) => d.packRel === def.packRel).map((d) => d.variant)].map((v) => path.join(def.packRel, v, "build"))
-        : [def.buildRel];
-      for (const buildRel of builds) {
-        for (const name of Object.keys(this._readManifest(buildRel)?.manifest.files || {})) {
-          const p = path.join(this.paksDir, name);
-          if (!found.has(p) && fs.existsSync(p) && this._removable(buildRel, name, sha256File(p))) found.add(p);
-        }
+    for (const buildRel of this._buildPaths()) {
+      for (const name of Object.keys(this._readManifest(buildRel)?.manifest.files || {})) {
+        const p = path.join(this.paksDir, name);
+        if (!found.has(p) && fs.existsSync(p) && this._removable(buildRel, name, sha256File(p))) found.add(p);
       }
     }
     return [...found];
@@ -228,6 +306,8 @@ class NativeMods {
   async getState() {
     this.gameRunning = await this.checkGameRunning();
     this.staged = this._loadStaged(); // the MCP server may have changed it
+    try { this.syncAurora(this.gameRunning); }
+    catch (e) { this.lastError = denied(e).message; }
     return this._snapshot();
   }
 
@@ -236,6 +316,8 @@ class NativeMods {
     for (const def of MOD_DEFS) mods[def.id] = this._inspectMod(def);
     const found = isGameDir(this.gameDir);
     return {
+      auroraMode: this.auroraMode,
+      auroraPending: this.auroraPending,
       gameRunning: this.gameRunning,
       gameFound: found,
       gameDir: this.gameDir,
@@ -257,6 +339,7 @@ class NativeMods {
     const target = !!enable;
     try {
       if (!this._inspectMod(def).available) throw new Error(`Build missing for ${def.label}. Reinstall the Bureau.`);
+      if (this.gameRunning) this.syncAurora(true);
       if (def.live && this.sessionMods?.includes(id)) {
         const flag = this._offFlag(def);
         fs.mkdirSync(path.dirname(flag), { recursive: true });
@@ -266,6 +349,7 @@ class NativeMods {
       }
       if (target) this.staged.add(id); else this.staged.delete(id);
       this._saveStaged();
+      this.syncAurora(this.gameRunning);
     } catch (e) {
       this.lastError = denied(e).message;
       const snap = this._snapshot();

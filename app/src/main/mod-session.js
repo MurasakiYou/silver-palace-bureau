@@ -44,7 +44,7 @@ function sha256Stream(file) {
 }
 
 function copyVerified(src, dst, sha256) {
-  fs.copyFileSync(src, dst);
+  fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
   if (sha256File(dst) !== sha256) throw new Error(`SHA-256 mismatch after copying ${path.basename(dst)}`);
 }
 
@@ -170,7 +170,12 @@ class ModSession {
   }
 
   _isStale(st = this._loadState()) {
-    return !!st.active || (!!this.gameDir && (fs.existsSync(this.everlightDir) || fs.existsSync(this.modsDir)));
+    return st.active === true;
+  }
+
+  _foreignLoader() {
+    return fs.existsSync(this.everlightDir) || VALID_LOADERS.some((name) =>
+      [this.gameDir, this.binDir].some((dir) => fs.existsSync(path.join(dir, name))));
   }
 
   _fail(error, extra = {}) {
@@ -251,6 +256,7 @@ class ModSession {
   }
 
   async _launchModded(loaderDll) {
+    if (this.nativeMods.auroraMode) return this._fail("Start Silver Palace from Aurora Launcher.");
     if (this.phase !== "idle") return this._fail("A session is already starting or running.");
     if (!VALID_LOADERS.includes(loaderDll)) return this._fail(`Unknown loader DLL: ${loaderDll}`);
     if (!this.gameDir || !fs.existsSync(this.exePath)) return this._fail("Choose your Silver Palace folder in Settings first.");
@@ -266,6 +272,8 @@ class ModSession {
       return res.ok ? { ...res, vanilla: true, message: this.message } : res;
     }
 
+    const conflict = "Aurora’s loader or another wrapper is installed. Start from Aurora, use Standard Launch, or enable I use Aurora Launcher in Settings.";
+    if (this._foreignLoader()) return this._fail(conflict);
     let currentExeHash;
     try {
       currentExeHash = await sha256Stream(this.exePath);
@@ -282,36 +290,46 @@ class ModSession {
     const wrapperSrc = path.join(this.everlightCache, "Wrappers", loaderDll);
     const wrapperHash = this.pin.files[`Wrappers/${loaderDll}`];
     const wrappers = [path.join(this.gameDir, loaderDll), path.join(this.binDir, loaderDll)];
-    for (const dst of wrappers) {
-      if (fs.existsSync(dst) && sha256File(dst) !== wrapperHash) {
-        return this._fail(`${dst} already exists and is not Everlight's. Pick another loader DLL in Settings.`);
-      }
-    }
+    if (await this.checkGameRunning()) return this._fail("Close Silver Palace first.");
+    if (this.nativeMods.auroraMode || this._foreignLoader()) return this._fail(conflict);
     const loadedModIds = [...new Set(files.flatMap((f) => f.modIds))];
     const st = {
       active: true,
       loaderDll,
       gameDir: this.gameDir,
-      deployedFiles: wrappers.map((p) => ({ path: p, sha256: wrapperHash })),
+      deployedFiles: [],
+      ownLog: !fs.existsSync(path.join(this.binDir, "Everlight.log")),
       loadedModIds,
       startedAt: Date.now(),
     };
     this._saveState(st); // before the first copy, so a crash mid-deploy is cleaned on the next start
 
+    const record = (dst, sha256) => {
+      st.deployedFiles.push({ path: dst, sha256 });
+      this._saveState(st);
+    };
+    const deploy = (src, dst, hash) => {
+      copyVerified(src, dst, hash);
+      record(dst, hash);
+    };
+    const config = (dst, text) => {
+      fs.writeFileSync(dst, text, { flag: "wx" });
+      record(dst, crypto.createHash("sha256").update(text).digest("hex"));
+    };
     try {
       fs.mkdirSync(this.modsDir, { recursive: true });
       for (const f of files) {
         if (path.basename(f.name) !== f.name) throw new Error(`Bad mod file name: ${f.name}`);
         if (sha256File(f.srcPath) !== f.sha256) throw new Error(`Mod file damaged: ${f.name}. Reinstall the Bureau.`);
-        copyVerified(f.srcPath, path.join(this.modsDir, f.name), f.sha256);
+        deploy(f.srcPath, path.join(this.modsDir, f.name), f.sha256);
       }
       const cfgDir = path.join(this.everlightDir, "Configuration");
       fs.mkdirSync(cfgDir, { recursive: true });
-      copyVerified(path.join(this.everlightCache, "Everlight.asi"), path.join(this.everlightDir, "Everlight.asi"), this.pin.files["Everlight.asi"]);
-      fs.writeFileSync(path.join(cfgDir, "Everlight.cfg"), EVERLIGHT_CFG);
+      deploy(path.join(this.everlightCache, "Everlight.asi"), path.join(this.everlightDir, "Everlight.asi"), this.pin.files["Everlight.asi"]);
+      config(path.join(cfgDir, "Everlight.cfg"), EVERLIGHT_CFG);
       const sig = fs.readFileSync(path.join(this.everlightCache, "Configurations", "Everlight.sig"), "utf8");
-      fs.writeFileSync(path.join(cfgDir, "Everlight.sig"), bureauSig(sig));
-      for (const dst of wrappers) copyVerified(wrapperSrc, dst, wrapperHash); // last: the wrapper is what loads Everlight
+      config(path.join(cfgDir, "Everlight.sig"), bureauSig(sig));
+      for (const dst of wrappers) deploy(wrapperSrc, dst, wrapperHash); // last: the wrapper is what loads Everlight
     } catch (e) {
       await this._cleanup();
       const admin = e.code === "EPERM" || e.code === "EACCES";
@@ -373,6 +391,7 @@ class ModSession {
       return this._fail("Silver Palace is running. Close it before restoring the game folder.", { gameRunning: true });
     }
     const st = this._loadState();
+    if (!this._isStale(st)) return { ok: true };
     for (let attempt = 1; ; attempt++) {
       try {
         this._removeDeployed(st);
@@ -391,28 +410,33 @@ class ModSession {
   }
 
   _removeDeployed(st) {
+    if (!this._isStale(st)) return;
     const gameDir = st.gameDir || this.gameDir;
     if (!gameDir) return;
     const binDir = path.join(gameDir, "SilverPalace", "Binaries", "Win64");
     const everlightDir = path.join(binDir, "Everlight");
-    const log = [path.join(everlightDir, "Everlight.log"), path.join(binDir, "Everlight.log")].find((p) => fs.existsSync(p));
+    // Aurora can replace an abandoned deployment with identical DLLs but a different signature.
+    const sig = path.join(everlightDir, "Configuration", "Everlight.sig");
+    const files = st.deployedFiles || [];
+    const ownsLoader = !fs.existsSync(sig) || files.some((f) => f.path === sig && f.sha256 === sha256File(sig));
+    const log = ownsLoader && st.ownLog && [path.join(everlightDir, "Everlight.log"), path.join(binDir, "Everlight.log")].find((p) => fs.existsSync(p));
     if (log) {
       try {
         fs.mkdirSync(path.dirname(this.everlightLogArchive), { recursive: true });
         fs.copyFileSync(log, this.everlightLogArchive);
+        if (sha256File(log) === sha256File(this.everlightLogArchive)) fs.rmSync(log);
       } catch (e) {
         this.log(`mod-session: could not keep Everlight.log (${e.message})`);
       }
     }
-    // Wrappers sit next to game files: remove only the ones that are byte-for-byte Everlight's.
-    const ours = new Map((st.deployedFiles || []).map((f) => [f.path, f.sha256]));
-    for (const name of VALID_LOADERS) {
-      for (const p of [path.join(gameDir, name), path.join(binDir, name)]) if (!ours.has(p)) ours.set(p, this.pin.files[`Wrappers/${name}`]);
+    const mods = path.join(gameDir, "SilverPalace", "Content", "Paks", MOD_FOLDER);
+    for (const { path: p, sha256 } of files) {
+      if (!ownsLoader && path.dirname(p) !== mods) continue;
+      if (fs.existsSync(p) && sha256File(p) === sha256) fs.rmSync(p);
     }
-    for (const [p, sha256] of ours) if (fs.existsSync(p) && sha256File(p) === sha256) fs.rmSync(p);
-    for (const p of [everlightDir, path.join(binDir, "Everlight.log"), path.join(binDir, "CHKSUM"),
-      path.join(gameDir, "SilverPalace", "Content", "Paks", MOD_FOLDER)]) {
-      fs.rmSync(p, { recursive: true, force: true });
+    for (const dir of [path.dirname(sig), everlightDir, mods]) {
+      if (dir !== mods && (!ownsLoader || !files.some((f) => f.path.startsWith(dir + path.sep)))) continue;
+      if (fs.existsSync(dir) && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
     }
   }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added optional support for Aurora Launcher by Daturaxoxo. Choose mods in the Bureau and launch from Aurora. Session cleanup now preserves other loaders.
+
 ## 1.4.2 · 2026-12-19
 
 - **Map legend** (Gameplay → Exploration): 18 switches choose which marker kinds show (chests, balloon chests, postboxes,

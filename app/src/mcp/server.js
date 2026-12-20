@@ -84,12 +84,15 @@ function modList(snap) {
 
 async function call(name, args = {}) {
   await ready;
+  if (name === "get_status" || name === "set_mod") {
+    mods.auroraMode = Settings.open(path.join(USER_DIR, "settings.json"), log).data.auroraMode;
+  }
   if (name === "get_status") {
     const s = await mods.getState();
     return {
       bureauVersion: VERSION,
       game: { running: s.gameRunning, found: s.gameFound, folder: s.gameDir, version: s.gameVersion, modsBuiltFor: s.builtFor },
-      note: "Mods load only when the game is started with Play in the Bureau, for that session.",
+      note: s.auroraMode ? "Start the game from Aurora Launcher." : "Mods load only when the game is started with Play in the Bureau, for that session.",
       lastError: s.lastError || undefined,
       mods: modList(s),
       coffeeBot: coffee.state(),
@@ -102,7 +105,7 @@ async function call(name, args = {}) {
     const m = res.state.mods[args.mod];
     return {
       mod: args.mod, on: m.desired,
-      result: "saved: loads the next time the game is started with Play in the Bureau",
+      result: mods.auroraMode ? "saved: AuroraMods syncs while the game is closed" : "saved: loads the next time the game is started with Play in the Bureau",
     };
   }
   if (name === "exploration_left") {

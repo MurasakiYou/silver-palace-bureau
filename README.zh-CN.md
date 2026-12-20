@@ -97,6 +97,10 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 
 ## 常见问题
 
+**使用 Aurora Launcher？**
+
+在设置 → 模组加载器中开启**我使用 Aurora Launcher**。在事务局选择模组，再从 Daturaxoxo 开发的 [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) 启动游戏。事务局在游戏关闭时同步 `AuroraMods` 中的自有文件，游戏中仍可使用即时开关。关闭此设置即可移除事务局的模组文件。
+
 <details>
 <summary><b>会被封号吗？</b></summary>
 

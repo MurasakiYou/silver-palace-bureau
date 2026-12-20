@@ -2,6 +2,13 @@
 // Simplified Chinese, using the game's own Chinese terms (from its c_zh text table).
 // Static text is translated once at start; app.js wraps the text it sets in t().
 const ZH = {
+  "Invalid AuroraMods folder.": "AuroraMods 文件夹无效。",
+  "I use Aurora Launcher": "我使用 Aurora Launcher",
+  "Start from Aurora. The Bureau syncs selected mods to AuroraMods while the game is closed.": "请从 Aurora 启动游戏。游戏关闭时，事务局会将所选模组同步到 AuroraMods。",
+  "Start Silver Palace from Aurora Launcher.": "请从 Aurora Launcher 启动白银之城。",
+  "AuroraMods will update when Silver Palace closes.": "白银之城关闭后将更新 AuroraMods。",
+  "A different file in AuroraMods has the same name. Move it before syncing.": "AuroraMods 中有不同的同名文件，请先移走再同步。",
+  "Aurora’s loader or another wrapper is installed. Start from Aurora, use Standard Launch, or enable I use Aurora Launcher in Settings.": "已安装 Aurora 加载器或其他代理 DLL。请从 Aurora 启动、使用标准启动，或在设置中开启“我使用 Aurora Launcher”。",
   "Update in progress": "正在更新",
   "Update & restart": "更新并重启",
   "Downloading": "正在下载",

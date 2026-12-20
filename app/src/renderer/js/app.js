@@ -186,8 +186,8 @@ function syncNativeMods() {
   }
 
   const err = nativeState.lastError;
-  const later = Object.values(nativeState.mods || {}).some((m) => m.nextLaunch);
-  const text = (err && t(err)) || (later ? t("Mods load when you press Play. Changes apply to the next session; live mods switch at once.") : "");
+  const later = nativeState.auroraPending || Object.values(nativeState.mods || {}).some((m) => m.nextLaunch);
+  const text = (err && t(err)) || (nativeState.auroraPending ? t("AuroraMods will update when Silver Palace closes.") : later ? t("Mods load when you press Play. Changes apply to the next session; live mods switch at once.") : "");
   for (const el of document.querySelectorAll("[data-note]")) {
     el.textContent = text;
     el.className = err ? "native-note err" : "native-note";
@@ -580,11 +580,11 @@ let chipKey = "";
 
 // The hero's chips: mods for the next session (or the running one); a click opens that switch.
 function renderChips(ids) {
-  const key = JSON.stringify([ids, LANG]);
+  const key = JSON.stringify([ids, LANG, nativeState.auroraMode]);
   if (key === chipKey) return;
   chipKey = key;
   const chips = $("chips");
-  chips.textContent = ids.length ? "" : t("No mods chosen: Play starts the standard game.");
+  chips.textContent = ids.length || nativeState.auroraMode ? "" : t("No mods chosen: Play starts the standard game.");
   for (const id of ids) {
     const input = $(SWITCHES.find((row) => row[0] === id)?.[1]);
     if (!input) continue;
@@ -614,6 +614,13 @@ function syncSession() {
   else if (s.phase === "waiting_launcher") [label, alt, busy] = [t("Waiting for the launcher…"), "cancel", true];
   else if (running) [label, alt, busy] = [t("Silver Palace is running"), "", true];
   else if (s.phase === "cleaning") [label, alt, busy] = [t("Restoring the game folder…"), "", true];
+  if (nativeState.auroraMode && !label) {
+    label = t("Start Silver Palace from Aurora Launcher.");
+    alt = s.stale ? "clean" : "vanilla";
+  }
+  $("auroraMode").checked = !!nativeState.auroraMode;
+  $("auroraMode").disabled = s.phase !== "idle" || sessionBusy;
+  $("everlightLoader").disabled = !!nativeState.auroraMode;
   if (!nativeState.gameFound) busy = true;
   btnPlay.textContent = label || t("Play Silver Palace");
   if (!label) {
@@ -621,11 +628,12 @@ function syncSession() {
     sub.textContent = n ? `${nMods(n)} · ${t("this session only")}` : t("Standard game");
     btnPlay.append(sub);
   }
-  btnPlay.disabled = busy;
+  btnPlay.disabled = busy || nativeState.auroraMode;
   const strip = $("sessionStrip");
   strip.hidden = document.body.dataset.mode !== "overlay" || !running;
   strip.textContent = `${t("Session")} · ${s.loadedModIds.length ? nMods(s.loadedModIds.length) : t("Standard game")}`;
-  strip.dataset.after = t("Restored on exit");
+  if (nativeState.auroraMode) strip.textContent = "Aurora Launcher";
+  strip.dataset.after = nativeState.auroraMode ? "" : t("Restored on exit");
   strip.classList.toggle("enhanced", s.phase === "active_modded");
   btnPlay.closest(".launch-row").hidden = !strip.hidden;
   btnAlt.hidden = !alt;
@@ -636,12 +644,14 @@ function syncSession() {
 
   const note = $("launchNote");
   note.className = s.lastError ? "native-note err" : "native-note";
-  note.textContent = s.exeMismatch ? "" : s.lastError ? t(s.lastError)
+  note.textContent = nativeState.auroraMode || nativeState.auroraPending
+    ? t(nativeState.lastError || (nativeState.auroraPending ? "AuroraMods will update when Silver Palace closes." : "Start Silver Palace from Aurora Launcher."))
+    : s.exeMismatch ? "" : s.lastError ? t(s.lastError)
     : s.phase === "waiting_launcher" ? t("Click Start Game in the Silver Palace launcher. The mods load for this session; the game folder is restored when the game closes.")
     : s.stale ? t("Mod files from the last session are still in the game folder. Restore it before you play.")
     : s.message ? t(s.message) : "";
   $("everlightLoader").value = s.loaderDll;
-  $("loaderStatus").textContent = (s.everlight?.ready ? t("Everlight is downloaded.") : t("Everlight downloads on the first Play with mods."))
+  $("loaderStatus").textContent = nativeState.auroraMode ? t("Start Silver Palace from Aurora Launcher.") : (s.everlight?.ready ? t("Everlight is downloaded.") : t("Everlight downloads on the first Play with mods."))
     + (s.chksumMismatch ? " " + t("Everlight reported a checksum mismatch in this session.") : "");
 
   const folder = $("folder");
@@ -675,6 +685,9 @@ async function sessionAction(fn) {
 btnPlay.addEventListener("click", () => sessionAction(() => api.launchModded()));
 btnAlt.addEventListener("click", () => sessionAction(() =>
   btnAlt.dataset.action === "vanilla" ? api.launchVanilla() : api.cleanSession()));
+$("auroraMode").addEventListener("change", async (e) => {
+  if (api) await api.saveSettings({ auroraMode: e.target.checked });
+});
 $("everlightLoader").addEventListener("change", (e) => { if (api) api.saveSettings({ everlightLoader: e.target.value }); });
 $("btnAurora").addEventListener("click", () => api && api.open("aurora"));
 

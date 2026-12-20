@@ -220,7 +220,11 @@ function syncMute() {
 async function watchGame() {
   if (quitting) return;
   try {
-    const procAlive = gameUp = await nativeMods.checkGameRunning();
+    const procAlive = await nativeMods.checkGameRunning();
+    if ((procAlive !== gameUp && nativeMods.auroraMode) || (!procAlive && nativeMods.auroraSession)) {
+      nativeMods.onChange(await nativeMods.getState());
+    }
+    gameUp = procAlive;
     if (procAlive) {
       gameSeen = true;
       gameGoneAt = 0;
@@ -470,7 +474,7 @@ function createTray() {
     const menu = Menu.buildFromTemplate([
       { label: `Open Bureau  (${activeHotkey || settings.data.hotkey})`, click: () => open("tray") },
       { type: "separator" },
-      { label: `Play Silver Palace (${nm.stagedCount} ${nm.stagedCount === 1 ? "mod" : "mods"})`, enabled: idle && nm.gameFound, click: () => launchSession("modded") },
+      { label: `Play Silver Palace (${nm.stagedCount} ${nm.stagedCount === 1 ? "mod" : "mods"})`, enabled: !nm.auroraMode && idle && nm.gameFound, click: () => launchSession("modded") },
       { label: "Standard Launch", enabled: idle && nm.gameFound, click: () => launchSession("vanilla") },
       ...(ss.stale || ss.phase === "waiting_launcher"
         ? [{ label: ss.phase === "waiting_launcher" ? "Cancel launch" : "Restore game folder", enabled: !nm.gameRunning, click: () => modSession.cleanup() }]
@@ -533,7 +537,7 @@ function wireIpc() {
     update,
     bgMute: bgMute.state(),
   }));
-  ipcMain.handle("bureau:save-settings", (_e, patch) => {
+  ipcMain.handle("bureau:save-settings", async (_e, patch) => {
     if (patch && typeof patch.hotkey === "string" && patch.hotkey !== settings.data.hotkey) {
       const prob = hotkeyProblem(patch.hotkey);
       if (prob) return { ok: false, error: prob, settings: { ...settings.data }, activeHotkey };
@@ -546,6 +550,10 @@ function wireIpc() {
     }
     const { gameDir: _ignored, launcherExe: _launcher, ...rest } = patch || {}; // the folder only changes through choose-game-dir
     settings.save(rest);
+    if ("auroraMode" in rest) {
+      nativeMods.auroraMode = settings.data.auroraMode;
+      nativeMods.onChange(await nativeMods.getState());
+    }
     if (["combatParry", "combatDodge", "combatLock", "combatBg"].some((k) => k in rest) && combat.state().running) combat.restart();
     if (rest.checkUpdates) checkForUpdate();
     if (modSession.loaderDll !== settings.data.everlightLoader) {
@@ -650,6 +658,7 @@ app.whenReady().then(async () => {
   });
   nativeMods = new NativeMods(path.join(RESOURCES, "mods"), log, {
     gameDir: settings.data.gameDir,
+    auroraMode: settings.data.auroraMode,
     stateDir: USER_DIR,
     onChange: (snap) => { if (alive()) win.webContents.send("bureau:native-mods", snap); },
   });
@@ -675,7 +684,7 @@ app.whenReady().then(async () => {
   setGameDir(dir);
   await modSession.recoverStale().catch((e) => log(`mod-session: recovery failed (${e.message})`));
   if (launchArg(process.argv)) launchSession(launchArg(process.argv));
-  if (alive()) win.webContents.send("bureau:native-mods", await nativeMods.getState());
+  nativeMods.onChange(await nativeMods.getState());
   watchGame();
   checkForUpdate();
   setInterval(checkForUpdate, 6 * 3600e3).unref();

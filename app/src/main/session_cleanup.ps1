@@ -24,29 +24,42 @@ if (-not $SkipWait) {
 $bin = Join-Path $GameDir 'SilverPalace\Binaries\Win64'
 $state = if (Test-Path -LiteralPath $StateFile) { Get-Content -Raw -LiteralPath $StateFile | ConvertFrom-Json } else { $null }
 
+if ($state.active -ne $true -or $state.gameDir -ne $GameDir) { exit 0 }
+
+$signature = Join-Path $bin 'Everlight\Configuration\Everlight.sig'
+$mods = Join-Path $GameDir 'SilverPalace\Content\Paks\BureauMods'
+$ownsLoader = !(Test-Path -LiteralPath $signature) -or ($state.deployedFiles | Where-Object {
+    $_.path -eq $signature -and $_.sha256 -eq (Get-FileHash -LiteralPath $signature).Hash
+})
+
 foreach ($log in (Join-Path $bin 'Everlight\Everlight.log'), (Join-Path $bin 'Everlight.log')) {
-    if (Test-Path -LiteralPath $log) {
+    if ($ownsLoader -and $state.ownLog -and (Test-Path -LiteralPath $log)) {
         try {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ArchiveLog) | Out-Null
             Copy-Item -LiteralPath $log -Destination $ArchiveLog -Force
+            if ((Get-FileHash -LiteralPath $log).Hash -eq (Get-FileHash -LiteralPath $ArchiveLog).Hash) {
+                Remove-Item -LiteralPath $log -Force
+            }
         } catch { Write-Warning "Could not archive Everlight.log: $_" }
         break
     }
 }
 
-$targets = (Join-Path $bin 'Everlight'), (Join-Path $bin 'Everlight.log'), (Join-Path $bin 'CHKSUM'),
+$targets = (Join-Path $bin 'Everlight\Configuration'), (Join-Path $bin 'Everlight'),
     (Join-Path $GameDir 'SilverPalace\Content\Paks\BureauMods')
 $done = $false
 for ($attempt = 1; $attempt -le 5 -and -not $done; $attempt++) {
     try {
         # Wrapper DLLs sit next to game files: remove only the ones whose hash the Bureau recorded.
         foreach ($f in @($state.deployedFiles)) {
+            if (!$ownsLoader -and [IO.Path]::GetDirectoryName($f.path) -ne $mods) { continue }
             if ($f -and (Test-Path -LiteralPath $f.path) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $f.path).Hash -eq $f.sha256) {
                 Remove-Item -LiteralPath $f.path -Force
             }
         }
         foreach ($p in $targets) {
-            if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+            if ($p -ne $mods -and (!$ownsLoader -or !($state.deployedFiles | Where-Object { $_.path.StartsWith("$p\") }))) { continue }
+            if ([IO.Directory]::Exists($p) -and ![IO.Directory]::GetFileSystemEntries($p).Length) { [IO.Directory]::Delete($p) }
         }
         $done = $true
     } catch {

@@ -106,6 +106,10 @@ AI models looking for a summary of this project can read [`llms.txt`](llms.txt).
 
 ## FAQ
 
+**Using Aurora Launcher?**
+
+In Settings → Mod loader, turn on **I use Aurora Launcher**. Choose mods in the Bureau and start the game from [Aurora Launcher](https://github.com/Daturaxoxo/Aurora) by Daturaxoxo. The Bureau updates its files in `AuroraMods` while the game is closed. Live switches still work in game. Turn the setting off to remove the Bureau’s files.
+
 <details>
 <summary><b>Can I get banned for using it?</b></summary>
 
