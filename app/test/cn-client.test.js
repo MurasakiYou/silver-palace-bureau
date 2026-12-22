@@ -85,7 +85,15 @@ test("a heartbeat is only valid for the current switches and running game", t =>
   fs.writeFileSync(status, "11 sent");
   assert.equal(cnState(ctx).mods.cameraUnlock.state, "pending");
   fs.writeFileSync(status, "?? error error");
+  const fresh = new Date(Date.now() - 100);
+  fs.utimesSync(status, fresh, fresh);
   assert.equal(cnState(ctx).mods.cameraUnlock.state, "error");
+  const slightSkew = new Date(Date.now() + 500);
+  fs.utimesSync(status, slightSkew, slightSkew);
+  assert.equal(cnState(ctx).mods.cameraUnlock.state, "error");
+  const invalid = new Date(Date.now() + 5000);
+  fs.utimesSync(status, invalid, invalid);
+  assert.equal(cnState(ctx).mods.cameraUnlock.state, "pending");
 });
 
 test("CN map filters, checked items and pins survive other switches", t => {

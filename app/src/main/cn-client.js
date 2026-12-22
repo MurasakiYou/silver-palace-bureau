@@ -64,7 +64,8 @@ function readSwitches(root, options, config, status, playing, key, enabled) {
       const report = path.join(root, status);
       const age = Date.now() - Math.floor(fs.statSync(report).mtimeMs);
       const [ack, ...values] = fs.readFileSync(report, "utf8").trim().split(" ");
-      if (age >= 0 && age < 9000 && values.length === options.length && values.every(v => STATES.has(v))
+      // Windows file timestamps and Date.now() can disagree briefly after a write.
+      if (age >= -1000 && age < 9000 && values.length === options.length && values.every(v => STATES.has(v))
           && (ack === bits || (ack === "?".repeat(options.length) && values.every(v => v === "error")))) states = values;
     } catch { /* No heartbeat yet. */ }
   }

@@ -1,13 +1,24 @@
+from contextlib import redirect_stderr
+import io
 import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
 from automation.tasks.cn_import import point, install
-from automation.tasks.cn_atlas import region, compass, gray
+from automation.tasks.cn_atlas import region, compass, gray, parse_args
 
 
 class MapTests(unittest.TestCase):
+    def test_cli_accepts_app_commands_and_rejects_invalid_combinations(self):
+        self.assertEqual(parse_args(['--observe', 'map']).observe, Path('map'))
+        self.assertIsNone(parse_args(['--install', 'map']).zip)
+        self.assertEqual(parse_args(['--install', 'map', 'archive.zip']).zip, Path('archive.zip'))
+        for argv in ([], ['--observe', 'map', 'archive.zip'], ['--observe', 'map', '--install', 'map']):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                parse_args(argv)
+            self.assertEqual(error.exception.code, 2)
+
     def test_import_keeps_leading_zeroes_and_uses_indoor_coordinates(self):
         row = dict(id='x', itemId='chest_safe', pos=[100, 200], name='Safe-A', note='密码是：0009',
                    indoor=dict(f='floor_a', x=11, y=24))

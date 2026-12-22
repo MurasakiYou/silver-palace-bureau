@@ -1,6 +1,7 @@
 """Read the game's visible compass and a small ring of street detail. No input."""
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -240,18 +241,28 @@ def watch(folder):
         done.wait(max(.01,wait-(time.monotonic()-started)))
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(prog='helper atlas', description="Use a local CN exploration atlas.")
+    actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument('--observe', type=Path, metavar='FOLDER', help='locate the player on an imported atlas')
+    actions.add_argument('--install', type=Path, metavar='FOLDER', help='import atlas data into this folder')
+    parser.add_argument('zip', type=Path, nargs='?', metavar='ZIP', help='local atlas archive for --install')
+    args = parser.parse_args(argv)
+    if args.observe is not None and args.zip is not None:
+        parser.error('ZIP can only be used with --install')
+    return args
+
+
 def main():
-    from automation.tasks.cn_import import install
-    action, folder, *args = sys.argv[1:]
-    if action == '--observe':
+    args = parse_args()
+    if args.observe is not None:
         try:
-            watch(Path(folder))
+            watch(args.observe)
         except (BrokenPipeError, KeyboardInterrupt):
             pass
-    elif action == '--install':
-        install(Path(folder), Path(args[0]) if args else None)
     else:
-        raise SystemExit('choose --observe or --install')
+        from automation.tasks.cn_import import install
+        install(args.install, args.zip)
 
 
 if __name__ == '__main__':
