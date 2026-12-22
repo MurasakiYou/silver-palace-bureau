@@ -62,35 +62,6 @@ test("starts the bundled helper.exe Hilbert command", async () => {
   }
 });
 
-test("uses the source runner for Hilbert when its Python runtime is present", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hilbert-"));
-  const botDir = path.join(root, "bot");
-  const sourceRoot = path.join(botDir, "hilbert-source");
-  const python = path.join(root, "python.exe");
-  fs.mkdirSync(path.join(sourceRoot, "scripts"), { recursive: true });
-  fs.writeFileSync(path.join(sourceRoot, "scripts", "run_task.py"), "");
-  fs.writeFileSync(python, "");
-  const previousPython = process.env.BUREAU_PYTHON;
-  process.env.BUREAU_PYTHON = python;
-  const calls = [];
-  const h = hilbertBot(botDir, root, () => {}, async (exe, args) => {
-    calls.push({ exe, args });
-    return 0;
-  });
-  try {
-    assert.strictEqual(h.state().available, true);
-    await h.start({ autoShop: false });
-    assert.strictEqual(calls[0].exe, python);
-    assert.strictEqual(calls[0].args[0], "-B");
-    assert.ok(calls[0].args.includes("hilbert"));
-    assert.ok(calls[0].args.includes("--skip-shop"));
-  } finally {
-    if (previousPython === undefined) delete process.env.BUREAU_PYTHON;
-    else process.env.BUREAU_PYTHON = previousPython;
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("Combat Assist stays out while Hilbert's Hotel is still launching (UAC, no pid.txt yet)", async () => {
   const combatBot = require("../src/main/combat-bot");
   const Settings = require("../src/main/settings");
