@@ -52,6 +52,7 @@ function switchView(name) {
   });
   $("btnSettings").classList.toggle("active", isSettings);
   $("btnSettings").setAttribute("aria-pressed", String(isSettings));
+  if (name === "gameplay") refreshCN();
   if (!isSettings && api) api.saveSettings({ activeTab: name });
 }
 
@@ -131,6 +132,136 @@ function syncBanners() {
   $("banners").replaceChildren(...list);
 }
 
+// CN settings are separate from the global client's staged mods.
+let cn = null, cnContext = "", cnRevision = 0, cnBusy = false;
+const cnLabels = {
+  idle: "Next launch", pending: "Waiting for script", wait: "Waiting for character",
+  hidden: "Hidden", off: "Off", sent: "Request sent", restart: "Restart to reset", error: "Check UE4SS log", map: "Map overlay",
+};
+const cnDescriptions = {
+  cameraUnlock: "Exploration pitch up to ±89.9°. Restart the game to reset if prompted.",
+  solidCharacters: "Keep characters and NPCs visible up close, including in observe view.",
+  nativeSubtitles: "Enlarge dialogue widgets. Layout may vary by scene.",
+  hideUid: "Hide the bottom player info widget. Verify before recording.",
+  chestMarkers: "Nearby points from the field map. Mark finds manually on the map.",
+  coreMarker: "Show known puzzle locations. Items in motion are not tracked.",
+  safeCode: "Show documented combinations near safes on the map.",
+  muninHair: "Shorten the default ponytail using its hair bones. Experimental.",
+  muninCurl: "Hide the front curl on the default hairstyle. Experimental.",
+};
+
+const CN_PRESENTATION = Object.entries({
+  cameraUnlock: "Unlock camera pitch", solidCharacters: "Solid characters",
+  nativeSubtitles: "Native subtitles", hideUid: "Hide UID & ping",
+  muninHair: "Short ponytail", muninCurl: "Remove chest curl",
+}).map(([id, text]) => {
+  const row = document.createElement("label");
+  row.className = "native-row toggle";
+  const copy = document.createElement("span");
+  copy.className = "native-copy";
+  const title = document.createElement("span");
+  title.className = "native-title";
+  const titleText = document.createElement("span");
+  titleText.textContent = text;
+  const label = document.createElement("em");
+  label.className = "pill";
+  const desc = document.createElement("span");
+  desc.className = "native-desc";
+  desc.textContent = cnDescriptions[id];
+  title.append(titleText, label);
+  copy.append(title, desc);
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.onchange = () => refreshCN("options", id, input.checked);
+  const track = document.createElement("i");
+  track.className = "track";
+  row.append(copy, input, track);
+  $("cnPresentation").append(row);
+  return [id, input, label];
+});
+
+function renderCN() {
+  $("cnTools").hidden = !cn;
+  if (!cn) return;
+  $("cnDownload").hidden = $("cnImport").hidden = cn.map;
+  $("cnMap").hidden = $("cnCodes").hidden = !cn.map;
+  $("cnLegend").hidden = !cn.map;
+  if (cn.map) {
+    $("cnTrack").textContent = t(cn.guide.enabled ? "Tracking on" : "Tracking off");
+    $("cnSide").textContent = t(cn.guide.side === "right" ? "Right side" : "Left side");
+    $("cnRotate").textContent = t(cn.guide.rotate ? "Rotate" : "North up");
+    for (const b of $("cnKinds").children) b.setAttribute("aria-pressed", String(cn.guide.kinds.includes(b.dataset.key)));
+  }
+  for (const [id, input, label] of CN_PRESENTATION) {
+    const option = cn.mods[id];
+    input.checked = !!option?.desired;
+    input.disabled = !option || cnBusy;
+    label.textContent = t(option ? cnLabels[option.state] : "Set up in Gameplay");
+  }
+  $("cnInstall").hidden = cn.installed || !cn.loader;
+  $("cnInstall").disabled = gameUp || cnBusy;
+  $("cnDownload").disabled = $("cnImport").disabled = cnBusy || cn.guide.installing;
+  $("cnGuideInfo").textContent = cn.map
+    ? [cn.guide.done + " / " + cn.guide.total, t("Checked on map"), cn.guide.hot ? "Alt+M" : ""].filter(Boolean).join(" · ")
+    : (cnBusy || cn.guide.installing) ? t("Preparing map…") : t("Optional map from Gucia Library v1.0.2 on GitHub. Your checklist stays on this PC.");
+  $("cnHelpText").textContent = t(cn.installed
+    ? "Scripts are installed. Turning switches off leaves UE4SS installed."
+    : cn.loader ? "Close the game to add the camera, interface and hairstyle scripts. All switches start off."
+    : "Camera, interface and hairstyle options require a separate UE4SS installation. See the setup guide for risks.");
+}
+
+async function refreshCN(action = "options", key, enabled) {
+  if (!api || cnBusy) return;
+  const revision = ++cnRevision;
+  const writing = key !== undefined || action !== "options";
+  if (writing) {
+    cnBusy = true;
+    $("cnError").textContent = "";
+    syncNativeMods();
+  }
+  try {
+    let result = await api.cnClient(action, key, enabled);
+    if (action !== "options") {
+      if (result === false) throw Error("CN setup failed");
+      result = await api.cnClient("options");
+    }
+    if (revision !== cnRevision) return;
+    if (!cn && !result) return;
+    cn = result;
+  } catch {
+    if (revision !== cnRevision) return;
+    $("cnError").textContent = t("Could not update CN options. Check the game folder, helper and setup guide.");
+  } finally {
+    if (writing) cnBusy = false;
+    if (revision === cnRevision && (writing || cn || !$("cnTools").hidden)) syncNativeMods();
+  }
+}
+for (const [id, action, kind] of [["cnDownload", "download"], ["cnImport", "import"], ["cnInstall", "install"],
+  ["cnMap", "open", "all"], ["cnCodes", "open", "codes"]]) {
+  $(id).onclick = () => refreshCN(action, kind);
+}
+$("cnTrack").onclick = () => refreshCN("guide", "enabled", !cn.guide.enabled);
+$("cnSide").onclick = () => refreshCN("guide", "side", cn.guide.side === "right" ? "left" : "right");
+$("cnRotate").onclick = () => refreshCN("guide", "rotate", !cn.guide.rotate);
+for (const [key, label] of Object.entries({chest:"Chests", puzzle:"Puzzles", safe:"Safes", post:"Mail",
+  find:"Finds", plant:"Materials", quest:"Quests"})) {
+  const b = document.createElement("button");
+  b.className = "flat";
+  b.dataset.key = key;
+  b.textContent = label;
+  b.onclick = () => {
+    const kinds = new Set(cn.guide.kinds);
+    if (kinds.has(key)) kinds.delete(key);
+    else kinds.add(key);
+    refreshCN("guide", "kinds", [...kinds]);
+  };
+  $("cnKinds").append(b);
+}
+$("cnHelp").onclick = () => api.open("cn-help");
+setInterval(() => {
+  if (cn && !document.hidden && ["gameplay", "interface", "wardrobe"].includes(activeView)) refreshCN();
+}, 2000);
+
 // ---------- mods ----------
 function setPill(pill, info) {
   if (!info || !info.available) {
@@ -170,6 +301,7 @@ const SWITCHES = [
 ];
 
 function syncNativeMods() {
+  renderCN();
   for (const [id, input, pill] of SWITCHES) {
     const info = nativeState.mods?.[id];
     const el = $(input);
@@ -448,7 +580,8 @@ function showChecklist(text) {
   }
   const list = $("checklist");
   list.replaceChildren();
-  if (text) $("checklistNote").textContent = t("Updates while you play. Hidden mini-games are missing until you trigger them.");
+  if (cn) $("checklistNote").textContent = t("CN checklist uses your map checkmarks. Import a map in Gameplay to begin.");
+  else if (text) $("checklistNote").textContent = t("Updates while you play. Hidden mini-games are missing until you trigger them.");
   for (const [name, kinds] of Object.entries(districts)) {
     const left = Object.values(kinds).reduce((sum, k) => sum + k.left, 0);
     const rank = (kind) => ["Lost packages", "Chests"].indexOf(kind);
@@ -605,6 +738,11 @@ function renderChips(ids) {
 
 function syncSession() {
   const s = sessionState;
+  const context = [s.launcherExe, nativeState.gameDir].join("|");
+  if (!cnBusy && cnContext !== context) {
+    cnContext = context;
+    refreshCN();
+  }
   $("launcherPath").textContent = s.launcherExe || t("Choose the official Silver Palace launcher in Settings.");
   const n = Object.values(nativeState.mods || {}).filter((m) => m.staged).length;
   const modded = s.phase === "active_modded" || s.phase === "waiting_launcher";

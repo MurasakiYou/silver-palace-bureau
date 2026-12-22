@@ -61,3 +61,7 @@ Mod ids: `chestMarkers` (exploration markers), `coreMarker` (puzzle item markers
   the same way.
 - It speaks MCP over stdio (JSON-RPC 2.0, one message per line) and has no dependencies; see
   [`app/src/mcp/server.js`](../app/src/mcp/server.js).
+
+## CN client
+
+With the CN launcher selected, `get_status` includes `cnOptions` with map availability and optional script feedback. `set_mod` continues to control the existing staged mods. Change optional script settings in Gameplay. When a CN atlas is installed, `exploration_left` reports its manual checkmarks. See [CN setup](cn-client.md).

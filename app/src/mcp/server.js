@@ -12,6 +12,8 @@ const vm = require("node:vm");
 const Settings = require("../main/settings");
 const { NativeMods, MOD_DEFS } = require("../main/native-mods");
 const { findGameDir, normalize } = require("../main/game-dir");
+const { isCN, cnState, checklist, mapPrefs, loadMap } = require("../main/cn-client");
+const { findLauncher } = require("../main/mod-session");
 const coffeeBot = require("../main/coffee-bot");
 
 const APP_DIR = path.resolve(__dirname, "..", "..");
@@ -36,7 +38,7 @@ const TOOLS = [
   },
   {
     name: "set_mod",
-    description: "Choose whether one Silver Palace mod loads. Mods load only when the user starts the game with Play in the Bureau, and only for that session; the game folder is stock again when the game closes.",
+    description: "Choose whether one Silver Palace mod loads. The selection applies to Play sessions or to Aurora mod syncing.",
     inputSchema: {
       type: "object",
       properties: {
@@ -48,7 +50,7 @@ const TOOLS = [
   },
   {
     name: "exploration_left",
-    description: "Chests, Lost Packages and open mini-games still to find in each Silver Palace district, as the exploration markers mod last counted them in game.",
+    description: "Chests, Lost Packages and open mini-games still to find in each Silver Palace district, as last counted by exploration markers or manually checked on the CN map.",
     inputSchema: { type: "object", properties: { district: { type: "string", description: "Only this district (part of its name)" } } },
   },
   {
@@ -64,7 +66,7 @@ const TOOLS = [
   },
   {
     name: "coffee_bot",
-    description: "Start, stop or check the Coffeehouse bot, which plays Peak Service and claims rewards until Free Time is down to `floor`. Starting shows a Windows permission prompt on the user's PC (the game runs as administrator), and the game must be open in English.",
+    description: "Start, stop or check the Coffeehouse bot, which plays Peak Service and claims rewards until Free Time is down to `floor`. Starting shows a Windows permission prompt on the user's PC (the game runs as administrator), and the game must be open in English or Simplified Chinese.",
     inputSchema: {
       type: "object",
       properties: {
@@ -84,9 +86,12 @@ function modList(snap) {
 
 async function call(name, args = {}) {
   await ready;
-  if (name === "get_status" || name === "set_mod") {
-    mods.auroraMode = Settings.open(path.join(USER_DIR, "settings.json"), log).data.auroraMode;
-  }
+  const current = Settings.open(path.join(USER_DIR, "settings.json"), log).data;
+  mods.auroraMode = current.auroraMode;
+  if (current.gameDir && current.gameDir !== mods.gameDir) mods.setGameDir(normalize(current.gameDir));
+  const launcherExe = current.launcherExe || findLauncher(mods.gameDir);
+  const cn = isCN(launcherExe) || isCN(findLauncher(mods.gameDir));
+  const context = { gameDir: mods.gameDir, launcherExe, userDir: USER_DIR };
   if (name === "get_status") {
     const s = await mods.getState();
     return {
@@ -95,6 +100,7 @@ async function call(name, args = {}) {
       note: s.auroraMode ? "Start the game from Aurora Launcher." : "Mods load only when the game is started with Play in the Bureau, for that session.",
       lastError: s.lastError || undefined,
       mods: modList(s),
+      cnOptions: cn ? cnState({ ...context, cn, playing: s.gameRunning }) : undefined,
       coffeeBot: coffee.state(),
     };
   }
@@ -110,7 +116,8 @@ async function call(name, args = {}) {
   }
   if (name === "exploration_left") {
     const file = path.join(mods.gameDir, "SilverPalace", "Saved", "LocalCache", "BureauExploration.txt");
-    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+    const local = cn && checklist(loadMap(USER_DIR), mapPrefs(USER_DIR));
+    const text = local || (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
     if (!text) return { note: "Nothing counted yet: switch on Exploration markers and walk around the city in game." };
     const out = {};
     for (const line of text.split("\n").filter(Boolean)) {
@@ -120,7 +127,7 @@ async function call(name, args = {}) {
       row.left += Number(left);
       row.total += Number(total);
     }
-    return { districts: out, note: "total 0 = mini-games, whose total is unknown until each is triggered" };
+    return { districts: out, note: local ? "Local map checkmarks, not live quest state." : "total 0 = mini-games, whose total is unknown until each is triggered" };
   }
   if (name === "gift_guide") {
     const gifts = vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, "src", "renderer", "js", "gifts.js"), "utf8") + ";GIFTS");

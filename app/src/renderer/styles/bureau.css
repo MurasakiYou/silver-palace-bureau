@@ -282,3 +282,13 @@ h2 {
 .marker-row:has(:not(:checked)[type=checkbox]) span { opacity:.58 }
 .marker-row:focus-within { outline:1px solid var(--gold); outline-offset:-1px }
 #markerError { color:var(--gold); font-size:12px }
+
+#cnTools { border-bottom:1px solid var(--line); padding-bottom:14px }
+#cnTools h4 { margin:0 0 6px; color:var(--gold); font-weight:500 }
+#cnTools p { margin:8px 0 }
+#cnTools .pair { display:flex; flex-wrap:wrap; gap:8px }
+#cnTools .flat { font-size:13px }
+
+#cnKinds { display:flex; flex-wrap:wrap; margin:8px 0; gap:6px }
+#cnKinds .flat { padding:5px 9px }
+#cnKinds [aria-pressed=true] { background:#ead1981c; color:var(--gold); border-color:#efd39a99 }

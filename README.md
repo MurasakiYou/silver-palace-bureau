@@ -36,6 +36,8 @@ Close the game and the Bureau, then run the installer. If you used the portable 
 Built for the **global PC client**, tested on game version **1.0.1.11**. The **mainland China client (1.0.0.36)** is **experimental**.
 Any screen size and window mode; Windows display scaling is handled.
 
+**Mainland China PC client** · See the [CN setup and feature guide](docs/cn-client.md). Standard Launch supports optional map tools, Chinese automation and separate presentation scripts. The map uses manual checkmarks. The native mod descriptions below cover the global client.
+
 ## Features
 
 | | Feature | What it does |
@@ -167,6 +169,7 @@ start with `pakchunk0-` and end in `_99_P` in `Content\Paks`; 1.2 removes those 
 Mainland China is experimental. It uses the same mod switches and Play button, but the mods are built from the global game files. If two copies are present, the Bureau prefers
 `Silver Palace\SilverPalaceGames\Silver Palace`. Select the matching official launcher in Settings if needed.
 Only Solid characters and Exploration markers have been confirmed on CN 1.0.0.36. If another mod misbehaves, switch it off and tell me in an issue.
+See the [CN setup guide](docs/cn-client.md) for the optional exploration map and camera, interface and hairstyle controls.
 Epic and Steam are unverified. Consoles and mobile are unsupported.
 </details>
 

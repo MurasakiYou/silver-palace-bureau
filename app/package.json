@@ -28,6 +28,8 @@
     "asar": false,
     "files": ["src/**/*", "package.json"],
     "extraResources": [
+      { "from": "../docs/cn-client.md", "to": "cn-client.txt" },
+      { "from": "../extras/BureauCNCamera", "to": "BureauCNCamera" },
       { "from": "../build/resources/mods", "to": "mods" },
       { "from": "../build/resources/bot", "to": "bot" }
     ],
