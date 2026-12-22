@@ -1,0 +1,44 @@
+{
+  "stem": "pakchunk0-NativeSubtitles-WindowsClient_99_P",
+  "packages": [
+    {
+      "name": "Dialogue",
+      "asset": "/Game/UI/Common/UIBP_P/CommonSubModule/SubModule_Scenario/UMG_Scenario_Dialogue",
+      "package_id": "6deffc07a8089411"
+    },
+    {
+      "name": "DialogueB",
+      "asset": "/Game/UI/Common/UIBP_P/CommonSubModule/SubModule_Scenario/UMG_Scenario_DialogueB",
+      "package_id": "50bc98d4c7a3da9f"
+    },
+    {
+      "name": "DialogueF1",
+      "asset": "/Game/UI/Common/UIBP_P/CommonSubModule/SubModule_Scenario/UMG_Scenario_DialogueF1",
+      "package_id": "9bcb857e2e4f831e"
+    },
+    {
+      "name": "DialogueF1_2",
+      "asset": "/Game/UI/Common/UIBP_P/CommonSubModule/SubModule_Scenario/UMG_Scenario_DialogueF1_2",
+      "package_id": "ec4400c6fe0d322c"
+    },
+    {
+      "name": "ScenarioBG",
+      "asset": "/Game/UI/Common/Atlas/Sprites/CommonSubModule/Scenario/AVG_Scenario/imag_Scenario_BG",
+      "package_id": "af49bcb970b8b1a2"
+    }
+  ],
+  "files": {
+    "pakchunk0-NativeSubtitles-WindowsClient_99_P.pak": {
+      "size": 676,
+      "sha256": "1c06ba5b3f1dc406f73b407c36acefb5fb78b6b6b8c3e6068e07cf788c77b6cb"
+    },
+    "pakchunk0-NativeSubtitles-WindowsClient_99_P.utoc": {
+      "size": 1208,
+      "sha256": "0ec1cdf7eea2d66d6198df073240178f5ed6210dc2250810afd8cf82ed7b6a34"
+    },
+    "pakchunk0-NativeSubtitles-WindowsClient_99_P.ucas": {
+      "size": 433647,
+      "sha256": "78228a3ca936dc1fb170149e1eb434d8e0a5a133adbe15b313021c4c28517e49"
+    }
+  }
+}
