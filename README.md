@@ -33,7 +33,7 @@ checklist and gift guide · a few mods of its own. Works alongside Aurora Launch
 
 Close the game and the Bureau, then run the installer. If you used the portable version, open the Bureau from the Start menu afterward. Your settings carry over. For future releases, click **Update & restart**.
 
-Supports the official Windows launchers for **Global 1.0.1.11** and **mainland China 1.0.0.36**.
+Built for the **global PC client**, tested on game version **1.0.1.11**. The **mainland China client (1.0.0.36)** is **experimental**.
 Any screen size and window mode; Windows display scaling is handled.
 
 ## Features
@@ -164,9 +164,9 @@ start with `pakchunk0-` and end in `_99_P` in `Content\Paks`; 1.2 removes those 
 <details>
 <summary><b>Does it work with the Chinese (mainland) client, the Epic/Steam version, consoles or mobile?</b></summary>
 
-The mainland China client uses the same mod switches and Play button. If two copies are present, the Bureau prefers
+Mainland China is experimental. It uses the same mod switches and Play button, but the mods are built from the global game files. If two copies are present, the Bureau prefers
 `Silver Palace\SilverPalaceGames\Silver Palace`. Select the matching official launcher in Settings if needed.
-Solid characters and exploration markers were observed on CN 1.0.0.36. Individual mod compatibility can vary.
+Only Solid characters and Exploration markers have been confirmed on CN 1.0.0.36. If another mod misbehaves, switch it off and tell me in an issue.
 Epic and Steam are unverified. Consoles and mobile are unsupported.
 </details>
 

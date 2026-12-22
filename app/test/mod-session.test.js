@@ -368,3 +368,20 @@ for (const name of ["Launcher.exe", "SilverPalaceLauncherCN.exe"]) {
     assert.equal(ms.launcherExe, path.join(root, "Launcher", "Launcher.exe"));
   });
 }
+
+test("a CN launcher picked by hand from a renamed folder is used, with the CN hash", async (t) => {
+  const { root, gameDir, env, nm, ms } = setup();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const active = path.join(root, "cn", "Silver Palace", "SilverPalaceGames", "Silver Palace");
+  const launcher = path.join(root, "cn", "Renamed", "Launcher.exe");
+  fs.cpSync(gameDir, active, { recursive: true });
+  write(launcher, "CN");
+  nm.setGameDir(active);
+  ms.opts.launcherExe = launcher;
+  assert.equal(ms.launcherExe, launcher);
+  await nm.setDesired("chestMarkers", true);
+  assert.equal((await ms.launchModded()).exeMismatch, true); // the global exe
+  write(ms.exePath, "exe CN 1.0.0.36");
+  assert.ok((await ms.launchModded()).ok);
+  assert.deepEqual(env.spawned, [launcher]);
+});

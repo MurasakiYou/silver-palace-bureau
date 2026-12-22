@@ -171,7 +171,7 @@ class ModSession {
     const saved = this.opts.launcherExe;
     if (!isLauncher(saved)) return local;
     // A previously selected launcher may belong to the other installation.
-    if ((isLauncher(local) || isCNLauncher(local)) && isCNLauncher(saved) !== isCNLauncher(local)) return local;
+    if (isLauncher(local) && isCNLauncher(saved) !== isCNLauncher(local)) return local;
     return saved;
   }
 
@@ -301,7 +301,9 @@ class ModSession {
     } catch (e) {
       return this._fail(`Cannot read ${path.basename(this.exePath)} (${e.message})`);
     }
-    const expected = isCNLauncher(this.launcherExe) ? this.trustedCNExe : this.trustedExe;
+    // the game folder decides too: a CN launcher picked by hand can sit in a folder with any name
+    const cn = isCNLauncher(this.launcherExe) || isCNLauncher(findLauncher(this.gameDir));
+    const expected = cn ? this.trustedCNExe : this.trustedExe;
     if (currentExeHash !== expected) {
       this.mismatch = { currentExeHash };
       return this._fail(MISMATCH_ERROR, { exeMismatch: true });
