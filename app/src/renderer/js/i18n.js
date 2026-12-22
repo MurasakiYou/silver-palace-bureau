@@ -18,7 +18,7 @@ const ZH = {
   "Retry": "重试",
   "Choose launcher": "选择启动器",
   "Choose the official Silver Palace launcher in Settings.": "请在设置中选择白银之城官方启动器。",
-  "Select Launcher.exe or SilverPalaceLauncherGlobal.exe.": "请选择 Launcher.exe 或 SilverPalaceLauncherGlobal.exe。",
+  "Select Launcher.exe, SilverPalaceLauncherCN.exe or SilverPalaceLauncherGlobal.exe.": "请选择 Launcher.exe、SilverPalaceLauncherCN.exe 或 SilverPalaceLauncherGlobal.exe。",
   "Could not save launcher settings.": "无法保存启动器设置。",
   "Silver Palace": "白银之城",
   "The Bureau": "事务局",
