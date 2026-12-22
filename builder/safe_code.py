@@ -1,7 +1,7 @@
 """Build the safe passcode mod: a "Challenger's Lockbox" objective line shows that safe's passcode.
 
 Replaces two functions in the HUD task script and keeps every other byte of its Lua 5.4 bytecode. The
-passcode is read at runtime from the game's own C_SafeTable, whose row ID equals the incident's task ID.
+passcode is read at runtime from C_SafeTable. Special Response uses separate quest and safe IDs.
 
   python -m builder.safe_code
 """
@@ -23,7 +23,12 @@ end
 return C
 """
 ADDED = """  if self.TaskType == _SP.DataManager.DataEnumTypeConfig.EGameTaskType.POIQuest and self.CurShowTaskID then
-    local Safe = _SP.DataManager:GetTableRowByID(_SP.DataManager.DBConfig.TableType.C_SafeTable, self.CurShowTaskID)
+    local SafeID = self.CurShowTaskID
+    if SafeID == 11233801 or SafeID == 11256001 then
+      -- Finance Quarter and UMI share the safe clue prompt with ordinary lockboxes.
+      SafeID = TargetInfo.TransID == 1831300002 and (SafeID == 11233801 and 11234508 or 40112598)
+    end
+    local Safe = SafeID and _SP.DataManager:GetTableRowByID(_SP.DataManager.DBConfig.TableType.C_SafeTable, SafeID)
     if Safe and Safe.Password and not self.SafeCodeOff then
       ActionDesc = "Safe passcode: " .. Safe.Password
     end
@@ -87,21 +92,28 @@ def check(script):
       DataManager = {
         DataEnumTypeConfig = {EGameTaskType = {QuestMain = 1, POIQuest = 2}},
         DBConfig = {TableType = {C_SafeTable = "C_SafeTable"}},
-        GetTableRowByID = function(_, t, id) return t == "C_SafeTable" and ({[11214502] = {Password = "0004"}})[id] or nil end,
+        GetTableRowByID = function(_, t, id) return t == "C_SafeTable" and ({
+          [11214502] = {Password = "0004"}, [11234508] = {Password = "8471"}, [40112598] = {Password = "5263"}
+        })[id] or nil end,
       },
     }
     local W = {SetText = function(_, t) shown = t end}
-    return function(code, type, id, max)
+    return function(code, type, id, max, trans, off)
       local C = assert(load(code, "x", "b"))()
       shown = nil
-      C.RefreshTargetEntryWidgetText({TaskType = type, CurShowTaskID = id},
-        {Text_ActionName = W, Text_ActionName_1 = W}, {TransID = 7, MaxProgress = max, CurProgress = 1, DisplayActionID = 5})
+      C.RefreshTargetEntryWidgetText({TaskType = type, CurShowTaskID = id, SafeCodeOff = off},
+        {Text_ActionName = W, Text_ActionName_1 = W}, {TransID = trans or 7, MaxProgress = max, CurProgress = 1, DisplayActionID = 5})
       return shown
     end""")
     assert run(script, 2, 11214502, 1) == "Safe passcode: 0004"
     assert run(script, 2, 99, 1) == "text 7"  # another incident
     assert run(script, 1, 11214502, 3) == "text 7   (1/3)"  # a main quest
     assert run(script, 2, None, 1) == "text 7"
+    for quest, password in ((11233801, "8471"), (11256001, "5263")):
+        assert run(script, 2, quest, 1, 1831300002) == "Safe passcode: " + password
+        assert run(script, 2, quest, 1, 1831300002, True) == "text 1831300002"
+        for other in (1831100028, 1533101164):
+            assert run(script, 2, quest, 1, other) == f"text {other}"
 
     flip = lua.execute("""
     UE = {UBlueprintPathsLibrary = {FileExists = function() return Off end}}
@@ -125,4 +137,4 @@ def check(script):
 
 
 if __name__ == "__main__":
-    build("SafeCode", "safe-code", "lt_CSM_TN_EntryController_Task", patch, check, "v2")
+    build("SafeCode", "safe-code", "lt_CSM_TN_EntryController_Task", patch, check, "v3")

@@ -83,10 +83,29 @@ pwsh -File scripts\release.ps1
 Commit `release-manifests\<version>` with the release. After a game update: rebuild the mods, bump `app/package.json`'s
 version, run the script, and publish the files in `build\dist`.
 
-The game's exe also changes with most updates, and then Play with mods refuses to start until the app knows the new exe.
-In `app/src/main/mod-session.js` set `SEED_TRUSTED_EXE_SHA256` to the new exe's SHA-256, and once Aurora has published an
+The game's exe also changes with most updates, and then Play with mods shows a warning until the app knows the new exe.
+In `app/src/main/mod-session.js` set `SEED_TRUSTED_EXE_SHA256` (mainland China: `CN_EXE_SHA256`) to the new exe's SHA-256, and once Aurora has published an
 Everlight for that game version, set `EVERLIGHT.commit` and the five `EVERLIGHT.files` hashes to that commit's `Bin/sp` files.
 Check it with one real modded session (the mods show in game, the game folder is stock after it closes) before releasing.
+
+## Optional Simplified Chinese combat hints
+
+Use a native-resolution combat frame of the game client with clear white key hints on the right.
+Keep the frame and crops out of git. The bottom-center defense prompt is a separate detector.
+
+1. For a client of width `w` and height `h` in physical pixels, use `hud_rect_local(w, h)` from
+   `automation.tasks.combat` to get `(x, y, width, height)`. At 5120×1440 this is `(4774, 576, 317, 360)`.
+   Crop that region, convert to grayscale, then resize both axes by `1080 / h` using OpenCV
+   `INTER_AREA` when shrinking or `INTER_LINEAR` when enlarging. Skip Windows display scaling.
+2. Crop each label tightly from the normalized region, keeping its one-pixel dark outline and excluding
+   key icons. Save grayscale PNGs under `assets/combat/` as 锁定 → `hud_lockon_zh.png`,
+   闪避 → `hud_dodge_zh.png`, 化解 → `hud_parry_zh.png`. The matcher skips missing labels.
+   `scripts/release.ps1` bundles the whole assets directory, so include these files before building.
+3. Run `python -m unittest automation.tests.test_combat_hud` for synthetic 16:9 and 32:9 checks.
+   For real-frame checks, point `SP_FRAMES` at a directory with combat JPGs under `combat/real_frames/`
+   (include badge-free fights) and idle samples under `hilbert/real/` including `door_*.jpg` and `store.png`.
+   Run `python -m automation.tasks.combat --self-test --assets-dir assets/combat` with the complete
+   asset set. Check for a combat HUD PASS. A SKIP leaves real-frame detection unverified.
 
 ## Screenshots
 

@@ -50,6 +50,7 @@ function setup() {
   const ms = new ModSession(stateDir, nm, () => {}, {
     everlight: PIN,
     trustedExe: sha("exe 1.0.1.11"),
+    trustedCNExe: sha("exe CN 1.0.0.36"),
     download: async (url) => { env.downloads++; return Buffer.from(FAKE[url.split("/Bin/sp/")[1]]); },
     checkGameRunning: async () => env.game,
     checkLauncherRunning: async () => env.launcher,
@@ -113,6 +114,25 @@ test("an updated game exe blocks the modded launch; Standard Launch still works"
   assert.deepEqual(listFiles(gameDir), stock);
   assert.ok((await ms.launchVanilla()).ok);
   assert.deepEqual([env.spawned.length, ms.getState().exeMismatch], [1, false]);
+});
+
+test("playing with mods anyway needs the warning first and is remembered for that exact exe", async () => {
+  const { bin, env, nm, ms } = setup();
+  const exe = path.join(bin, "SilverPalaceClient-Win64-Shipping.exe");
+  await nm.setDesired("chestMarkers", true);
+  write(exe, "exe 1.0.1.12");
+  assert.equal((await ms.launchModded({ acceptExe: true })).exeMismatch, true); // not warned about this exe yet
+  assert.equal(env.spawned.length, 0);
+  assert.ok((await ms.launchModded({ acceptExe: true })).ok);
+  assert.equal(ms.getState().exeMismatch, false);
+  await ms.cleanup();
+  assert.ok((await ms.launchModded()).ok); // remembered
+  await ms.cleanup();
+  write(exe, "exe 1.0.1.13");
+  assert.equal((await ms.launchModded()).exeMismatch, true);
+  write(exe, "exe 1.0.1.14"); // changed again after the warning
+  assert.equal((await ms.launchModded({ acceptExe: true })).exeMismatch, true);
+  assert.equal(env.spawned.length, 2);
 });
 
 test("no chosen mods starts the standard game and deploys nothing", async () => {
@@ -322,4 +342,65 @@ test("Aurora upgrades a previous build and removes all three files on opt-out", 
   nm.auroraMode = false;
   await nm.getState();
   assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+for (const name of ["Launcher.exe", "SilverPalaceLauncherCN.exe"]) {
+  test(`CN ${name}: prefer the active game, keep standard launch clean and restore after Everlight`, async (t) => {
+    const { normalize } = require("../src/main/game-dir");
+    const { root, gameDir, env, nm, ms, stock } = setup();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const launcher = path.join(root, "SilverPalaceLauncherCN", name);
+    const old = path.join(root, "Silver Palace");
+    const active = path.join(old, "SilverPalaceGames", "Silver Palace");
+    write(launcher, "CN");
+    fs.cpSync(gameDir, old, { recursive: true });
+    fs.cpSync(gameDir, active, { recursive: true });
+    ms.opts.launcherExe = ms.launcherExe;
+    for (const dir of [path.dirname(launcher), old, path.dirname(active), active]) {
+      assert.equal(normalize(dir), active);
+    }
+    nm.setGameDir(active);
+    assert.equal(ms.launcherExe, launcher);
+    await nm.setDesired("chestMarkers", true);
+    const original = listFiles(old);
+    assert.ok((await ms.launchVanilla()).ok);
+    assert.equal(env.downloads, 0);
+    assert.deepEqual(listFiles(old), original);
+    // A trusted global executable must not pass the CN check.
+    assert.equal((await ms.launchModded()).exeMismatch, true);
+    assert.equal(env.downloads, 0);
+    assert.deepEqual(listFiles(old), original);
+    write(ms.exePath, "exe CN 1.0.0.36");
+    assert.ok((await ms.launchModded()).ok);
+    assert.deepEqual(env.spawned, [launcher, launcher]);
+    assert.ok(fs.existsSync(path.join(active, "SilverPalace", "Content", "Paks", "BureauMods", "m.pak")));
+    assert.ok(fs.existsSync(path.join(ms.everlightDir, "Everlight.asi")));
+    assert.equal(fs.existsSync(path.join(old, "dbghelp.dll")), false);
+    env.game = true;
+    await ms._tick();
+    env.game = false;
+    await ms._tick();
+    assert.deepEqual(listFiles(old), original);
+    assert.deepEqual(listFiles(gameDir), stock);
+    ms.opts.launcherExe = launcher;
+    nm.setGameDir(gameDir);
+    assert.equal(ms.launcherExe, path.join(root, "Launcher", "Launcher.exe"));
+  });
+}
+
+test("a CN launcher picked by hand from a renamed folder is used, with the CN hash", async (t) => {
+  const { root, gameDir, env, nm, ms } = setup();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const active = path.join(root, "cn", "Silver Palace", "SilverPalaceGames", "Silver Palace");
+  const launcher = path.join(root, "cn", "Renamed", "Launcher.exe");
+  fs.cpSync(gameDir, active, { recursive: true });
+  write(launcher, "CN");
+  nm.setGameDir(active);
+  ms.opts.launcherExe = launcher;
+  assert.equal(ms.launcherExe, launcher);
+  await nm.setDesired("chestMarkers", true);
+  assert.equal((await ms.launchModded()).exeMismatch, true); // the global exe
+  write(ms.exePath, "exe CN 1.0.0.36");
+  assert.ok((await ms.launchModded()).ok);
+  assert.deepEqual(env.spawned, [launcher]);
 });

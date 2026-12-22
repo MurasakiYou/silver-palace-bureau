@@ -33,7 +33,7 @@ checklist and gift guide · a few mods of its own. Works alongside Aurora Launch
 
 Close the game and the Bureau, then run the installer. If you used the portable version, open the Bureau from the Start menu afterward. Your settings carry over. For future releases, click **Update & restart**.
 
-Built for the **global PC client** of Silver Palace (launcher `SilverPalaceLauncherGlobal`), tested on game version **1.0.1.11**.
+Built for the **global PC client**, tested on game version **1.0.1.11**. The **mainland China client (1.0.0.36)** is **experimental**.
 Any screen size and window mode; Windows display scaling is handled.
 
 ## Features
@@ -67,7 +67,7 @@ for administrator rights once per start, because the game runs as administrator 
 1. **Download and run** `Silver-Palace-Bureau-Setup.exe`. Windows SmartScreen may warn about an unknown publisher
    (the app is not code-signed): click **More info → Run anyway**.
 2. **Open the Bureau.** It finds your game automatically. If it can't, go to **Settings → Game folder → Change folder**
-   and pick your `SilverPalaceLauncherGlobal` folder.
+   and pick your `SilverPalaceLauncherGlobal` or `SilverPalaceLauncherCN` folder.
    If the launcher is installed separately, select its official `Launcher.exe` when prompted. You can change it under **Settings → Game folder → Choose launcher**.
 3. **Switch on what you like, then press Play Silver Palace** and click Start Game in the official launcher. The first Play
    with mods downloads Everlight from Aurora's GitHub. In game, **Alt+D** opens the drawer over the game (change it in Settings).
@@ -93,7 +93,7 @@ For the command line, use `helper.exe hilbert --resume-current` with the same `-
   under Aurora's own license; credit for the loader and the approach goes to the Aurora team.
 - **When the game closes**, the Bureau removes the mods, Everlight and the wrapper DLL (only files that are byte-for-byte
   its own). If the Bureau was closed first, a small background script does it. Before every Play it checks the game's exe;
-  after a game update, mods wait for an Everlight that supports it, and Standard Launch still works.
+  if I haven't tested mods on that version, it warns you and lets you choose Standard Launch or mods anyway.
 - Live mods read a small flag file in the game's `Saved\Bureau` folder, which is how they switch instantly in a session.
 - The **script mods** each replace one function in one of the game's Lua scripts; every other byte of the script stays
   the game's own. Their sources are in [`builder/`](builder/).
@@ -131,8 +131,8 @@ is no guarantee. If you want to stay careful, use **Standard Launch** and the ou
 <details>
 <summary><b>The game was updated and something looks wrong.</b></summary>
 
-When the game's exe changes, Play with mods stops and says so: Everlight has to be updated for the new game first. Use
-**Standard Launch** meanwhile and check the [releases](https://github.com/MurasakiYou/silver-palace-bureau/releases); the
+When the game's exe changes, the Bureau warns you before it loads mods: they may not load, and the game may detect them.
+**Standard Launch** is the careful choice. **Play with mods anyway** is remembered until the exe changes again. Check the [releases](https://github.com/MurasakiYou/silver-palace-bureau/releases); the
 Bureau also tells you when one is out. If a mod looks wrong after a game update, switch it off for the next session.
 </details>
 
@@ -172,8 +172,10 @@ start with `pakchunk0-` and end in `_99_P` in `Content\Paks`; 1.2 removes those 
 <details>
 <summary><b>Does it work with the Chinese (mainland) client, the Epic/Steam version, consoles or mobile?</b></summary>
 
-It is built and tested for the global PC client from the official launcher. Other PC versions may work if their files match;
-choose the game folder by hand and tell me in an issue. Consoles and mobile are not supported.
+Mainland China is experimental. It uses the same mod switches and Play button, but the mods are built from the global game files. If two copies are present, the Bureau prefers
+`Silver Palace\SilverPalaceGames\Silver Palace`. Select the matching official launcher in Settings if needed.
+Only Solid characters and Exploration markers have been confirmed on CN 1.0.0.36. If another mod misbehaves, switch it off and tell me in an issue.
+Epic and Steam are unverified. Consoles and mobile are unsupported.
 </details>
 
 ## Reporting problems

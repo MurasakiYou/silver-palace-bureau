@@ -264,11 +264,11 @@ async function chooseLauncher() {
   const zh = settings.data.language === "zh" || (!settings.data.language && /^zh/i.test(app.getLocale()));
   const selected = await dialog.showOpenDialog(win, {
     title: zh ? "选择白银之城官方启动器 Launcher.exe" : "Choose the official Silver Palace launcher (Launcher.exe)",
-    properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
+    properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherCN.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
   });
   if (selected.canceled) return { ok: false };
   const file = selected.filePaths[0];
-  if (!isLauncher(file)) return { ok: false, error: "Select Launcher.exe or SilverPalaceLauncherGlobal.exe." };
+  if (!isLauncher(file)) return { ok: false, error: "Select Launcher.exe, SilverPalaceLauncherCN.exe or SilverPalaceLauncherGlobal.exe." };
   if (!settings.save({ launcherExe: file })) return { ok: false, error: "Could not save launcher settings." };
   modSession.opts.launcherExe = file;
   modSession.lastError = "";
@@ -276,7 +276,7 @@ async function chooseLauncher() {
   return { ok: true };
 }
 
-async function launchSession(kind) {
+async function launchSession(kind, opts) {
   if (updating) return { ok:false, error:"Update in progress" };
   if (!modSession) return { ok: false, error: "The Bureau is still starting." };
   if (modSession.gameDir && modSession.phase === "idle" && !isLauncher(modSession.launcherExe)) {
@@ -288,7 +288,7 @@ async function launchSession(kind) {
       return { ok: false, error: modSession.lastError };
     }
   }
-  const res = kind === "vanilla" ? await modSession.launchVanilla() : await modSession.launchModded();
+  const res = kind === "vanilla" ? await modSession.launchVanilla() : await modSession.launchModded(opts);
   if (!res.ok) open("launch"); // tray and command-line launches show why in the launch bar
   return res;
 }
@@ -569,13 +569,13 @@ function wireIpc() {
   ipcMain.handle("native-mods:get-state", () => nativeMods.getState());
   ipcMain.handle("native-mods:set", (_e, id, enable) => nativeMods.setDesired(id, enable));
   ipcMain.handle("session:get", () => modSession.getState());
-  ipcMain.handle("session:launch-modded", () => launchSession("modded"));
+  ipcMain.handle("session:launch-modded", (_e, acceptExe) => launchSession("modded", { acceptExe: acceptExe === true }));
   ipcMain.handle("session:launch-vanilla", () => launchSession("vanilla"));
   ipcMain.handle("session:clean", () => modSession.cleanup());
   ipcMain.handle("bureau:choose-launcher", chooseLauncher);
   ipcMain.handle("bureau:choose-game-dir", async () => {
     const res = await dialog.showOpenDialog(win, {
-      title: "Choose the Silver Palace folder (e.g. SilverPalaceLauncherGlobal)",
+      title: "Choose the Silver Palace folder (SilverPalaceLauncherCN / SilverPalaceLauncherGlobal)",
       properties: ["openDirectory"],
       defaultPath: settings.data.gameDir || undefined,
     });
@@ -583,6 +583,7 @@ function wireIpc() {
     const dir = normalize(res.filePaths[0]);
     if (!dir) return { ok: false, error: "Silver Palace was not found in that folder.", state: await nativeMods.getState() };
     setGameDir(dir);
+    modSession._emit();
     return { ok: true, state: await nativeMods.getState() };
   });
   ipcMain.handle("bureau:get-autostart", () => autoStartState());

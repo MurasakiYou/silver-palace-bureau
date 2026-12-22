@@ -24,11 +24,12 @@ const EVERLIGHT = {
     "Wrappers/winmm.dll": "fea1462369c25b0b933c1984f242279bb8b00bbd9ab0cd02a10c475d7b237725",
   },
 };
+const CN_EXE_SHA256 = "651d2612f861bad49099ae1b2da6ce600fb00e463a19e55c65a0c09fef390924"; // CN 1.0.0.36
 const SEED_TRUSTED_EXE_SHA256 = "a100d60c3fd46452060778bcb6931c290382a3a83080717ee4e717eebcda0b45"; // 1.0.1.11
 const VALID_LOADERS = ["dbghelp.dll", "winhttp.dll", "winmm.dll"];
 const MOD_FOLDER = "BureauMods";
 const EVERLIGHT_CFG = "[security]\r\nroot_loading = true\r\nlua_scripting = false\r\nthird_party_modules = false\r\n";
-const MISMATCH_ERROR = "Silver Palace was updated. Mods stay off until Everlight supports the new version; Standard Launch plays without them.";
+const MISMATCH_ERROR = "Mods aren't tested on this game version yet. They may not load, and the game may detect them.";
 const CLEANED = "Mod session over. The game folder is stock again.";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,7 +67,7 @@ function tasklistHas(pattern) {
   });
 }
 
-// Launcher.exe is a bootstrapper; the launcher window itself is SilverPalaceLauncherGlobal.exe.
+// Launcher.exe is a bootstrapper; both regional launchers run under their own names.
 const defaultCheckLauncherRunning = () => tasklistHas(/"(?:Launcher|SilverPalaceLauncher\w*)\.exe"/i);
 
 const POWERSHELL = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -99,17 +100,31 @@ async function defaultDownload(url) {
 
 /** The Silver Palace launcher: <install>\Launcher.exe next to the "Silver Palace" folder. */
 function isLauncher(file) {
-  if (!file || !path.isAbsolute(file) || !/^(Launcher|SilverPalaceLauncherGlobal)\.exe$/i.test(path.basename(file))) return false;
+  if (!file || !path.isAbsolute(file) || !/^(Launcher|SilverPalaceLauncher(?:Global|CN))\.exe$/i.test(path.basename(file))) return false;
   try { return fs.statSync(file).isFile(); } catch { return false; }
+}
+
+function isCNLauncher(file) {
+  return /(?:^|[\\/])SilverPalaceLauncherCN(?:[\\/]|\.exe$)/i.test(file || "");
 }
 
 function findLauncher(gameDir) {
   const parent = path.dirname(gameDir || ".");
-  for (const name of ["Launcher.exe", "SilverPalaceLauncherGlobal.exe"]) {
-    const p = path.join(parent, name);
-    if (gameDir && isLauncher(p)) return p;
+  // CN keeps its launcher beside the outer game folder, two levels above SilverPalaceGames.
+  const nested = path.basename(parent).toLowerCase() === "silverpalacegames";
+  let dir = parent;
+  if (nested) {
+    dir = path.resolve(parent, "..", "..", "SilverPalaceLauncherCN");
+  } else if (!isLauncher(path.join(parent, "Launcher.exe")) && !isLauncher(path.join(parent, "SilverPalaceLauncherGlobal.exe"))) {
+    const sibling = path.join(parent, "SilverPalaceLauncherCN");
+    if (isLauncher(path.join(sibling, "Launcher.exe")) || isLauncher(path.join(sibling, "SilverPalaceLauncherCN.exe"))) dir = sibling;
   }
-  return path.join(parent, "Launcher.exe");
+  const regional = isCNLauncher(dir + path.sep) ? "SilverPalaceLauncherCN.exe" : "SilverPalaceLauncherGlobal.exe";
+  for (const name of ["Launcher.exe", regional]) {
+    const file = path.join(dir, name);
+    if (gameDir && isLauncher(file)) return file;
+  }
+  return path.join(dir, "Launcher.exe");
 }
 
 class ModSession {
@@ -121,12 +136,14 @@ class ModSession {
     this.pin = opts.everlight || EVERLIGHT; // tests pin fake files
     this.everlightCache = path.join(stateDir, "everlight", this.pin.commit.slice(0, 12));
     this.stateFile = opts.stateFile || path.join(stateDir, "session.json");
+    this.acceptedFile = path.join(stateDir, "accepted-exes.json"); // untested game exes the player chose to mod anyway
     this.everlightLogArchive = path.join(stateDir, "logs", "everlight.log");
     this.checkGameRunning = opts.checkGameRunning || (() => nativeMods.checkGameRunning());
     this.checkLauncherRunning = opts.checkLauncherRunning || defaultCheckLauncherRunning;
     this.spawnLauncher = opts.spawnLauncher || defaultSpawnLauncher;
     this.download = opts.download || defaultDownload;
     this.trustedExe = opts.trustedExe || SEED_TRUSTED_EXE_SHA256;
+    this.trustedCNExe = opts.trustedCNExe || CN_EXE_SHA256;
     this.spawnCleanupWaiter = opts.spawnCleanupWaiter || ((args) => defaultSpawnWaiter(opts.cleanupScript, args));
     this.onChange = opts.onChange || (() => {});
     this.onNotice = opts.onNotice || (() => {});
@@ -151,7 +168,12 @@ class ModSession {
   get everlightDir() { return path.join(this.binDir, "Everlight"); }
   get modsDir() { return path.join(this.gameDir, "SilverPalace", "Content", "Paks", MOD_FOLDER); }
   get launcherExe() {
-    return isLauncher(this.opts.launcherExe) ? this.opts.launcherExe : findLauncher(this.gameDir);
+    const local = findLauncher(this.gameDir);
+    const saved = this.opts.launcherExe;
+    if (!isLauncher(saved)) return local;
+    // A previously selected launcher may belong to the other installation.
+    if (isLauncher(local) && isCNLauncher(saved) !== isCNLauncher(local)) return local;
+    return saved;
   }
 
   _loadState() {
@@ -167,6 +189,15 @@ class ModSession {
     fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
     fs.writeFileSync(`${this.stateFile}.tmp`, JSON.stringify(st, null, 2) + "\n", "utf8");
     fs.renameSync(`${this.stateFile}.tmp`, this.stateFile);
+  }
+
+  _acceptedExes() {
+    try {
+      const list = JSON.parse(fs.readFileSync(this.acceptedFile, "utf8"));
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
   }
 
   _isStale(st = this._loadState()) {
@@ -251,11 +282,12 @@ class ModSession {
     }
   }
 
-  launchModded({ loaderDll = this.loaderDll } = {}) {
-    return this._guard(() => this._launchModded(loaderDll));
+  /** acceptExe: play on the untested exe the player was just warned about; it is remembered for that exact exe. */
+  launchModded({ loaderDll = this.loaderDll, acceptExe = false } = {}) {
+    return this._guard(() => this._launchModded(loaderDll, acceptExe));
   }
 
-  async _launchModded(loaderDll) {
+  async _launchModded(loaderDll, acceptExe) {
     if (this.nativeMods.auroraMode) return this._fail("Start Silver Palace from Aurora Launcher.");
     if (this.phase !== "idle") return this._fail("A session is already starting or running.");
     if (!VALID_LOADERS.includes(loaderDll)) return this._fail(`Unknown loader DLL: ${loaderDll}`);
@@ -280,9 +312,17 @@ class ModSession {
     } catch (e) {
       return this._fail(`Cannot read ${path.basename(this.exePath)} (${e.message})`);
     }
-    if (currentExeHash !== this.trustedExe) {
-      this.mismatch = { currentExeHash };
-      return this._fail(MISMATCH_ERROR, { exeMismatch: true });
+    // the game folder decides too: a CN launcher picked by hand can sit in a folder with any name
+    const cn = isCNLauncher(this.launcherExe) || isCNLauncher(findLauncher(this.gameDir));
+    const expected = cn ? this.trustedCNExe : this.trustedExe;
+    const accepted = this._acceptedExes();
+    if (currentExeHash !== expected && !accepted.includes(currentExeHash)) {
+      if (!acceptExe || this.mismatch?.currentExeHash !== currentExeHash) {
+        this.mismatch = { currentExeHash };
+        return this._fail(MISMATCH_ERROR, { exeMismatch: true });
+      }
+      fs.writeFileSync(this.acceptedFile, JSON.stringify([...accepted, currentExeHash]) + "\n", "utf8");
+      this.log(`mod-session: playing with mods on untested exe ${currentExeHash}`);
     }
     this.mismatch = null;
     await this._ensurePayload();

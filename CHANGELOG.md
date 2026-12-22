@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.4 · 2026-12-22
+
+- **Mainland China client (experimental)**: the Bureau finds the CN launcher and game (1.0.0.36) and uses the same Play
+  button. Only Solid characters and Exploration markers are confirmed there so far. Thanks to VailElla.
+- **Combat Assist** recognizes the Simplified Chinese key hints, so it notices fights sooner. Thanks to hfjohn123.
+- **Combat Assist** no longer attacks in town when scenery looks like a Parry icon, and picks its attack up again if the
+  key hints briefly disappear mid-fight.
+- **Safe passcodes** also show the code for the two Special Response safes (Finance Quarter and UMI).
+- **After a game update** the Bureau now warns you instead of blocking mods. Choose Standard Launch or Play with mods anyway.
+
 ## 1.4.3 · 2026-12-20
 
 - Added optional support for Aurora Launcher by Daturaxoxo. Choose mods in the Bureau and launch from Aurora. Session cleanup now preserves other loaders.

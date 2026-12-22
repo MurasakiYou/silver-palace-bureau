@@ -12,14 +12,11 @@ SMC_Common_BattleDynamicUI.luac, and UMG_FoolProof_Pop.uasset):
         (DT_RichImageData / DT_RichImageData_PS); they are matched too and answered with RMB / Shift.
 
 ON by default: the Bureau starts it with the game. While ON it waits for a fight:
-  - In combat = the "Casual Mode ◎" badge at the top of the right-side key-hint column
-    (Casual Mode / Lock-On / Parry / Dodge). It is `UMG_EasyMode` inside
-    c_UMG_CharacterSkillButtonNewV3_PC, whose input binds live in InputState.Fighting; out of combat
-    the column is gone and bottom-right shows Jump / Dash / Walk instead
-    Only the badge's circle icon is matched, so any game text language works (checked by --self-test).
-    Combat entry: Middle Mouse lock-on once, then hold LMB. Badge gone for 1.75 s: release LMB.
-  - Parry / Dodge prompts are answered whenever ON. A prompt also starts (or extends) the fight for 12 s,
-    since the badge is not matched in every fight (live 23:26-23:27: 9 Parries + 3 Dodges at hud 0.29-0.38).
+  - The right-side combat column shows Lock-On / Dodge / Parry (锁定 / 闪避 / 化解).
+    Match available key-hint templates, then fall back to the language-independent circle icon
+    of the "Casual Mode ◎" badge (`UMG_EasyMode` inside c_UMG_CharacterSkillButtonNewV3_PC).
+  - Parry / Dodge prompts are answered only while the combat HUD is up (seen within 1.75 s): on their own, scenery
+    such as a railing scores up to 0.77 as the RMB icon and made the character attack in town (live 2026-12-22).
   - Menu cursor (foreground) or minimised window: LMB released, resumes by itself.
 
 Controls:
@@ -80,7 +77,6 @@ PROMPTS: dict[str, tuple[tuple[str, str, float], ...]] = {
     "dodge": (("pc", "shift", 0.74), ("xbox", "xbox_a", 0.65), ("ps", "ps_a", 0.65)),
 }
 PAD_SNAP_SCORE = 0.55  # --dry-run: save the ROI when a gamepad icon scores this high (calibration frames)
-PROMPT_COMBAT_S = 12.0  # a Parry / Dodge prompt means a fight: hold LMB this long after the last one
 
 # Combat HUD cue: the "Casual Mode ◎" badge (adaptive modes) plus the three right-side combat key-hint
 # labels ("Lock-On", "Dodge", "Parry" — always shown in InputState.Fighting on PC and controller, even
@@ -89,7 +85,10 @@ PROMPT_COMBAT_S = 12.0  # a Parry / Dodge prompt means a fight: hold LMB this lo
 # Boxes are in client-height units because the widget is right-anchored and scales with height:
 # (left, right) measured from the right edge, then (top, bottom).
 HUD_TEMPLATE = ASSETS_DIR / "hud_casual.png"
-HUD_TEXT_TEMPLATES = ("hud_lockon.png", "hud_dodge.png", "hud_parry.png")
+HUD_TEXT_TEMPLATES = (
+    "hud_lockon.png", "hud_dodge.png", "hud_parry.png",
+    "hud_lockon_zh.png", "hud_dodge_zh.png", "hud_parry_zh.png",
+)
 HUD_BOX = (0.1764, 0.0597, 0.4583, 0.4889)  # the badge on a 2560x1440 combat frame (template crop)
 HUD_ROI = (0.24, 0.02, 0.40, 0.65)          # covers Casual Mode ◎, Lock-On, Parry, and Dodge
 HUD_NORM = 1080.0
@@ -98,6 +97,7 @@ HUD_SCORE = 0.60       # masked combat labels >= 0.79 (non-combat <= 0.29); Casu
 HUD_FAST_PASS = 0.72   # short-circuit remaining masked HUD templates once we have a decisive hit
 HUD_EVERY_S = 0.15     # ~6.7 Hz (~2.6 ms in combat, ~6 ms idle) -> 2 hits engage in 0.15-0.30 s
 HUD_HITS = 2           # consecutive hits before it counts as a fight
+HUD_BLINK_S = 0.45      # HUD back after this long mid-fight (ultimate, character switch): press LMB afresh
 COMBAT_END_S = 1.75    # badge gone this long = fight over, release LMB
 RELOCK_AFTER_S = 5.0   # MMB toggles lock-on: only tap it when the last fight ended this long ago
 REPRESS_LMB_AFTER_S = 0.55       # fresh LMB rising edge after Parry/Dodge counter finishes so Casual Mode resumes combos
@@ -386,8 +386,7 @@ def hud_rect_local(w: int, h: int, box: tuple[float, float, float, float] = HUD_
 
 
 class CombatHud:
-    """In combat? Matches masked "Lock-On" / "Dodge" / "Parry" text (every fight, PC & gamepad, bright-bg
-    immune via 3x3 glyph+outline mask) and falls back to the "Casual Mode ◎" badge (adaptive modes)."""
+    """Match masked combat hints (English and optional Simplified Chinese) or the Casual Mode badge."""
 
     def __init__(self, path: Path = HUD_TEMPLATE) -> None:
         tg = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
@@ -502,9 +501,9 @@ class CombatAssist:
         self.hud_score = 0.0
         self._hud_hits = 0
         self._hud_seen_at = 0.0
+        self._hud_roi: np.ndarray | None = None
         self._hud_checked_at = 0.0
         self._combat_ended_at = float("-inf")
-        self._prompt_combat_until = 0.0  # a Parry / Dodge prompt keeps the fight on until then (HUD or not)
         self._repress_times: list[float] = []  # sorted timestamps to re-tap LMB (post-Parry / fg->bg settle)
         self._repress_count = 0
         self._last_bg_fg_hwnd = 0
@@ -689,11 +688,14 @@ class CombatAssist:
         else:
             roi = self._hud_cap.capture_roi_bgr(hwnd, w, h, x, y, rw, rh)
         if roi is not None:
+            self._hud_roi = roi
             self._note_hud(self.hud.score(roi, h), now)
 
     def _note_hud(self, score: float, now: float) -> None:
         self.hud_score = score
         if score >= HUD_SCORE:
+            if self.in_combat and now - self._hud_seen_at >= HUD_BLINK_S:
+                self._schedule_repress(now)  # the game may have dropped the held button while the HUD was hidden
             self._hud_hits += 1
             self._hud_seen_at = now
         else:
@@ -717,11 +719,8 @@ class CombatAssist:
     def _update_combat(
         self, mode: str, hwnd: int, cx: int, cy: int, now: float, fg_hwnd: int = 0
     ) -> None:
-        """Fight while the combat HUD is up (2 hits to start, 1.75 s gone to stop) or within PROMPT_COMBAT_S
-        of the last Parry / Dodge prompt; always with --always-hold."""
+        """Fight while the combat HUD is up (2 hits to start, 1.75 s gone to stop); always with --always-hold."""
         if self.hud is None:
-            fight = True
-        elif now < self._prompt_combat_until:
             fight = True
         elif self.in_combat:
             fight = now - self._hud_seen_at < COMBAT_END_S
@@ -784,7 +783,6 @@ class CombatAssist:
 
     def _exit_combat(self, quiet: bool = False) -> None:
         self._release_lmb()
-        self._prompt_combat_until = 0.0
         self._repress_times.clear()
         self._last_bg_fg_hwnd = 0
         if not self.in_combat:
@@ -793,13 +791,16 @@ class CombatAssist:
         self._combat_ended_at = time.monotonic()
         if not quiet:
             logging.info("combat ended (hud=%.2f)", self.hud_score)
+            if self._hud_roi is not None:  # shows whether the HUD was really gone or just not recognised
+                self._save_snap("hud_lost", self._hud_roi, {"hud": round(self.hud_score, 3)})
             self._write_status("watching", force=True)
 
     def _trigger_defense(
         self, action: str, roi_bgr: np.ndarray, scores: dict[str, float | str],
         mode: str, hwnd: int, cx: int, cy: int, now: float,
     ) -> None:
-        self._prompt_combat_until = now + PROMPT_COMBAT_S
+        if self.hud is not None and now - self._hud_seen_at >= COMBAT_END_S:
+            return  # no combat HUD: scenery that looks like the icon
         self._release_lmb()
         if not self.dry_run:
             time.sleep(0.016)
@@ -818,7 +819,7 @@ class CombatAssist:
             time.sleep(0.025)
         if self.in_combat:
             self._hold_lmb(mode, hwnd, cx, cy)
-        else:  # the prompt is the proof of a fight even when the badge was not matched
+        else:  # one HUD sighting plus a prompt: no need to wait for the second sighting
             self._enter_combat(mode, hwnd, cx, cy, prompt=action, now=now)
         self._schedule_repress(now + REPRESS_LMB_AFTER_S)
 
@@ -1155,8 +1156,10 @@ def _self_test_hud(assets_dir: Path, work_dir: Path) -> None:
     pos_scores, times_ms = [], []
     for p in pos:
         im = cv2.imread(str(p))
-        for size in (None, (1280, 720), (1920, 1080), (3840, 2160)):
-            frame = im if size is None else cv2.resize(im, size, interpolation=cv2.INTER_AREA)
+        h, w = im.shape[:2]
+        for height in (h, 720, 1080, 2160):
+            size = (round(w * height / h), height)
+            frame = im if height == h else cv2.resize(im, size, interpolation=cv2.INTER_AREA)
             t0 = time.perf_counter()
             sc = hud.frame_score(frame)
             times_ms.append((time.perf_counter() - t0) * 1000.0)
@@ -1214,40 +1217,34 @@ def _self_test_engage(assets_dir: Path, work_dir: Path) -> None:
         assert a.lmb_mode is None and not a.in_combat and not a._repress_times, "OFF releases LMB and clears timers"
     print("PASS: LMB held only while the combat HUD is up (2 hits in, 1.75 s out), bg settle/focus represses fire, OFF releases it")
 
-    # The badge unmatched (live 23:26-23:27: hud 0.29-0.38) but Parry / Dodge prompts firing: the prompt starts
-    # the fight and LMB stays held until PROMPT_COMBAT_S after the last prompt AND the badge is gone 1.75 s.
+    # A prompt counts only with the combat HUD seen in the last 1.75 s (live 2026-12-22: a railing scored 0.77 as RMB
+    # at hud 0.49 and LMB was held for 12 s), and it does not keep LMB held once the HUD is gone.
     roi = np.zeros((64, 64, 3), np.uint8)
     with tempfile.TemporaryDirectory() as td:
         a = CombatAssist(dry_run=True, no_game=True, start_enabled=True, live_dir=Path(td), assets_dir=assets_dir)
-        held = []
 
-        def tick(t: float, score: float = calm) -> None:
-            a._note_hud(score, t)
-            a._update_combat("fg", 0, 0, 0, t)
-            held.append(a.lmb_mode == "fg")
+        def prompt(t: float) -> None:
+            a._trigger_defense("parry", roi, {"parry_score": 0.77}, "fg", 0, 0, 0, t)
 
-        tick(100.0)
-        a._trigger_defense("parry", roi, {"parry_score": 0.8}, "fg", 0, 0, 0, 100.1)
-        assert a.in_combat and a.lmb_mode == "fg", "a Parry with the badge unmatched starts the fight"
-        for t in (100.2, 105.0, 112.0):
-            tick(t)
-        a._trigger_defense("dodge", roi, {"dodge_score": 0.8}, "fg", 0, 0, 0, 112.05)  # window -> 124.05
-        tick(123.9, fight)  # one badge sighting just before the window ends
-        for t in (124.1, 125.6, 125.7):  # window over; badge gone 0.2 / 1.7 / 1.8 s
-            tick(t)
-        want = [False, True, True, True, True, True, True, False]
-        assert held == want, f"prompt combat: LMB held {held} != {want}"
-        a._trigger_defense("parry", roi, {"parry_score": 0.8}, "fg", 0, 0, 0, 130.0)
-        assert a.in_combat and a.lmb_mode == "fg", "next prompt starts the fight again"
-        a.set_enabled(False, "f9-test")
-        assert a.lmb_mode is None and not a.in_combat, "OFF releases LMB at once inside the prompt window"
-        a.set_enabled(True, "f9-test")
-        tick(130.5)
-        assert not held[-1], "OFF cleared the prompt window"
-    print(
-        f"PASS: Parry/Dodge with the badge unmatched engages and holds LMB for {PROMPT_COMBAT_S:.0f} s after the "
-        "last prompt (+1.75 s after a late badge), OFF releases at once"
-    )
+        a._note_hud(calm, 100.0)
+        prompt(100.1)
+        assert a.parries == 0 and not a.in_combat and a.lmb_mode is None, "a prompt without the combat HUD does nothing"
+        a._note_hud(fight, 101.0)
+        prompt(101.1)
+        assert a.parries == 1 and a.in_combat and a.lmb_mode == "fg", "one HUD sighting + a prompt starts the fight"
+        a._update_combat("fg", 0, 0, 0, 101.7)  # the press due 0.55 s after the prompt
+        n = a._repress_count
+        a._note_hud(fight, 101.75)  # HUD hidden 0.75 s, then back
+        a._update_combat("fg", 0, 0, 0, 101.75)
+        a._note_hud(fight, 101.9)  # no gap
+        a._update_combat("fg", 0, 0, 0, 101.9)
+        assert a._repress_count == n + 1 and a.lmb_mode == "fg", "LMB pressed afresh once when the HUD comes back"
+        a._note_hud(calm, 102.0)
+        a._update_combat("fg", 0, 0, 0, 103.6)
+        assert a.in_combat, "HUD gone 1.7 s: still fighting"
+        a._update_combat("fg", 0, 0, 0, 103.7)
+        assert a.lmb_mode is None and not a.in_combat, "HUD gone 1.8 s: LMB released despite the recent prompt"
+    print("PASS: Parry/Dodge ignored without the combat HUD, LMB pressed afresh after a HUD blink, released 1.75 s after the HUD goes")
 
 
 def _self_test_toggle(assets_dir: Path) -> None:
