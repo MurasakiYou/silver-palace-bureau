@@ -29,7 +29,7 @@ const SEED_TRUSTED_EXE_SHA256 = "a100d60c3fd46452060778bcb6931c290382a3a83080717
 const VALID_LOADERS = ["dbghelp.dll", "winhttp.dll", "winmm.dll"];
 const MOD_FOLDER = "BureauMods";
 const EVERLIGHT_CFG = "[security]\r\nroot_loading = true\r\nlua_scripting = false\r\nthird_party_modules = false\r\n";
-const MISMATCH_ERROR = "Silver Palace was updated. Mods stay off until Everlight supports the new version; Standard Launch plays without them.";
+const MISMATCH_ERROR = "Mods aren't tested on this game version yet. They may not load, and the game may detect them.";
 const CLEANED = "Mod session over. The game folder is stock again.";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -136,6 +136,7 @@ class ModSession {
     this.pin = opts.everlight || EVERLIGHT; // tests pin fake files
     this.everlightCache = path.join(stateDir, "everlight", this.pin.commit.slice(0, 12));
     this.stateFile = opts.stateFile || path.join(stateDir, "session.json");
+    this.acceptedFile = path.join(stateDir, "accepted-exes.json"); // untested game exes the player chose to mod anyway
     this.everlightLogArchive = path.join(stateDir, "logs", "everlight.log");
     this.checkGameRunning = opts.checkGameRunning || (() => nativeMods.checkGameRunning());
     this.checkLauncherRunning = opts.checkLauncherRunning || defaultCheckLauncherRunning;
@@ -188,6 +189,15 @@ class ModSession {
     fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
     fs.writeFileSync(`${this.stateFile}.tmp`, JSON.stringify(st, null, 2) + "\n", "utf8");
     fs.renameSync(`${this.stateFile}.tmp`, this.stateFile);
+  }
+
+  _acceptedExes() {
+    try {
+      const list = JSON.parse(fs.readFileSync(this.acceptedFile, "utf8"));
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
   }
 
   _isStale(st = this._loadState()) {
@@ -272,11 +282,12 @@ class ModSession {
     }
   }
 
-  launchModded({ loaderDll = this.loaderDll } = {}) {
-    return this._guard(() => this._launchModded(loaderDll));
+  /** acceptExe: play on the untested exe the player was just warned about; it is remembered for that exact exe. */
+  launchModded({ loaderDll = this.loaderDll, acceptExe = false } = {}) {
+    return this._guard(() => this._launchModded(loaderDll, acceptExe));
   }
 
-  async _launchModded(loaderDll) {
+  async _launchModded(loaderDll, acceptExe) {
     if (this.nativeMods.auroraMode) return this._fail("Start Silver Palace from Aurora Launcher.");
     if (this.phase !== "idle") return this._fail("A session is already starting or running.");
     if (!VALID_LOADERS.includes(loaderDll)) return this._fail(`Unknown loader DLL: ${loaderDll}`);
@@ -304,9 +315,14 @@ class ModSession {
     // the game folder decides too: a CN launcher picked by hand can sit in a folder with any name
     const cn = isCNLauncher(this.launcherExe) || isCNLauncher(findLauncher(this.gameDir));
     const expected = cn ? this.trustedCNExe : this.trustedExe;
-    if (currentExeHash !== expected) {
-      this.mismatch = { currentExeHash };
-      return this._fail(MISMATCH_ERROR, { exeMismatch: true });
+    const accepted = this._acceptedExes();
+    if (currentExeHash !== expected && !accepted.includes(currentExeHash)) {
+      if (!acceptExe || this.mismatch?.currentExeHash !== currentExeHash) {
+        this.mismatch = { currentExeHash };
+        return this._fail(MISMATCH_ERROR, { exeMismatch: true });
+      }
+      fs.writeFileSync(this.acceptedFile, JSON.stringify([...accepted, currentExeHash]) + "\n", "utf8");
+      this.log(`mod-session: playing with mods on untested exe ${currentExeHash}`);
     }
     this.mismatch = null;
     await this._ensurePayload();

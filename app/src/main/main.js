@@ -276,7 +276,7 @@ async function chooseLauncher() {
   return { ok: true };
 }
 
-async function launchSession(kind) {
+async function launchSession(kind, opts) {
   if (updating) return { ok:false, error:"Update in progress" };
   if (!modSession) return { ok: false, error: "The Bureau is still starting." };
   if (modSession.gameDir && modSession.phase === "idle" && !isLauncher(modSession.launcherExe)) {
@@ -288,7 +288,7 @@ async function launchSession(kind) {
       return { ok: false, error: modSession.lastError };
     }
   }
-  const res = kind === "vanilla" ? await modSession.launchVanilla() : await modSession.launchModded();
+  const res = kind === "vanilla" ? await modSession.launchVanilla() : await modSession.launchModded(opts);
   if (!res.ok) open("launch"); // tray and command-line launches show why in the launch bar
   return res;
 }
@@ -569,7 +569,7 @@ function wireIpc() {
   ipcMain.handle("native-mods:get-state", () => nativeMods.getState());
   ipcMain.handle("native-mods:set", (_e, id, enable) => nativeMods.setDesired(id, enable));
   ipcMain.handle("session:get", () => modSession.getState());
-  ipcMain.handle("session:launch-modded", () => launchSession("modded"));
+  ipcMain.handle("session:launch-modded", (_e, acceptExe) => launchSession("modded", { acceptExe: acceptExe === true }));
   ipcMain.handle("session:launch-vanilla", () => launchSession("vanilla"));
   ipcMain.handle("session:clean", () => modSession.cleanup());
   ipcMain.handle("bureau:choose-launcher", chooseLauncher);

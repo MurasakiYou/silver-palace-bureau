@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld("bureau", {
   getNativeMods: () => ipcRenderer.invoke("native-mods:get-state"),
   setNativeMod: (id, enable) => ipcRenderer.invoke("native-mods:set", id, enable),
   getSession: () => ipcRenderer.invoke("session:get"),
-  launchModded: () => ipcRenderer.invoke("session:launch-modded"),
+  launchModded: (acceptExe) => ipcRenderer.invoke("session:launch-modded", acceptExe),
   launchVanilla: () => ipcRenderer.invoke("session:launch-vanilla"),
   cleanSession: () => ipcRenderer.invoke("session:clean"),
   onSession: (fn) => ipcRenderer.on("bureau:session", (_e, state) => fn(state)),

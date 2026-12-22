@@ -640,7 +640,8 @@ function syncSession() {
   btnAlt.textContent = { vanilla: t("Standard Launch"), cancel: t("Cancel launch"), clean: t("Restore game folder") }[alt] || "";
   btnAlt.dataset.action = alt;
   btnAlt.disabled = sessionBusy || (alt !== "cancel" && busy);
-  $("exeBanner").hidden = !s.exeMismatch;
+  $("exeBanner").hidden = !s.exeMismatch || !!nativeState.auroraMode;
+  $("btnExeAccept").disabled = busy;
 
   const note = $("launchNote");
   note.className = s.lastError ? "native-note err" : "native-note";
@@ -657,7 +658,7 @@ function syncSession() {
   const folder = $("folder");
   folder.textContent = !nativeState.gameFound ? t("Silver Palace not found") : s.phase === "waiting_launcher" ? t("Waiting for the launcher")
     : modded ? t("Mods loaded") : s.phase === "cleaning" ? t("Restoring the game folder") : s.stale ? t("Restore needed")
-    : s.exeMismatch ? t("Game updated") : t("Game folder stock");
+    : s.exeMismatch ? t("Untested game version") : t("Game folder stock");
   folder.classList.toggle("attention", !nativeState.gameFound || !!(s.stale || s.exeMismatch || s.lastError));
   $("version").textContent = nativeState.gameVersion || "";
   $("version").hidden = !nativeState.gameVersion;
@@ -683,6 +684,7 @@ async function sessionAction(fn) {
 }
 
 btnPlay.addEventListener("click", () => sessionAction(() => api.launchModded()));
+$("btnExeAccept").addEventListener("click", () => sessionAction(() => api.launchModded(true)));
 btnAlt.addEventListener("click", () => sessionAction(() =>
   btnAlt.dataset.action === "vanilla" ? api.launchVanilla() : api.cleanSession()));
 $("auroraMode").addEventListener("change", async (e) => {

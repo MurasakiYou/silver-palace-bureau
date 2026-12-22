@@ -83,8 +83,8 @@ pwsh -File scripts\release.ps1
 Commit `release-manifests\<version>` with the release. After a game update: rebuild the mods, bump `app/package.json`'s
 version, run the script, and publish the files in `build\dist`.
 
-The game's exe also changes with most updates, and then Play with mods refuses to start until the app knows the new exe.
-In `app/src/main/mod-session.js` set `SEED_TRUSTED_EXE_SHA256` to the new exe's SHA-256, and once Aurora has published an
+The game's exe also changes with most updates, and then Play with mods shows a warning until the app knows the new exe.
+In `app/src/main/mod-session.js` set `SEED_TRUSTED_EXE_SHA256` (mainland China: `CN_EXE_SHA256`) to the new exe's SHA-256, and once Aurora has published an
 Everlight for that game version, set `EVERLIGHT.commit` and the five `EVERLIGHT.files` hashes to that commit's `Bin/sp` files.
 Check it with one real modded session (the mods show in game, the game folder is stock after it closes) before releasing.
 

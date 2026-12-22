@@ -2,7 +2,7 @@
 
 > Free, open-source (MIT) quality-of-life toolkit for the PC game Silver Palace (Chinese: 白银之城), the
 > Victorian detective open-world gacha RPG on Unreal Engine 5 by Silver Studio / Happy Elements, published by Elementa.
-> Windows 10/11, global PC client. One installer. Not a mod manager: for GameBanana mods use Aurora Launcher
+> Windows 10/11, global PC client (mainland China client: experimental). One installer. Not a mod manager: for GameBanana mods use Aurora Launcher
 > (github.com/Daturaxoxo/Aurora); the Bureau works alongside it.
 
 Repository: https://github.com/MurasakiYou/silver-palace-bureau
@@ -40,7 +40,7 @@ Website: https://murasakiyou.github.io/silver-palace-bureau/
 
 - Install: download Silver-Palace-Bureau-Setup.exe from the latest release, run it, open the Bureau; it finds the game. Press Alt+D in game.
 - Switches choose mods for the next Play; live mods (markers, solid characters) also switch instantly in a running modded session.
-- After a game update, Play with mods waits for a Bureau release with an Everlight for the new exe; Standard Launch still works.
+- After a game update, Play with mods warns that the version is untested; the player picks Standard Launch or Play with mods anyway (remembered for that exe).
 - Problems: Settings → About → Open log folder (%APPDATA%\Silver Palace Bureau\logs), then open a GitHub issue.
 - Coffeehouse bot needs the English or Simplified Chinese (experimental) game interface, a 16:9 window and accepting the Windows permission prompt.
 - "Windows blocked writing to the game folder": run the Bureau as administrator.

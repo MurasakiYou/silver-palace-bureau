@@ -116,6 +116,25 @@ test("an updated game exe blocks the modded launch; Standard Launch still works"
   assert.deepEqual([env.spawned.length, ms.getState().exeMismatch], [1, false]);
 });
 
+test("playing with mods anyway needs the warning first and is remembered for that exact exe", async () => {
+  const { bin, env, nm, ms } = setup();
+  const exe = path.join(bin, "SilverPalaceClient-Win64-Shipping.exe");
+  await nm.setDesired("chestMarkers", true);
+  write(exe, "exe 1.0.1.12");
+  assert.equal((await ms.launchModded({ acceptExe: true })).exeMismatch, true); // not warned about this exe yet
+  assert.equal(env.spawned.length, 0);
+  assert.ok((await ms.launchModded({ acceptExe: true })).ok);
+  assert.equal(ms.getState().exeMismatch, false);
+  await ms.cleanup();
+  assert.ok((await ms.launchModded()).ok); // remembered
+  await ms.cleanup();
+  write(exe, "exe 1.0.1.13");
+  assert.equal((await ms.launchModded()).exeMismatch, true);
+  write(exe, "exe 1.0.1.14"); // changed again after the warning
+  assert.equal((await ms.launchModded({ acceptExe: true })).exeMismatch, true);
+  assert.equal(env.spawned.length, 2);
+});
+
 test("no chosen mods starts the standard game and deploys nothing", async () => {
   const { gameDir, env, ms, stock } = setup();
   const res = await ms.launchModded();

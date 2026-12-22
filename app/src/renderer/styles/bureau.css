@@ -184,7 +184,8 @@ kbd { align-self:center; font:20px var(--font-serif) }
 .play:disabled { opacity:1; color:var(--gold); background:#efd39a12; border-color:#efd39a55; box-shadow:none }
 .launch-row .flat { flex:none }
 .launch-bar .native-note { margin-top:8px }
-#exeBanner { margin:10px 0 0 }
+#exeBanner { margin:10px 0 0; flex-wrap:wrap }
+#exeBanner span { min-width:220px }
 
 /* desktop launcher (no game) and overlay (game found) */
 [data-mode=overlay] :is(#hero,#btnMinimize),
