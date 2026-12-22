@@ -5,9 +5,12 @@ const { execFile } = require("node:child_process");
 const path = require("node:path");
 const { isGameDir } = require("./native-mods");
 
-const UNINSTALL = "Microsoft\\Windows\\CurrentVersion\\Uninstall\\SilverPalaceLauncherGlobal";
-const KEYS = [`HKLM\\SOFTWARE\\WOW6432Node\\${UNINSTALL}`, `HKLM\\SOFTWARE\\${UNINSTALL}`, `HKCU\\SOFTWARE\\${UNINSTALL}`];
-const USUAL = ["SilverPalaceLauncherGlobal", "Program Files\\SilverPalaceLauncherGlobal", "Program Files (x86)\\SilverPalaceLauncherGlobal", "Games\\SilverPalaceLauncherGlobal"];
+const CLIENTS = ["SilverPalaceLauncherGlobal", "SilverPalaceLauncherCN"];
+const KEYS = CLIENTS.flatMap(client =>
+  ["HKLM\\SOFTWARE\\WOW6432Node", "HKLM\\SOFTWARE", "HKCU\\SOFTWARE"].map(prefix =>
+    prefix + "\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + client));
+const USUAL = CLIENTS.flatMap(client =>
+  ["", "Program Files", "Program Files (x86)", "Games", "game"].map(dir => path.join(dir, client)));
 
 function installLocation(key) {
   return new Promise((resolve) => {
@@ -20,7 +23,12 @@ function installLocation(key) {
 /** The "Silver Palace" folder for a folder the user picked: the launcher folder, the game folder or one inside it. */
 function normalize(dir) {
   if (!dir) return "";
-  for (const candidate of [dir, path.join(dir, "Silver Palace"), path.dirname(dir), path.dirname(path.dirname(dir))]) {
+  // Some CN installs retain an old copy next to SilverPalaceGames. Prefer the nested current client.
+  const base = path.basename(dir).toLowerCase() === "silverpalacelaunchercn"
+    ? path.join(path.dirname(dir), "Silver Palace") : dir;
+  for (const candidate of [path.join(base, "SilverPalaceGames", "Silver Palace"),
+    path.join(base, "Silver Palace", "SilverPalaceGames", "Silver Palace"), dir,
+    path.join(dir, "Silver Palace"), base, path.dirname(dir), path.dirname(path.dirname(dir))]) {
     if (isGameDir(candidate)) return candidate;
   }
   return "";

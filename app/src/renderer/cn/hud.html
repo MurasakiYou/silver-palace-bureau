@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>国服小地图</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;overflow:hidden;margin:0;background:transparent;color:#faf2e2;font:5.5vw 'Microsoft YaHei UI','Segoe UI','PingFang SC',sans-serif}
+main{position:absolute;inset:1.5vw;background:#08141de8;border:1px solid #d6b474ad;border-radius:4vw;overflow:hidden;box-shadow:0 0 1vw #0006}
+header{position:absolute;inset:0 0 auto;height:14vw;display:flex;align-items:center;justify-content:space-between;padding:0 4.5vw;color:#e8cc97;font-weight:600;letter-spacing:.04em}
+header i{color:#87d8cd;font-size:4.4vw;font-style:normal}
+#arrow{display:inline-block;line-height:1.25;font-family:"Segoe UI Symbol",sans-serif}#n{font:600 5vw Georgia;color:#f9daa0}
+canvas{position:absolute;top:14vw;left:0;width:100%;height:78vw;background:#0a141b}
+#hint{position:absolute;bottom:0;left:0;right:0;height:35vw;display:flex;flex-direction:column;justify-content:center;gap:2vw;padding:2vw 4vw;border-top:1px solid #e3ca8940}
+#caption,#target{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#caption{font-size:5vw;color:#bcd0dd;display:flex;gap:2vw;justify-content:space-between}
+#target{font-size:6.4vw;color:#ffe2ab;font-weight:600}
+#pass{letter-spacing:.11em;color:#ffe5a9;font-size:7vw;line-height:1.1}
+</style></head>
+<body><main hidden id="hud"><header><span>城区探索</span><i>地面定位</i><span id="n"><b id="arrow">↑</b> N</span></header>
+<canvas id="map"></canvas><div id="hint"><div id="caption"><span id="direction"></span><span id="pass"></span></div><div id="target"></div></div>
+</main><script src="art.js"></script><script src="hud.js"></script></body></html>

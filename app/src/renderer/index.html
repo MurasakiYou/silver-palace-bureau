@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
   <title>Silver Palace Bureau</title>
   <link rel="stylesheet" href="styles/bureau.css">
+  <link rel="stylesheet" href="cn/tab.css">
 </head>
 <body data-mode="launcher">
 <div id="backdrop">
@@ -25,7 +26,7 @@
     <div class="imprint"><svg class="seal" viewBox="-32 -32 64 64" aria-hidden="true"><use href="#compass"/></svg>The Bureau</div>
     <h2>Silver Palace</h2>
     <div class="divider" aria-hidden="true">✦</div>
-    <p>Markers, automation and a field guide for every session</p>
+    <p>Mods, automation and a field guide, from one launcher</p>
   </div>
   <div id="deck">
     <div id="loadoutTitle">Mods for the next session</div>
@@ -67,7 +68,6 @@
       <button id="btnLaunchAlt" class="flat" hidden></button>
     </div>
     <p id="launchNote" class="native-note" role="status"></p>
-    <div id="exeBanner" class="banner err" role="alert" hidden><span>Silver Palace was updated. Mods stay off until Everlight supports the new version; Standard Launch plays without them.</span></div>
   </section>
   <main>
     <div id="banners"></div>
@@ -217,7 +217,7 @@
         <div class="native-row">
           <span class="native-copy">
             <span class="native-title"><span>Auto run</span> <em class="tag">Beta</em> <em class="pill" id="pillHilbert">Off</em></span>
-            <span class="native-desc">Start it inside Hilbert's Hotel with Casual Mode on. It starts battles, fights, picks reward cards, spends vouchers in shops (best quality first), walks to the next door and checks out. F10 stops it. Needs the game text in English.</span>
+            <span class="native-desc">Check in manually and enable Casual Mode. Start in the first room or on the initial card selection screen. Supports Simplified Chinese and English at 16:9, including 2560×1440. Press F10 to stop.</span>
           </span>
         </div>
         <div class="pair coffee-pair">
@@ -376,6 +376,7 @@
 </div>
 <script src="js/i18n.js"></script>
 <script src="js/gifts.js"></script>
+<script src="cn/tab.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

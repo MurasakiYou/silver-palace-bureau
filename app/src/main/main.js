@@ -14,6 +14,9 @@ const { findGameDir, normalize } = require("./game-dir");
 const coffeeBot = require("./coffee-bot");
 const combatBot = require("./combat-bot");
 const hilbertBot = require("./hilbert-bot");
+const CN = require("./cn-guide");
+let cnGuide = null;
+const cnClient = () => !nativeMods?.auroraMode && CN.isCN(modSession?.launcherExe);
 const { createBgMute, gameFocused } = require("./bg-mute");
 
 const REPO = "MurasakiYou/silver-palace-bureau";
@@ -126,6 +129,7 @@ function hotkeyProblem(accel) {
 
 function registerHotkey(accel) {
   globalShortcut.unregisterAll();
+  cnGuide?.resetShortcut();
   try {
     const ok = globalShortcut.register(accel, () => toggle("hotkey"));
     activeHotkey = ok ? accel : null;
@@ -264,11 +268,11 @@ async function chooseLauncher() {
   const zh = settings.data.language === "zh" || (!settings.data.language && /^zh/i.test(app.getLocale()));
   const selected = await dialog.showOpenDialog(win, {
     title: zh ? "选择白银之城官方启动器 Launcher.exe" : "Choose the official Silver Palace launcher (Launcher.exe)",
-    properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
+    properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherCN.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
   });
   if (selected.canceled) return { ok: false };
   const file = selected.filePaths[0];
-  if (!isLauncher(file)) return { ok: false, error: "Select Launcher.exe or SilverPalaceLauncherGlobal.exe." };
+  if (!isLauncher(file)) return { ok: false, error: "Select Launcher.exe, SilverPalaceLauncherCN.exe or SilverPalaceLauncherGlobal.exe." };
   if (!settings.save({ launcherExe: file })) return { ok: false, error: "Could not save launcher settings." };
   modSession.opts.launcherExe = file;
   modSession.lastError = "";
@@ -474,7 +478,8 @@ function createTray() {
     const menu = Menu.buildFromTemplate([
       { label: `Open Bureau  (${activeHotkey || settings.data.hotkey})`, click: () => open("tray") },
       { type: "separator" },
-      { label: `Play Silver Palace (${nm.stagedCount} ${nm.stagedCount === 1 ? "mod" : "mods"})`, enabled: !nm.auroraMode && idle && nm.gameFound, click: () => launchSession("modded") },
+      ...(cnClient() && cnGuide ? [{ label: "国服探索地图", click: () => cnGuide.openMap() }] : []),
+      { label: `Play Silver Palace (${nm.stagedCount} ${nm.stagedCount === 1 ? "mod" : "mods"})`, enabled: !nm.auroraMode && idle && nm.gameFound && (!ss.cnClient || nm.stagedCount > 0), click: () => launchSession("modded") },
       { label: "Standard Launch", enabled: idle && nm.gameFound, click: () => launchSession("vanilla") },
       ...(ss.stale || ss.phase === "waiting_launcher"
         ? [{ label: ss.phase === "waiting_launcher" ? "Cancel launch" : "Restore game folder", enabled: !nm.gameRunning, click: () => modSession.cleanup() }]
@@ -575,7 +580,7 @@ function wireIpc() {
   ipcMain.handle("bureau:choose-launcher", chooseLauncher);
   ipcMain.handle("bureau:choose-game-dir", async () => {
     const res = await dialog.showOpenDialog(win, {
-      title: "Choose the Silver Palace folder (e.g. SilverPalaceLauncherGlobal)",
+      title: "Choose the Silver Palace folder (SilverPalaceLauncherCN / SilverPalaceLauncherGlobal)",
       properties: ["openDirectory"],
       defaultPath: settings.data.gameDir || undefined,
     });
@@ -583,6 +588,7 @@ function wireIpc() {
     const dir = normalize(res.filePaths[0]);
     if (!dir) return { ok: false, error: "Silver Palace was not found in that folder.", state: await nativeMods.getState() };
     setGameDir(dir);
+    modSession._emit();
     return { ok: true, state: await nativeMods.getState() };
   });
   ipcMain.handle("bureau:get-autostart", () => autoStartState());
@@ -675,6 +681,25 @@ app.whenReady().then(async () => {
   });
   registerHotkey(settings.data.hotkey);
   wireIpc();
+  try {
+    let busyAt = 0, pause = false;
+    cnGuide = CN.setup({
+      main: () => win, userDir:USER_DIR, log, cn: cnClient, gameDir: () => nativeMods.gameDir,
+      playing: () => gameUp && !NO_GAME,
+      game: () => {
+        const found=findGame();
+        return found && /silver\s*palace|白银之城/i.test(found.title) ? found : null;
+      },
+      foreground: found => !!game && game.foreground() === found.hwnd,
+      busy: () => {
+        if (Date.now() >= busyAt) {
+          busyAt=Date.now()+800;
+          pause=hilbert.busy() || coffee.state().running;
+        }
+        return pause;
+      },
+    });
+  } catch (e) { log("CN guide setup failed " + e.message); }
   createWindow();
   createTray();
   log(`Bureau ${app.getVersion()} ready (hotkey=${activeHotkey || "none"}, background=${BACKGROUND})`);
@@ -694,6 +719,7 @@ app.whenReady().then(async () => {
 app.on("before-quit", () => {
   quitting = true;
   if (bgMute) bgMute.stop(); // the helper unmutes, even if the Bureau exits first
+  if (cnGuide) cnGuide.shutdown();
   globalShortcut.unregisterAll();
   if (modSession) modSession.handoffCleanupOnExit(); // restores the game folder if the game outlives the Bureau
   if (coffee) coffee.stop(); // the helpers are Bureau-managed

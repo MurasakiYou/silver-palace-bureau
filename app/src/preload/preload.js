@@ -42,3 +42,12 @@ contextBridge.exposeInMainWorld("bureau", {
   onUpdate: (fn) => ipcRenderer.on("bureau:update", (_e, update) => fn(update)),
   onBgMute: (fn) => ipcRenderer.on("bureau:bg-mute", (_e, state) => fn(state)),
 });
+
+// CN guide exposes local map and camera options, with the renderer isolated.
+contextBridge.exposeInMainWorld("cnGuide", {
+  camera: (key,value) => ipcRenderer.invoke("cn:guide",{op:"camera",key,value}),
+  init: () => ipcRenderer.invoke("cn:guide",{op:"init"}),
+  open: kind => ipcRenderer.invoke("cn:guide",{op:"open",kind}),
+  set: (key,value) => ipcRenderer.invoke("cn:guide",{op:"prefs",key,value}),
+  onChange: fn => ipcRenderer.on("cn:brief",(_,value)=>fn(value)),
+});

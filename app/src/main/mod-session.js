@@ -10,6 +10,7 @@ const crypto = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const { isCN } = require("./cn-guide");
 const { sha256File } = require("./native-mods");
 
 // Everlight from Aurora's "Update Everlight to patch Silver Palace's new checks" (2026-12-16), for game 1.0.1.11.
@@ -24,24 +25,12 @@ const EVERLIGHT = {
     "Wrappers/winmm.dll": "fea1462369c25b0b933c1984f242279bb8b00bbd9ab0cd02a10c475d7b237725",
   },
 };
-const SEED_TRUSTED_EXE_SHA256 = "a100d60c3fd46452060778bcb6931c290382a3a83080717ee4e717eebcda0b45"; // 1.0.1.11
 const VALID_LOADERS = ["dbghelp.dll", "winhttp.dll", "winmm.dll"];
 const MOD_FOLDER = "BureauMods";
 const EVERLIGHT_CFG = "[security]\r\nroot_loading = true\r\nlua_scripting = false\r\nthird_party_modules = false\r\n";
-const MISMATCH_ERROR = "Silver Palace was updated. Mods stay off until Everlight supports the new version; Standard Launch plays without them.";
 const CLEANED = "Mod session over. The game folder is stock again.";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function sha256Stream(file) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash("sha256");
-    fs.createReadStream(file)
-      .on("error", reject)
-      .on("data", (chunk) => hash.update(chunk))
-      .on("end", () => resolve(hash.digest("hex")));
-  });
-}
 
 function copyVerified(src, dst, sha256) {
   fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
@@ -99,17 +88,27 @@ async function defaultDownload(url) {
 
 /** The Silver Palace launcher: <install>\Launcher.exe next to the "Silver Palace" folder. */
 function isLauncher(file) {
-  if (!file || !path.isAbsolute(file) || !/^(Launcher|SilverPalaceLauncherGlobal)\.exe$/i.test(path.basename(file))) return false;
+  if (!file || !path.isAbsolute(file) || !/^(Launcher|SilverPalaceLauncher(?:Global|CN))\.exe$/i.test(path.basename(file))) return false;
   try { return fs.statSync(file).isFile(); } catch { return false; }
 }
 
 function findLauncher(gameDir) {
   const parent = path.dirname(gameDir || ".");
-  for (const name of ["Launcher.exe", "SilverPalaceLauncherGlobal.exe"]) {
-    const p = path.join(parent, name);
-    if (gameDir && isLauncher(p)) return p;
+  const dirs = [parent];
+  if (path.basename(parent).toLowerCase() === "silverpalacegames") {
+    dirs.unshift(path.resolve(parent, "..", "..", "SilverPalaceLauncherCN"));
+  } else if (path.basename(parent).toLowerCase() !== "silverpalacelauncherglobal") {
+    dirs.push(path.join(parent, "SilverPalaceLauncherCN"));
   }
-  return path.join(parent, "Launcher.exe");
+  for (const dir of dirs) {
+    const names = ["Launcher.exe", "SilverPalaceLauncherCN.exe"];
+    if (!isCN(dir + path.sep)) names.push("SilverPalaceLauncherGlobal.exe");
+    for (const name of names) {
+      const file = path.join(dir, name);
+      if (gameDir && isLauncher(file)) return file;
+    }
+  }
+  return path.join(dirs[0], "Launcher.exe");
 }
 
 class ModSession {
@@ -126,7 +125,6 @@ class ModSession {
     this.checkLauncherRunning = opts.checkLauncherRunning || defaultCheckLauncherRunning;
     this.spawnLauncher = opts.spawnLauncher || defaultSpawnLauncher;
     this.download = opts.download || defaultDownload;
-    this.trustedExe = opts.trustedExe || SEED_TRUSTED_EXE_SHA256;
     this.spawnCleanupWaiter = opts.spawnCleanupWaiter || ((args) => defaultSpawnWaiter(opts.cleanupScript, args));
     this.onChange = opts.onChange || (() => {});
     this.onNotice = opts.onNotice || (() => {});
@@ -135,7 +133,6 @@ class ModSession {
     this.retryDelayMs = opts.retryDelayMs ?? 1000;
     this.loaderDll = VALID_LOADERS.includes(opts.loaderDll) ? opts.loaderDll : VALID_LOADERS[0];
     this.phase = "idle"; // idle | downloading | waiting_launcher | active_modded | cleaning
-    this.mismatch = null;
     this.chksumMismatch = false;
     this.lastError = "";
     this.message = "";
@@ -151,7 +148,12 @@ class ModSession {
   get everlightDir() { return path.join(this.binDir, "Everlight"); }
   get modsDir() { return path.join(this.gameDir, "SilverPalace", "Content", "Paks", MOD_FOLDER); }
   get launcherExe() {
-    return isLauncher(this.opts.launcherExe) ? this.opts.launcherExe : findLauncher(this.gameDir);
+    const saved = this.opts.launcherExe;
+    const local = findLauncher(this.gameDir);
+    if (!isLauncher(saved)) return local;
+    // Avoid launching the other region after switching installations.
+    if ((isLauncher(local) || isCN(local)) && isCN(saved) !== isCN(local)) return local;
+    return saved;
   }
 
   _loadState() {
@@ -222,14 +224,15 @@ class ModSession {
 
   getState() {
     const st = this._loadState();
+    const launcher = this.launcherExe;
     return {
       phase: this.phase,
-      launcherExe: isLauncher(this.launcherExe) ? this.launcherExe : "",
+      launcherExe: isLauncher(launcher) ? launcher : "",
+      cnClient: isCN(launcher),
       loaderDll: this.loaderDll,
       everlight: { ready: this._payloadReady(), source: this.pin.source, commit: this.pin.commit },
       loadedModIds: st.active ? st.loadedModIds || [] : [],
       stale: this.phase === "idle" && this._isStale(st),
-      exeMismatch: !!this.mismatch,
       chksumMismatch: this.chksumMismatch,
       lastError: this.lastError,
       message: this.message,
@@ -274,17 +277,6 @@ class ModSession {
 
     const conflict = "Aurora’s loader or another wrapper is installed. Start from Aurora, use Standard Launch, or enable I use Aurora Launcher in Settings.";
     if (this._foreignLoader()) return this._fail(conflict);
-    let currentExeHash;
-    try {
-      currentExeHash = await sha256Stream(this.exePath);
-    } catch (e) {
-      return this._fail(`Cannot read ${path.basename(this.exePath)} (${e.message})`);
-    }
-    if (currentExeHash !== this.trustedExe) {
-      this.mismatch = { currentExeHash };
-      return this._fail(MISMATCH_ERROR, { exeMismatch: true });
-    }
-    this.mismatch = null;
     await this._ensurePayload();
 
     const wrapperSrc = path.join(this.everlightCache, "Wrappers", loaderDll);
@@ -358,7 +350,6 @@ class ModSession {
         const cleaned = await this._cleanup();
         if (!cleaned.ok) return cleaned;
       }
-      this.mismatch = null;
       return this._spawn();
     });
   }
@@ -541,4 +532,4 @@ class ModSession {
   }
 }
 
-module.exports = { isLauncher, ModSession, EVERLIGHT, SEED_TRUSTED_EXE_SHA256, VALID_LOADERS, bureauSig, CLEANED };
+module.exports = { isLauncher, ModSession, EVERLIGHT, VALID_LOADERS, bureauSig, CLEANED };

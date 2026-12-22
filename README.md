@@ -84,8 +84,7 @@ That's all. Turn **Settings → Start with Windows** on if you want the shortcut
   matches. While the game runs, it patches the game's startup pak check so the `BureauMods` folder stays loaded. It is
   under Aurora's own license; credit for the loader and the approach goes to the Aurora team.
 - **When the game closes**, the Bureau removes the mods, Everlight and the wrapper DLL (only files that are byte-for-byte
-  its own). If the Bureau was closed first, a small background script does it. Before every Play it checks the game's exe;
-  after a game update, mods wait for an Everlight that supports it, and Standard Launch still works.
+  its own). If the Bureau was closed first, a small background script does it.
 - Live mods read a small flag file in the game's `Saved\Bureau` folder, which is how they switch instantly in a session.
 - The **script mods** each replace one function in one of the game's Lua scripts; every other byte of the script stays
   the game's own. Their sources are in [`builder/`](builder/).
@@ -123,7 +122,7 @@ is no guarantee. If you want to stay careful, use **Standard Launch** and the ou
 <details>
 <summary><b>The game was updated and something looks wrong.</b></summary>
 
-When the game's exe changes, Play with mods stops and says so: Everlight has to be updated for the new game first. Use
+After a game update, Everlight may have to be updated for the new game first. Use
 **Standard Launch** meanwhile and check the [releases](https://github.com/MurasakiYou/silver-palace-bureau/releases); the
 Bureau also tells you when one is out. If a mod looks wrong after a game update, switch it off for the next session.
 </details>
@@ -164,8 +163,10 @@ start with `pakchunk0-` and end in `_99_P` in `Content\Paks`; 1.2 removes those 
 <details>
 <summary><b>Does it work with the Chinese (mainland) client, the Epic/Steam version, consoles or mobile?</b></summary>
 
-It is built and tested for the global PC client from the official launcher. Other PC versions may work if their files match;
-choose the game folder by hand and tell me in an issue. Consoles and mobile are not supported.
+For mainland China, select `SilverPalaceLauncherCN` in Settings. When both copies exist, the Bureau prefers
+`Silver Palace\SilverPalaceGames\Silver Palace`. Standard Launch stays the default. Choose a mod to show **Play with Everlight**.
+The CN session flow has been tested with simulated files only. Everlight and individual mods are unverified in the CN game.
+The global PC client is the tested version. Epic and Steam are unverified. Consoles and mobile are unsupported.
 </details>
 
 ## Reporting problems

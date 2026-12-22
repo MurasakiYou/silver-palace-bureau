@@ -80,7 +80,6 @@
   任一文件 SHA-256 不符就拒绝使用。游戏运行时，它修改游戏启动时的 pak 检查，让 `BureauMods` 文件夹保持加载。它遵循 Aurora 自己的许可协议，
   加载器和方法的功劳归 Aurora 团队。
 - **游戏关闭时**，事务局删除模组、Everlight 和包装 DLL（只删与自己文件逐字节一致的）。如果事务局先被关闭，会由一个后台小脚本完成。
-  每次启动前它都会检查游戏 exe；游戏更新后，模组要等 Everlight 支持新版本，标准启动照常可用。
 - 即时开关的模组读取游戏 `Saved\Bureau` 目录中的一个小标记文件，所以在游戏中可以立即切换。
 - **脚本类模组**只替换游戏某个 Lua 脚本里的一个函数，脚本的其余部分保持原样。源码在 [`builder/`](builder/)。
 - **咖啡工坊机器人**读取屏幕画面，像玩家一样发送普通的鼠标点击和按键，不读写游戏内存。详见[它的玩法](docs/coffeehouse-notes.md)。
@@ -112,7 +111,7 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 <details>
 <summary><b>游戏更新后出现异常。</b></summary>
 
-游戏 exe 变化后，带模组启动会停止并给出提示：需要先等 Everlight 支持新版本。期间请用 **标准启动**，并到
+游戏更新后，Everlight 可能需要先支持新版本。期间请用 **标准启动**，并到
 [发布页](https://github.com/MurasakiYou/silver-palace-bureau/releases) 查看更新；事务局有新版本时也会提醒你。若某个模组更新后显示异常，下次游戏前把它关掉即可。
 </details>
 
@@ -149,8 +148,9 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 <details>
 <summary><b>支持国服、Epic/Steam 版、主机或手机吗？</b></summary>
 
-目前针对官方启动器安装的国际服 PC 客户端构建和测试。其他 PC 版本如果文件一致可能也能用：请手动选择游戏目录，并在 issue 中告诉我结果。
-主机和手机不支持。
+国服请在设置中选择 `SilverPalaceLauncherCN` 目录。新旧客户端并存时，优先使用 `Silver Palace\SilverPalaceGames\Silver Palace`。
+默认使用 **标准启动**，勾选模组后会出现 **带模组启动**。国服启动和清理流程仅用模拟文件验证过，Everlight 和各模组的国服实机兼容性仍待验证。
+已实测的是国际服 PC 客户端。Epic 和 Steam 版尚未验证，主机和手机不支持。
 </details>
 
 ## 反馈问题

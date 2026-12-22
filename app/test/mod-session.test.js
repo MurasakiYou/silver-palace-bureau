@@ -49,7 +49,6 @@ function setup() {
   const nm = new NativeMods(modsDir, () => {}, { gameDir, stateDir, checkGameRunning: async () => env.game });
   const ms = new ModSession(stateDir, nm, () => {}, {
     everlight: PIN,
-    trustedExe: sha("exe 1.0.1.11"),
     download: async (url) => { env.downloads++; return Buffer.from(FAKE[url.split("/Bin/sp/")[1]]); },
     checkGameRunning: async () => env.game,
     checkLauncherRunning: async () => env.launcher,
@@ -102,17 +101,6 @@ test("a download that fails its hash check keeps nothing and touches no game fil
   assert.equal(res.ok, false);
   assert.match(res.error, /failed its check/);
   assert.deepEqual([listFiles(gameDir), env.spawned.length, ms.getState().everlight.ready, ms.phase], [stock, 0, false, "idle"]);
-});
-
-test("an updated game exe blocks the modded launch; Standard Launch still works", async () => {
-  const { gameDir, bin, env, nm, ms, stock } = setup();
-  write(path.join(bin, "SilverPalaceClient-Win64-Shipping.exe"), "exe 1.0.1.12");
-  await nm.setDesired("chestMarkers", true);
-  const res = await ms.launchModded();
-  assert.deepEqual([res.ok, res.exeMismatch, ms.getState().exeMismatch, env.downloads], [false, true, true, 0]);
-  assert.deepEqual(listFiles(gameDir), stock);
-  assert.ok((await ms.launchVanilla()).ok);
-  assert.deepEqual([env.spawned.length, ms.getState().exeMismatch], [1, false]);
 });
 
 test("no chosen mods starts the standard game and deploys nothing", async () => {
@@ -323,3 +311,43 @@ test("Aurora upgrades a previous build and removes all three files on opt-out", 
   await nm.getState();
   assert.deepEqual(fs.readdirSync(dir), []);
 });
+
+for (const name of ["Launcher.exe", "SilverPalaceLauncherCN.exe"]) {
+  test(`CN ${name}: prefer the active game, keep standard launch clean and restore after Everlight`, async (t) => {
+    const { normalize } = require("../src/main/game-dir");
+    const { root, gameDir, env, nm, ms, stock } = setup();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const launcher = path.join(root, "SilverPalaceLauncherCN", name);
+    const old = path.join(root, "Silver Palace");
+    const active = path.join(old, "SilverPalaceGames", "Silver Palace");
+    write(launcher, "CN");
+    fs.cpSync(gameDir, old, { recursive: true });
+    fs.cpSync(gameDir, active, { recursive: true });
+    ms.opts.launcherExe = ms.launcherExe;
+    for (const dir of [path.dirname(launcher), old, path.dirname(active), active]) {
+      assert.equal(normalize(dir), active);
+    }
+    nm.setGameDir(active);
+    assert.equal(ms.getState().cnClient, true);
+    assert.equal(ms.launcherExe, launcher);
+    await nm.setDesired("chestMarkers", true);
+    const original = listFiles(old);
+    assert.ok((await ms.launchVanilla()).ok);
+    assert.equal(env.downloads, 0);
+    assert.deepEqual(listFiles(old), original);
+    assert.ok((await ms.launchModded()).ok);
+    assert.deepEqual(env.spawned, [launcher, launcher]);
+    assert.ok(fs.existsSync(path.join(active, "SilverPalace", "Content", "Paks", "BureauMods", "m.pak")));
+    assert.ok(fs.existsSync(path.join(ms.everlightDir, "Everlight.asi")));
+    assert.equal(fs.existsSync(path.join(old, "dbghelp.dll")), false);
+    env.game = true;
+    await ms._tick();
+    env.game = false;
+    await ms._tick();
+    assert.deepEqual(listFiles(old), original);
+    assert.deepEqual(listFiles(gameDir), stock);
+    ms.opts.launcherExe = launcher;
+    nm.setGameDir(gameDir);
+    assert.equal(ms.getState().cnClient, false);
+  });
+}

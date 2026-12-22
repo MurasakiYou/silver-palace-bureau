@@ -5,10 +5,10 @@ const api = window.bureau || null;
 let hostSettings = { hotkey: "Alt+D", closeWithGame: true, activeTab: "interface", language: "", checkUpdates: true };
 let nativeState = {
   gameRunning: false, gameFound: true, gameDir: "", gameVersion: "", builtFor: "", sessionActive: false, stagedCount: 0, lastError: "",
-  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "safeCode", "muninHair", "muninCurl"]
+  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "muninHair", "muninCurl"]
     .map((id) => [id, { available: true, staged: id === "nativeSubtitles", desired: id === "nativeSubtitles", activeInSession: false }])),
 };
-let sessionState = { phase: "idle", stale: false, exeMismatch: false, chksumMismatch: false, lastError: "", message: "", loadedModIds: [],
+let sessionState = { phase: "idle", stale: false, chksumMismatch: false, lastError: "", message: "", loadedModIds: [],
   loaderDll: "dbghelp.dll", everlight: { ready: false } };
 let sessionBusy = false;
 let gameUp = false;
@@ -361,13 +361,13 @@ hilbertBtn.addEventListener("click", async () => {
 for (const key of HILBERT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
 
 // ---------- gameplay: map legend (which marker kinds show; live while playing) ----------
-async function renderMarkerLegend(load = () => api.markerLegend()) {
+async function renderMarkerLegend() {
   const container = $("markerGroups");
   const status = $("markerError");
   const inputs = [];
   const updateCount = () => { $("markerCount").textContent = inputs.filter((i) => i.checked).length + " / " + inputs.length; };
   try {
-    for (const { title, rows } of await load()) {
+    for (const { title, rows } of await api.markerLegend()) {
       const heading = document.createElement("h4");
       heading.textContent = t(title);
       container.append(heading);
@@ -609,7 +609,8 @@ function syncSession() {
   const n = Object.values(nativeState.mods || {}).filter((m) => m.staged).length;
   const modded = s.phase === "active_modded" || s.phase === "waiting_launcher";
   const running = s.phase === "active_modded" || (gameUp && s.phase === "idle");
-  let label = "", alt = s.stale ? "clean" : n ? "vanilla" : "", busy = sessionBusy;
+  const cn = s.cnClient && !nativeState.auroraMode;
+  let label = "", alt = s.stale ? "clean" : n ? (cn ? "modded" : "vanilla") : "", busy = sessionBusy;
   if (s.phase === "downloading") [label, alt, busy] = [t("Downloading Everlight…"), "", true];
   else if (s.phase === "waiting_launcher") [label, alt, busy] = [t("Waiting for the launcher…"), "cancel", true];
   else if (running) [label, alt, busy] = [t("Silver Palace is running"), "", true];
@@ -622,10 +623,10 @@ function syncSession() {
   $("auroraMode").disabled = s.phase !== "idle" || sessionBusy;
   $("everlightLoader").disabled = !!nativeState.auroraMode;
   if (!nativeState.gameFound) busy = true;
-  btnPlay.textContent = label || t("Play Silver Palace");
+  btnPlay.textContent = label || t(cn ? "Standard Launch" : "Play Silver Palace");
   if (!label) {
     const sub = document.createElement("span");
-    sub.textContent = n ? `${nMods(n)} · ${t("this session only")}` : t("Standard game");
+    sub.textContent = n && !cn ? `${nMods(n)} · ${t("this session only")}` : t("Standard game");
     btnPlay.append(sub);
   }
   btnPlay.disabled = busy || nativeState.auroraMode;
@@ -637,19 +638,18 @@ function syncSession() {
   strip.classList.toggle("enhanced", s.phase === "active_modded");
   btnPlay.closest(".launch-row").hidden = !strip.hidden;
   btnAlt.hidden = !alt;
-  btnAlt.textContent = { vanilla: t("Standard Launch"), cancel: t("Cancel launch"), clean: t("Restore game folder") }[alt] || "";
+  btnAlt.textContent = { modded: t("Play with Everlight"), vanilla: t("Standard Launch"), cancel: t("Cancel launch"), clean: t("Restore game folder") }[alt] || "";
   btnAlt.dataset.action = alt;
   btnAlt.disabled = sessionBusy || (alt !== "cancel" && busy);
-  $("exeBanner").hidden = !s.exeMismatch;
 
   const note = $("launchNote");
   note.className = s.lastError ? "native-note err" : "native-note";
   note.textContent = nativeState.auroraMode || nativeState.auroraPending
     ? t(nativeState.lastError || (nativeState.auroraPending ? "AuroraMods will update when Silver Palace closes." : "Start Silver Palace from Aurora Launcher."))
-    : s.exeMismatch ? "" : s.lastError ? t(s.lastError)
+    : s.lastError ? t(s.lastError)
     : s.phase === "waiting_launcher" ? t("Click Start Game in the Silver Palace launcher. The mods load for this session; the game folder is restored when the game closes.")
     : s.stale ? t("Mod files from the last session are still in the game folder. Restore it before you play.")
-    : s.message ? t(s.message) : "";
+    : cn && alt === "modded" ? t("CN · Everlight compatibility is unverified.") : s.message ? t(s.message) : "";
   $("everlightLoader").value = s.loaderDll;
   $("loaderStatus").textContent = nativeState.auroraMode ? t("Start Silver Palace from Aurora Launcher.") : (s.everlight?.ready ? t("Everlight is downloaded.") : t("Everlight downloads on the first Play with mods."))
     + (s.chksumMismatch ? " " + t("Everlight reported a checksum mismatch in this session.") : "");
@@ -657,14 +657,15 @@ function syncSession() {
   const folder = $("folder");
   folder.textContent = !nativeState.gameFound ? t("Silver Palace not found") : s.phase === "waiting_launcher" ? t("Waiting for the launcher")
     : modded ? t("Mods loaded") : s.phase === "cleaning" ? t("Restoring the game folder") : s.stale ? t("Restore needed")
-    : s.exeMismatch ? t("Game updated") : t("Game folder stock");
-  folder.classList.toggle("attention", !nativeState.gameFound || !!(s.stale || s.exeMismatch || s.lastError));
+    : t("Game folder stock");
+  folder.classList.toggle("attention", !nativeState.gameFound || !!(s.stale || s.lastError));
   $("version").textContent = nativeState.gameVersion || "";
   $("version").hidden = !nativeState.gameVersion;
   $("loadoutTitle").textContent = t(modded ? "Mods in this session" : "Mods for the next session");
   renderChips(modded ? s.loadedModIds : Object.keys(nativeState.mods || {}).filter((id) => nativeState.mods[id].staged));
   $("footPatch").textContent = modded ? `${nMods(s.loadedModIds.length)} ${t("loaded")}` : s.stale ? t("Restore needed")
     : n ? `${nMods(n)} ${t("ready for Play")}` : t("Stock game files");
+  if (window.cnView?.sync(s, LANG, nativeState, modded, !!label, switchView)) chipKey = "";
 }
 
 async function sessionAction(fn) {
@@ -682,9 +683,9 @@ async function sessionAction(fn) {
   }
 }
 
-btnPlay.addEventListener("click", () => sessionAction(() => api.launchModded()));
+btnPlay.addEventListener("click", () => sessionAction(() => sessionState.cnClient ? api.launchVanilla() : api.launchModded()));
 btnAlt.addEventListener("click", () => sessionAction(() =>
-  btnAlt.dataset.action === "vanilla" ? api.launchVanilla() : api.cleanSession()));
+  btnAlt.dataset.action === "modded" ? api.launchModded() : btnAlt.dataset.action === "vanilla" ? api.launchVanilla() : api.cleanSession()));
 $("auroraMode").addEventListener("change", async (e) => {
   if (api) await api.saveSettings({ auroraMode: e.target.checked });
 });

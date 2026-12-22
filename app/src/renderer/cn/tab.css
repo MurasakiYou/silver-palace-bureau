@@ -1,0 +1,25 @@
+#cnPanel{display:none}
+body.cnActive #cnPanel{display:block;padding-top:14px}
+#cnEnter{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:7px;min-height:96px;width:100%;padding:12px 17px;border:1px solid #cbad729e;color:var(--paper);border-radius:4px;background:linear-gradient(90deg,#0b1e2dfc,#0b2032d9 46%,#14293d45 100%),url("banner.webp") 50% 50% / cover}
+#cnEnter:hover{border-color:var(--gold)}
+#cnEnter .cnHead{display:flex;align-items:center;gap:12px;font-size:19px;color:#f4d898;font-weight:600;letter-spacing:.04em}
+#cnSignal{background:#132939ed;letter-spacing:0;font-size:11px}
+#cnCount{font-size:12px;color:var(--dim)}
+#cnKey{position:absolute;right:14px;bottom:15px;padding:4px 9px;border:1px solid #efdbb272;border-radius:3px;background:#0d1c29e8;color:var(--gold);font-size:12px;font-weight:500}
+#cnKey::after{content:"　↗"}
+.cnJump{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px}
+.cnJump button.flat{padding:8px 6px;font-size:13px}
+#cnKeys,#cnLensNote{display:block;margin:8px 0 3px;font-size:12px;line-height:1.6;color:var(--dim)}
+#cnSub{display:flex;align-items:center;justify-content:space-between;margin:12px 0 8px}
+#cnSub b,#cnCamera b{font-size:14px;color:var(--gold);font-weight:500}
+#cnAlign{margin-left:auto;margin-right:8px}#cnSide,#cnAlign{font-size:12px;padding:5px 8px}
+#cnKinds{display:flex;gap:6px;flex-wrap:wrap}
+#cnKinds button{background:#132330;border:1px solid #9faeae55;padding:6px 10px;border-radius:3px;font-size:12px;color:var(--dim)}
+#cnKinds button.active{color:#fde7b2;border-color:#dcb97787;background:#cfaa681e}
+#cnKinds button:hover{border-color:var(--gold)}
+#cnCamera{margin:15px 0 5px;padding-top:11px;border-top:1px solid var(--line)}
+#cnCamera .native-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#cnCamera .pill{font-size:11px;letter-spacing:0}
+#cnCamera .native-copy{min-width:0}
+@media(max-width:470px){#cnEnter .cnHead{font-size:16px}#cnKey{font-size:11px;bottom:9px;right:8px}}
+
