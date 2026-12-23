@@ -130,9 +130,9 @@ const ZH = {
   "Could not start Scarlet Gambit (Windows permission prompt declined?)": "无法启动红藤秘弈（是否拒绝了 Windows 权限提示？）",
   "Coffeehouse": "咖啡工坊",
   "Peak Service bot": "峰值营业自动游玩",
-  "Start anywhere in the open world to travel to the Coffeehouse and play Peak Service. Supports Simplified Chinese and English at 16:9 (including 2560×1440). Claims rewards down to your Free Time floor. Move the mouse to pause; it goes on 5 seconds after you let go.":
-    "在大世界任意位置启动，自动前往咖啡工坊并进行「峰值营业」。支持简体中文和英文，适用 16:9（含 2560×1440）。自动领奖至空闲行程下限，移动鼠标会暂停，松开 5 秒后继续。",
-  "Paused: let go of the mouse for 5 seconds with the game in front": "已暂停：请让游戏保持在最前，并松开鼠标 5 秒",
+  "Start anywhere in the open world to travel to the Coffeehouse and play Peak Service. Supports Simplified Chinese and English at 16:9 (including 2560×1440). Claims rewards down to your Free Time floor. Move the mouse to pause; it goes on 2 seconds after you let go.":
+    "在大世界任意位置启动，自动前往咖啡工坊并进行「峰值营业」。支持简体中文和英文，适用 16:9（含 2560×1440）。自动领奖至空闲行程下限，移动鼠标会暂停，松开 2 秒后继续。",
+  "Paused: let go of the mouse for 2 seconds with the game in front": "已暂停：请让游戏保持在最前，并松开鼠标 2 秒",
   "Silver Palace window not found": "未找到白银之城窗口",
   "Could not start the bot (Windows permission prompt declined?)": "无法启动（是否拒绝了 Windows 权限提示？）",
   "Running.": "运行中",

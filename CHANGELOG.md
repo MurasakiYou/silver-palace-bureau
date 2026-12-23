@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1 · 2026-12-23
+
+- **Coffeehouse** brings the game forward as soon as you press Start. Move the mouse to pause. Play resumes after 2 seconds without mouse movement while the game is in front.
+- The bot explains pauses and startup problems in English and Simplified Chinese.
+
 ## 1.5.0 · 2026-12-22
 
 - **Scarlet Gambit level clearer (beta)**: plays every level you haven't cleared, deck by deck, and tries again after a

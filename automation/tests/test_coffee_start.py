@@ -28,6 +28,21 @@ class Start(unittest.TestCase):
     def test_takes_the_front_right_after_start(self):
         self.assertEqual(self.start(1, (1920, 1080))[:2], (True, True))
 
+    def test_mouse_pause_runs_from_last_movement(self):
+        with mock.patch.object(coffee, "time") as clock, mock.patch.object(coffee, "cursor") as cursor, \
+                mock.patch.object(coffee.window, "is_foreground", return_value=True) as front:
+            clock.monotonic.return_value = 100.0
+            cursor.return_value = (0, 0)
+            bot = coffee.Bot(mock.Mock(hwnd=1), None, 0, 0.02)
+            self.assertFalse(bot.user_busy())
+            for t, x, paused in [(100.1, 1, False), (100.2, 2, True), (101.5, 3, True),
+                                 (103.499, 3, True), (103.5, 3, False)]:
+                clock.monotonic.return_value = t
+                cursor.return_value = (x, 0)
+                self.assertEqual(bot.user_busy(), paused, t)
+            front.return_value = False
+            self.assertTrue(bot.user_busy())
+
     def test_refusals_reach_the_log(self):
         self.assertIn("exit: Silver Palace window not found", self.start(0, (0, 0))[2])
         self.assertIn("exit: Set the game to a 16:9", self.start(1, (1920, 1200))[2])

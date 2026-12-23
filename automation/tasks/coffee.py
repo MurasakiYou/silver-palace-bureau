@@ -216,7 +216,7 @@ class Yield(Exception):
     """The user moved the mouse or left the game: stop acting until they are idle again."""
 
 
-IDLE_S = 5.0  # seconds without the user touching the mouse before the bot acts
+IDLE_S = 2.0  # quiet time after detected mouse activity
 
 
 def cursor():
@@ -379,7 +379,7 @@ class Bot:
         pos = cursor()
         if pos != self.cursor:
             now = time.monotonic()
-            if now - self.moved_at < 1.0:
+            if now - self.moved_at < 1.0 or now - self.user_at < IDLE_S:
                 self.user_at = now
             self.cursor, self.moved_at = pos, now
         return time.monotonic() - self.user_at < IDLE_S or not window.is_foreground(self.ctx.hwnd)
@@ -423,7 +423,7 @@ class Bot:
         self.ctx = ctx  # runner's ctx carries the live hwnd for clicks
         if not ctx.dry_run and self.user_busy():
             if not self.paused:
-                log.info("Paused: let go of the mouse for 5 seconds with the game in front")  # IDLE_S; translated in the Bureau
+                log.info("Paused: let go of the mouse for %g seconds with the game in front", IDLE_S)
             self.paused = True
             return
         if self.paused:
@@ -940,8 +940,8 @@ def main(argv=None):
                         handlers=[logging.StreamHandler(), logging.FileHandler(LOG_DIR / "bot.log", encoding="utf-8")])
     if args.build_templates:
         return build_templates(*args.build_templates[:2])
-    load_templates()
     if args.replay:
+        load_templates()
         return replay(args.replay)
     hwnd = window.find_game_window()
     if not hwnd:
@@ -950,9 +950,12 @@ def main(argv=None):
     if h < 1 or abs(w / h - 16 / 9) > 0.01:
         log.info("game window is %dx%d", w, h)
         refuse("Set the game to a 16:9 window or full screen")
-    if not args.dry_run and not window.focus(hwnd):  # you pressed Start: do not wait behind the Bureau
-        log.warning("could not bring the game to the front")
+    # Request focus immediately and retry once after loading if Windows denied activation.
+    focused = args.dry_run or window.focus(hwnd)
+    load_templates()
     if not args.dry_run:
+        if not focused and not window.is_foreground(hwnd) and not window.focus(hwnd):
+            log.warning("could not bring the game to the front")
         def refocus():  # a routine started while you were busy takes over once you have left the PC alone
             while True:
                 time.sleep(5)
