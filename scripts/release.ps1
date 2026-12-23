@@ -22,16 +22,16 @@ $dist = Join-Path $repo 'build\dist'
 Remove-Item $res, $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $res, $dist | Out-Null
 
-# 1. helper.exe: the Coffeehouse bot, Combat Assist, Hilbert's Hotel (one folder, so antivirus
+# 1. helper.exe: the Coffeehouse bot, Combat Assist, Hilbert's Hotel, Scarlet Gambit (one folder, so antivirus
 #    has less to complain about than a self-extracting exe). assets\ holds what is cut from the game and not kept in
-#    git: assets\combat\{rmb,shift,hud_casual,bg01,bg02}.png (docs/building.md).
-foreach ($f in 'combat\rmb.png', 'combat\shift.png', 'combat\hud_casual.png', 'combat\hud_lockon.png', 'combat\xbox_lt.png', 'combat\ps_lt.png') {
+#    git: assets\combat\{rmb,shift,hud_casual,bg01,bg02}.png, assets\gambit (docs/building.md).
+foreach ($f in 'combat\rmb.png', 'combat\shift.png', 'combat\hud_casual.png', 'combat\hud_lockon.png', 'combat\xbox_lt.png', 'combat\ps_lt.png', 'gambit\rules.json') {
   if (-not (Test-Path "$repo\assets\$f")) { throw "assets\$f is missing (docs/building.md)" }
 }
 & .venv\Scripts\python.exe -c "from rapidocr import RapidOCR; RapidOCR()"  # fetches the OCR models before bundling
 if ($LASTEXITCODE) { throw 'RapidOCR failed' }
 & .venv\Scripts\pyinstaller.exe --noconfirm --clean --log-level WARN --onedir --name helper `
-  --paths $repo --add-data "$repo\automation\templates;templates" --add-data "$repo\assets;assets" `
+  --paths $repo --add-data "$repo\automation\templates;templates" --add-data "$repo\assets;assets" --add-data "$repo\automation\gambit\*.lua;automation\gambit" `
   --add-data "$repo\app\src\main\notify_toast.ps1;app\src\main" `
   --add-data "$repo\app\src\renderer\assets\tray.png;app\src\renderer\assets" --collect-data rapidocr `
   --distpath build\pyi\dist --workpath build\pyi\work --specpath build\pyi scripts\helper_entry.py
@@ -40,8 +40,8 @@ Move-Item build\pyi\dist\helper (Join-Path $res 'bot')
 
 # 2. mods: every <mod>\build (or <pack>\<variant>\build) the builders left in build\mods
 $mods = Join-Path $res 'mods'
-Get-ChildItem build\mods -Recurse -Filter SHA256SUMS.json |
-  Where-Object { $_.Directory.Name -eq 'build' -and $_.FullName -notmatch '\\tmp' } | ForEach-Object {
+Get-ChildItem build\mods -Directory | ForEach-Object { $_; Get-ChildItem $_ -Directory | Where-Object Name -notlike 'tmp*' } |
+  ForEach-Object { Join-Path $_.FullName 'build\SHA256SUMS.json' } | Where-Object { Test-Path $_ } | Get-Item | ForEach-Object {
     $rel = $_.Directory.FullName.Substring((Resolve-Path build\mods).Path.Length + 1)
     $to = Join-Path $mods $rel
     New-Item -ItemType Directory -Force $to | Out-Null

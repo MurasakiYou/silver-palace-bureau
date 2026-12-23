@@ -10,12 +10,13 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(__dirname, "../app/src/renderer/index.html"));
   await run('setLanguage("zh"); switchView("automation"); document.querySelectorAll("#view-automation details").forEach(d => d.open = true)');
   await wait(850); // Let the entry transforms finish before focusing the checkboxes.
-  for (const id of ["hilbertSpendVitality", "coffeeDaily", "coffeeFloor"]) {
+  for (const id of ["hilbertSpendVitality", "gambitClaim", "coffeeDaily", "coffeeFloor"]) {
     const [x, y] = await run(`(() => {
       const input = document.getElementById("${id}");
       input.disabled = false;
-      document.querySelector("main").scrollTop = 630;
-      const row = input.closest("label").getBoundingClientRect();
+      const main = document.querySelector("main"), label = input.closest("label");
+      main.scrollTop += label.getBoundingClientRect().top - 400;
+      const row = label.getBoundingClientRect();
       return [Math.round(row.right - 25), Math.round(row.y + row.height / 2)];
     })()`);
     for (const type of ["mouseDown", "mouseUp"]) win.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });

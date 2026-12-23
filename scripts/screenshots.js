@@ -31,9 +31,11 @@ const DEMO = (lang) => `(() => {
   updateGameStatus({ gameFound: true, bounds: { width: 2560, height: 1440 } });
   coffeeState = { available: true, running: true, stopping: false, last: "12:41:07 I claimed: Free Time now 142 (expected 142)" };
   combatState = { available: true, running: true, stopping: false, phase: "fighting", desired: true, hilbertRunning: false, gameRunning: true, parries: 14, dodges: 3 };
+  gambitState = { available: true, running: true, stopping: false, phase: "playing", detail: "Round 7/12: 4210/6000", level: 105, wins: 4, losses: 0 };
   hilbertState = { available: true, running: false, phase: "complete", roomsCleared: 12, cardsPicked: 11, itemsBought: 6, vouchers: 40, progress: "12/12" };
   syncCombat();
   syncHilbert();
+  syncGambit();
   syncCoffee();
 })()`;
 

@@ -14,6 +14,7 @@ const { findGameDir, normalize } = require("./game-dir");
 const coffeeBot = require("./coffee-bot");
 const combatBot = require("./combat-bot");
 const hilbertBot = require("./hilbert-bot");
+const gambitBot = require("./gambit-bot");
 const { createBgMute, gameFocused } = require("./bg-mute");
 
 const REPO = "MurasakiYou/silver-palace-bureau";
@@ -62,6 +63,7 @@ let sessionNotice = ""; // shown in the exit toast instead of a toast of its own
 let coffee = null;
 let combat = null;
 let hilbert = null;
+let gambit = null;
 let bgMute = null;
 let win = null;
 let ownHwnd = 0;
@@ -235,6 +237,7 @@ async function watchGame() {
     coffee.stop(); // nothing left to play
     combat.stop();
     hilbert.stop();
+    gambit.stop();
     syncMute();
 
     if (modSession.phase !== "idle") { gameGoneAt = 0; return; } // the session restores the game folder first
@@ -305,7 +308,7 @@ async function applyUpdate() {
   if (updating || !update.file || !app.isPackaged || quitting) return;
   updating = true;
   const busy = async () => await nativeMods.checkGameRunning() || modSession.phase !== "idle" ||
-    coffee.state().running || combat.state().running || hilbert.busy() || quitting;
+    coffee.state().running || combat.state().running || hilbert.busy() || gambit.busy() || quitting;
   try {
     if (await busy()) return showUpdate({ phase:"busy" });
     showUpdate({ phase:"download", percent:0 });
@@ -635,8 +638,11 @@ function wireIpc() {
     return hilbert.start({ avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout, autoShop: s.hilbertAutoShop, spendVitality: s.hilbertSpendVitality === true });
   });
   ipcMain.handle("hilbert:stop", () => hilbert.stop());
+  ipcMain.handle("gambit:get", () => gambit.state());
+  ipcMain.handle("gambit:start", () => gambit.start({ claim: settings.data.gambitClaim }));
+  ipcMain.handle("gambit:stop", () => gambit.stop());
   ipcMain.handle("bureau:open-log", (_e, which) => {
-    const dirs = { coffee: coffee.state().logDir, combat: combat.state().logDir, hilbert: hilbert.state().logDir };
+    const dirs = { coffee: coffee.state().logDir, combat: combat.state().logDir, hilbert: hilbert.state().logDir, gambit: gambit.state().logDir };
     if (dirs[which]) { fs.mkdirSync(dirs[which], { recursive: true }); return shell.openPath(dirs[which]); }
   });
   ipcMain.on("bureau:quit", () => { quitting = true; app.quit(); });
@@ -654,6 +660,7 @@ app.whenReady().then(async () => {
   coffee = coffeeBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   combat = combatBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   hilbert = hilbertBot(path.join(RESOURCES, "bot"), USER_DIR, log);
+  gambit = gambitBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   bgMute = createBgMute(__dirname, log, {
     onChange: (st) => { if (alive()) win.webContents.send("bureau:bg-mute", st); },
   });
@@ -700,6 +707,7 @@ app.on("before-quit", () => {
   if (coffee) coffee.stop(); // the helpers are Bureau-managed
   if (combat) combat.stop();
   if (hilbert) hilbert.stop();
+  if (gambit) gambit.stop();
 });
 
 app.on("window-all-closed", () => {});

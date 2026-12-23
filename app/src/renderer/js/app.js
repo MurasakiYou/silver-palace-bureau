@@ -275,7 +275,7 @@ coffeeBtn.addEventListener("click", async () => {
   coffeeState = coffeeState.running ? await api.stopCoffee() : await api.startCoffee(floor);
   syncCoffee();
 });
-setInterval(() => { if (activeView === "automation") { refreshCoffee(); refreshCombat(); refreshHilbert(); } }, 1500);
+setInterval(() => { if (activeView === "automation") { refreshCoffee(); refreshCombat(); refreshHilbert(); refreshGambit(); } }, 1500);
 $("coffeeDaily").addEventListener("change", (e) => { if (api) api.saveSettings({ coffeeDaily: e.target.checked }); });
 $("coffeeTime").addEventListener("change", (e) => { if (api && e.target.value) api.saveSettings({ coffeeTime: e.target.value }); });
 
@@ -359,6 +359,41 @@ hilbertBtn.addEventListener("click", async () => {
   refreshCombat();
 });
 for (const key of HILBERT_OPTIONS) $(key).addEventListener("change", (e) => { if (api) api.saveSettings({ [key]: e.target.checked }); });
+
+// ---------- automation: Scarlet Gambit ----------
+const gambitBtn = $("btnGambit");
+const gambitClaim = $("gambitClaim");
+let gambitState = { available: true, running: false, starting: false, stopping: false, phase: "off", detail: "", level: 0, wins: 0, losses: 0 };
+const GAMBIT_PHASES = { playing: "Playing", shop: "Shopping", paused: "Paused", starting: "Starting", menu: "Choosing a level" };
+
+function syncGambit() {
+  const s = gambitState;
+  const pill = $("pillGambit");
+  pill.textContent = t(!s.available ? "Not set up" : !s.running ? "Off" : s.stopping ? "Stopping" : GAMBIT_PHASES[s.phase] || "Running");
+  pill.className = !s.running ? "pill" : s.stopping || s.phase === "paused" ? "pill pending" : "pill on";
+  gambitBtn.textContent = t(s.running ? "Stop" : "Clear levels");
+  gambitBtn.disabled = !s.available || s.starting || (s.running && s.stopping);
+  gambitClaim.disabled = s.running;
+  const stats = [
+    s.level && `${t("deck")} ${Math.floor(s.level / 100)}, ${t("difficulty")} ${s.level % 100}`,
+    `${s.wins} ${t("cleared")}`, s.losses && `${s.losses} ${t("lost")}`,
+  ].filter(Boolean).join(" · ");
+  $("gambitNote").textContent = s.error ? t(s.error) : s.detail ? `${t(s.detail)} (${stats})` : "";
+  $("gambitNote").className = s.error ? "native-note err" : "native-note";
+}
+
+async function refreshGambit() {
+  if (api) gambitState = await api.getGambit();
+  syncGambit();
+}
+
+gambitBtn.addEventListener("click", async () => {
+  if (!api) return;
+  gambitBtn.disabled = true;
+  gambitState = gambitState.running ? await api.stopGambit() : await api.startGambit();
+  syncGambit();
+});
+gambitClaim.addEventListener("change", (e) => { if (api) api.saveSettings({ gambitClaim: e.target.checked }); });
 
 // ---------- gameplay: map legend (which marker kinds show; live while playing) ----------
 async function renderMarkerLegend(load = () => api.markerLegend()) {
@@ -723,6 +758,7 @@ function start(language, locale) {
   syncCoffee();
   syncCombat();
   syncHilbert();
+  syncGambit();
 }
 
 if (!api) {
@@ -742,6 +778,7 @@ if (api) {
     refreshCoffee();
     refreshCombat();
     refreshHilbert();
+    refreshGambit();
     refreshChecklist();
     api.getAutoStart().then((a) => { if (a) { autoStartState = a; syncAutoStart(); } });
   });
@@ -771,6 +808,7 @@ if (api) {
     $("coffeeDaily").checked = !!hostSettings.coffeeDaily;
     $("coffeeTime").value = hostSettings.coffeeTime;
     for (const key of [...COMBAT_OPTIONS, ...HILBERT_OPTIONS]) $(key).checked = key === "hilbertSpendVitality" ? hostSettings[key] === true : hostSettings[key] !== false;
+    gambitClaim.checked = hostSettings.gambitClaim === true;
     muteBg.checked = hostSettings.muteInBackground === true;
     showMuteBg(meta.bgMute?.muted);
     if (hostSettings.activeTab) switchView(hostSettings.activeTab);
@@ -779,6 +817,7 @@ if (api) {
     refreshCoffee();
     refreshCombat();
     refreshHilbert();
+    refreshGambit();
     api.ready();
   });
 }

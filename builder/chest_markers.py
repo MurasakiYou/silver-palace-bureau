@@ -13,11 +13,27 @@ While <game>/SilverPalace/Saved/Bureau/chestMarkers.off exists, the running game
   python -m builder.chest_markers
 """
 
+import json
 from lupa import lua54
+from builder.gift_guide import GAME, load
 from builder.lua_patch import build, off_check, replace_function
+from builder.ui_pak import Pak
 
 COUNT = 5  # markers at once; some spots have 25 chests alone within 80 m
 NEAR = 10000  # cm; when nothing is this close, only the single nearest find in the city is marked
+
+
+def unplaced():
+    """Collection IDs in the game's table that no scene file places, so the game never spawns them."""
+    pak, placed = Pak(GAME / "Content/Paks/pakchunk0-Project-WindowsClient.pak"), set()
+    for f in pak.files:
+        if "/CollectionObjectEditMode/" in f and f.endswith("_WB.json"):
+            placed.update(json.loads(pak.read(f).decode("utf-8-sig"))["instanceIds"])
+    table = {dict(row)[1] for row in load(["p_worldcollectobjtable"])["p_worldcollectobjtable"]}
+    missing = sorted(table - placed)
+    assert len(missing) < 50, f"{len(missing)} of {len(table)} unplaced: the scene files moved or changed format"
+    return missing
+
 
 # The game's function as decompiled, after the script's own top-level locals; %s is where the new lines go.
 FUNCTION = """local C = {}
@@ -111,10 +127,8 @@ ADDED = """
             local Handle = Obj.InteractingObjectHandle
             if not Handle or (Handle.InteractingObjectInstanceID or 0) <= 0 then return end
           elseif Icon == 101033 then
-            -- Locked chests can be tracked before spawning, within the usual 100 m radius.
             local Obj = Objects and Objects[UID]
             if Obj and Obj.CollectStatus and Obj.CollectStatus >= 2 then return end
-            if not Locked and Dist <= 1500 * 1500 and (not Obj or Obj.IsDeActive) then return end
           end
           Finds[#Finds + 1] = {ID = ID, Icon = Icon, X = X, Y = Y, Z = Z, World = World, Dist = Dist}
         end
@@ -136,12 +150,13 @@ ADDED = """
             40115, 40118, 40127, 40128, 40131, 40132, 40133, 40134, 40135, 40136, 40140, 40141,
           }) do Icons[Template] = 101037 end
           local Categories = {[301] = "postboxes", [302] = "balloons"}
+          local Unplaced = UNPLACED -- table rows the game never spawns
           for ID, Data in pairs(Items.WorldCollectObjTable) do
             local Config = Items.CollectionObjectTable[Data.TemplateID]
             local Kind = Config and ((Config.IconID == 3 or Config.CollectionType == 1) and "Chests" or Config.IconID == 2 and "Lost packages")
             local Icon = Icons[Data.TemplateID] or (Kind and (Kind == "Chests" and 101033 or 72))
             local World = Icon and Data.ClientBlockID and Region:GetWorldID(Data.ClientBlockID)
-            if World then
+            if World and not Unplaced[ID] then
               local Category = Categories[Data.TemplateID] or (Icon == 72 and "packages")
                 or (Icon == 101037 and "curations")
                 or (Icon == 120 and (Data.TemplateID >= 2010304 and "paintings" or "records")) or "chests"
@@ -274,7 +289,8 @@ ADDED = """
 
 
 def patch(original):
-    return replace_function(original, FUNCTION % "", FUNCTION % ADDED)
+    ids = "{" + ", ".join(f"[{i}] = true" for i in unplaced()) + "}"
+    return replace_function(original, FUNCTION % "", FUNCTION % ADDED.replace("UNPLACED", ids))
 
 
 def check(script):
@@ -366,6 +382,7 @@ def check(script):
     g.Item(11, 200, 100, 900, 100001)  # chest high above
     g.Item(12, 3002, 200, 0, 100001)  # lost package
     g.Item(13, 9, 10, 0, 100001)  # some plant
+    g.Item(104207, 200, 5, 0, 100001)  # in the table but never placed: no marker, not counted
     g.Item(14, 200, 20, 0, 100002)  # chest in a district whose status is unknown
     g.Item(15, 999, 5000, 4000, 100001)  # sixth nearest: sky balloon chest (CollectionType=1, IconID=nil)
     g.Item(16, 200, 90000, 0, 100001)  # far away
@@ -494,11 +511,9 @@ def check(script):
     # Two independent chests 10 cm apart. One opens while the other unloads.
     g.Objects[25].CollectStatus = 2
     g.Objects[26].IsDeActive = True
-    assert g.Shown() == "23,24,77"
-    g.Objects[26].IsDeActive = False
     assert g.Shown() == "23,24,26,77"
-    g.Objects[26] = None
-    assert g.Shown() == "23,24,77"
+    g.Objects[26] = None  # not spawned yet, or not during a fight: stays marked up close
+    assert g.Shown() == "23,24,26,77"
     g.Status[26] = 0  # locked chest remains marked even before spawning
     assert g.Shown() == "23,24,26,77"
     g.Objects[26] = lua.eval("{CollectStatus = 0, IsDeActive = true}")
@@ -515,4 +530,4 @@ def check(script):
 
 
 if __name__ == "__main__":
-    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v14")
+    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v15")

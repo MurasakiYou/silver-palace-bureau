@@ -69,12 +69,13 @@ public yet.
 pwsh -File scripts\release.ps1
 ```
 
-1. Builds `helper.exe` with PyInstaller (`helper.exe coffee|combat|hilbert …`). It bundles the RapidOCR models and
+1. Builds `helper.exe` with PyInstaller (`helper.exe coffee|combat|gambit|hilbert …`). It bundles the RapidOCR models and
    `assets\`, which is not in git because it is cut from the game: `assets\combat\rmb.png`, `shift.png` (the Parry / Dodge
    prompt icons), `xbox_lt.png`, `xbox_a.png`, `ps_lt.png`, `ps_a.png` (the same prompts on a gamepad), `hud_casual.png`
    (the Casual Mode badge), `hud_lockon.png`, `hud_dodge.png`, `hud_parry.png` (the combat key hints), optional
    `bg01.png` / `bg02.png`. `python -m automation.tasks.combat --self-test` and
-   `python -m automation.tasks.hilbert --self-test` check them.
+   `python -m automation.tasks.hilbert --self-test` check them. `assets\gambit` comes from `python -m builder.gambit_rules`
+   (below).
 2. Copies every `build\mods\…\build` into `build\resources\mods`, adds the manifests of earlier releases
    (`release-manifests\`) so the Bureau recognises, updates and removes files older versions installed, and records the
    game version the mods were built for (`release.json`).
@@ -87,6 +88,18 @@ The game's exe also changes with most updates, and then Play with mods shows a w
 In `app/src/main/mod-session.js` set `SEED_TRUSTED_EXE_SHA256` (mainland China: `CN_EXE_SHA256`) to the new exe's SHA-256, and once Aurora has published an
 Everlight for that game version, set `EVERLIGHT.commit` and the five `EVERLIGHT.files` hashes to that commit's `Bin/sp` files.
 Check it with one real modded session (the mods show in game, the game folder is stock after it closes) before releasing.
+
+## Scarlet Gambit
+
+The player thinks with the game's own compiled rule scripts and tables, run in a private Lua state. They are not in git.
+
+```powershell
+.venv\Scripts\python -m builder.gambit_rules                              # copies them from the installed game to assets\gambit
+.venv\Scripts\python -m automation.gambit.sim --levels 104 108 --runs 40   # win rate on simulated runs
+.venv\Scripts\python -m automation.tasks.gambit --self-test                # screen reading, needs captures in SP_FRAMES\gambit\real
+```
+
+Run `builder.gambit_rules` again after a game update. It refuses rules the player can't win level 101 with.
 
 ## Optional Simplified Chinese combat hints
 

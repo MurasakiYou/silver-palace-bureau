@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 · 2026-12-22
+
+- **Scarlet Gambit level clearer (beta)**: plays every level you haven't cleared, deck by deck, and tries again after a
+  loss. F10 stops it and a stopped level goes on where it was. Spending Free Time on the repeat rewards is off by default.
+  Needs the game text in English and a 16:9 window.
+- **Exploration markers**: no more marker on a chest the game never spawns, and unopened chests stay marked up close.
+- **Coffeehouse bot** reads a Free Time balance above 300.
+
 ## 1.4.4 · 2026-12-22
 
 - **Mainland China client (experimental)**: the Bureau finds the CN launcher and game (1.0.0.36) and uses the same Play

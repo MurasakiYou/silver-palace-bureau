@@ -5,7 +5,7 @@
 # Silver Palace Bureau
 
 **The quality-of-life toolkit for _Silver Palace_ (白银之城) on PC.**<br>
-Exploration markers · Combat Assist (auto parry and dodge) · Hilbert's Hotel auto run · Coffeehouse auto-play ·
+Exploration markers · Combat Assist (auto parry and dodge) · Hilbert's Hotel auto run · Scarlet Gambit auto-play · Coffeehouse auto-play ·
 checklist and gift guide · a few mods of its own. Works alongside Aurora Launcher.
 
 [![Latest release](https://img.shields.io/github/v/release/MurasakiYou/silver-palace-bureau?label=download&color=e2c18b)](https://github.com/MurasakiYou/silver-palace-bureau/releases/latest)
@@ -45,6 +45,7 @@ Any screen size and window mode; Windows display scaling is handled.
 | 🔌 | **Puzzle item markers** <sup>beta</sup> | While a puzzle runs, marks every item it sends you to find: **Electrified Cores** (Grid Shutdown, Mislocked Electric Gate), **Streetscape Recreation** objects, **Ruins Restoration** shards and **Spinotrode Voltacells**. Each marker goes once its item is in place. |
 | ⚔️ | **Combat Assist** <sup>beta</sup> <sup>new</sup> | For Casual Mode. When a fight starts it locks on and holds Basic Attack, answers the slow-motion **Parry** and **Dodge** prompts (keyboard, Xbox or PlayStation), and lets go when the fight ends. Keeps fighting when you switch to another window. **F9** in game turns it on or off. Any game language. |
 | 🏨 | **Hilbert's Hotel auto run** <sup>beta</sup> <sup>new</sup> | Plays a Hilbert's Hotel stay for you: starts battles, fights, picks the best reward card, spends Hospitality Vouchers in shops (best quality first), walks to the next door and checks out. Optional: spend Vitality on the last room's Check-In Incentives. **F10** stops it. Needs the game text in English. |
+| 🃏 | **Scarlet Gambit level clearer** <sup>beta</sup> <sup>new</sup> | Plays every Scarlet Gambit level you haven't cleared, deck by deck: picks the hands and discards, buys and sells Informants, uses Wax Seals, and tries again after a loss. Travels to the card table by itself. In my run it cleared 19 levels with 4 losses, about 6-11 minutes each. Optional: spend Free Time on the repeat rewards. **F10** stops it, and a stopped level goes on where it was. Needs the game text in English and a 16:9 window; keep the game in front. |
 | 🔐 | **Safe passcodes** <sup>beta</sup> | A Challenger's Lockbox objective shows the safe's 4-digit code right in the objective line. Loads with Play; switches on and off while you play. |
 | 💬 | **Native subtitles** | Larger dialogue text (120%) with a stacked gold speaker name on a soft dark backdrop. |
 | 🔇 | **Mute in background** <sup>new</sup> | Mutes the game while another window is in front and unmutes it when you come back, through the Windows volume mixer. |
@@ -57,8 +58,8 @@ Any screen size and window mode; Windows display scaling is handled.
 | 🎁 | **Gift guide** | Every character's favourite gifts with the Trust they give and their price at the Curio Exchange, in English and Chinese. |
 | 🤖 | **AI-assistant ready** | A built-in [MCP server](docs/mcp.md) lets Claude, ChatGPT, Cursor and other assistants read and switch your mods. |
 
-Combat Assist, Hilbert's Hotel and the Coffeehouse bot only read the screen and press keys, like a person
-would; they never touch the game's files, memory or network traffic. Combat Assist, Hilbert's Hotel and the Coffeehouse bot ask
+Combat Assist, Hilbert's Hotel, Scarlet Gambit and the Coffeehouse bot only read the screen and use the keyboard and mouse, like a person
+would; they never touch the game's files, memory or network traffic. They ask
 for administrator rights once per start, because the game runs as administrator and Windows only lets an equal process send it input.
 <sup>beta</sup> = works in my tests, still waiting for wider feedback. [Tell me how it went.](https://github.com/MurasakiYou/silver-palace-bureau/issues/new/choose)
 

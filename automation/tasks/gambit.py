@@ -1,0 +1,771 @@
+"""Scarlet Gambit player: reads the table with OCR, thinks with the game's own rules (automation/gambit), plays by mouse.
+
+  python -m automation.tasks.gambit --live-dir DIR   # run elevated, like the game; it acts only while the game is in front
+  python -m automation.tasks.gambit --self-test      # needs captures of the screens in SP_FRAMES/gambit/real
+
+Files in the live folder: gambit.log, status.json, journal.json (the run so far, for resuming), snaps/, stop.
+"""
+import argparse
+import difflib
+import json
+import logging
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+import cv2
+
+from automation.core import inputs, window
+from automation.core.capture import capture_screen_bgr
+from automation.core.runner import HOTKEY_VK, user32
+from automation.gambit.engine import HERE, new_state, rules
+from automation.gambit.screen import H, W, Reader, num
+
+LIVE = Path("build/gambit")  # --live-dir
+FRAMES = Path(os.environ.get("SP_FRAMES", "work"))  # real captures for --self-test
+log = logging.getLogger("gambit")
+EDITIONS = {"fear": 2, "cunning": 3, "delight": 4, "fervour": 5}
+SLOTS = ((504, 243), (953, 243), (504, 428), (953, 428))  # left top of each shop item's text
+PLAY, DISCARD, IDLE = (1022, 577), (577, 577), (800, 470)
+
+
+def joker_spots(n):
+    step = min(53, 227 / max(n - 1, 1))  # six and more are squeezed into the same column
+    return [(270, round(157 + step * i)) for i in range(n)]
+
+
+def match_icons(before, after):
+    """For each card now, which of the earlier ones it is."""
+    left, out = list(range(len(before))), []
+    for a in after:
+        k = max(left, key=lambda i: cv2.matchTemplate(a, before[i], cv2.TM_CCOEFF_NORMED)[0][0])
+        left.remove(k)
+        out.append(k)
+    return out
+
+
+def seal_spots(n):
+    return [(1340 - 37 * (n - 1) + 74 * i, 225) for i in range(n)]
+
+
+ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
+
+
+class Stop(Exception):
+    pass
+
+
+class Rules:
+    """The Lua side, with every call that changes it written to the journal."""
+
+    def __init__(self):
+        self.lua = new_state()
+        for f in ("policy.lua", "live.lua"):
+            self.lua.execute((HERE / f).read_text(encoding="utf8"), name="@" + f)
+        self.live = self.lua.globals().Live
+        self.journal = []
+        data = rules()
+        tables, en = data["tables"], data["names"]
+        self.items = {en[str(r["CardName"])].lower(): (kind, r["ID"], r["BuyPrice"])
+                      for kind, t in ((1, "p_balatrojokerstable"), (2, "p_balatroplanetstable"), (3, "p_balatrotarotstable"))
+                      for r in tables[t]}
+        self.names = {(kind, id_): name for name, (kind, id_, _) in self.items.items()}
+
+    def ask(self, name, *args):
+        return self.live[name](*[self.lua.table_from(a, recursive=True) if isinstance(a, (list, tuple)) else a for a in args])
+
+    def do(self, name, *args):
+        r = self.ask(name, *args)
+        self.journal.append([name, *args])
+        (LIVE / "journal.json").write_text(json.dumps(self.journal), encoding="utf8")
+        return r
+
+    def replay(self, journal):
+        for name, *args in journal:
+            self.ask(name, *args)
+        self.journal = journal
+
+    def find(self, name):
+        """(kind, id, prices) of a shop name, forgiving a misread letter."""
+        hit = difflib.get_close_matches(name.lower(), self.items, 1, 0.75)
+        return self.items[hit[0]] if hit else None
+
+    @property
+    def info(self):
+        return self.ask("info")
+
+
+class Bot:
+    def __init__(self, args):
+        self.args = args
+        self.rules, self.reader = Rules(), Reader()
+        self.phase = None       # "round" once this round's first hand was read
+        self.rerolls = 0
+        self.expect = None      # (score total before the play, expected points)
+        self.odd = 0            # unknown screens in a row
+        self.actions = 0
+        self.hwnd = None
+        self.travelled = False  # only a start outside the game table may travel
+        self.seen = None
+        self.unread = 0
+        self.level = self.deck = None
+        self.decks, self.no_claim, self.wins, self.losses = {}, False, 0, 0
+
+    # ---- hands and eyes ----
+    def stopped(self):
+        if (LIVE / "stop").exists() or user32.GetAsyncKeyState(HOTKEY_VK["f10"]) & 0x8000:
+            raise Stop("stopped by you")
+
+    def check(self):
+        self.stopped()
+        if not window.is_valid(self.hwnd):
+            self.hwnd = window.find_game_window()
+            if not self.hwnd:
+                raise Stop("game window not found")
+            _, _, w, h = window.client_rect(self.hwnd)
+            if abs(w / h - W / H) > 0.02:
+                raise Stop("set the game to a 16:9 window or full screen")
+        waited = False
+        while not window.is_foreground(self.hwnd):
+            if not waited:
+                log.info("paused: the game is not in front")
+                self.status("paused", "Bring Silver Palace to the front to go on")
+            waited = True
+            time.sleep(0.2)
+            self.stopped()
+            if not window.is_valid(self.hwnd):
+                raise Stop("game closed")
+
+    def grab(self):
+        self.check()
+        self.frame = capture_screen_bgr(*window.client_rect(self.hwnd))
+        return self.frame
+
+    def snap(self, name):
+        (LIVE / "snaps").mkdir(exist_ok=True)
+        cv2.imwrite(str(LIVE / "snaps" / f"{time.strftime('%H%M%S')}_{name}.png"), self.frame)
+
+    def point(self, x, y):
+        left, top, w, h = window.client_rect(self.hwnd)
+        return round(left + x * w / W), round(top + y * h / H)
+
+    def click(self, x, y, wait=0.25):
+        self.check()
+        inputs.click(*self.point(x, y), restore_cursor=False)
+        time.sleep(wait)
+
+    def rest(self):
+        """Keep the pointer off the cards: hovering lifts them."""
+        inputs.glide(*self.point(*IDLE))
+
+    def status(self, phase, detail=""):
+        i = self.rules.info if self.rules.journal else None
+        (LIVE / "status.json").write_text(json.dumps({
+            "phase": phase, "detail": detail, "level": self.level or 0, "wins": self.wins, "losses": self.losses,
+            "round": i.round if i else 0, "rounds": i.last if i else 0,
+            "target": i.target if i else 0, "total": i.total if i else 0, "money": i.money if i else 0}), encoding="utf8")
+
+    # ---- reading ----
+    def look(self):
+        """(screen name, text boxes)"""
+        boxes = self.reader.read(self.grab())
+        text = " | ".join(b.text for b in boxes).lower()
+        self.text, self.boxes = text, boxes
+
+        def has(*words):
+            return any(w in text for w in words)
+        if has("table service") and has("next round"):
+            return "shop"
+        if has("replenish", "itinerary", "exchanges:", "vitality"):
+            return "topup"
+        if has("level selection"):
+            return "levels"
+        if has("cleared:") and has("challenge"):
+            return "decks"
+        if has("try again") and has("exit", "leave"):
+            return "finished"
+        if has("claim rewards", "expend free time"):
+            return "claim"
+        if has("highest chip value"):
+            return "result"
+        if has("tally") and has("scarlet finale"):
+            return "gateway"
+        if has("press anywhere", "click anywhere", "obtained insider info", "victory rewards"):
+            return "press"
+        if has("opponent") or has("play (", "discard ("):
+            return "seal" if has("cancel") else "table" if has("play (") else "busy"
+        # Tutorial popups have Confirm alone. Beside a Cancel it may spend something, so it is never pressed there.
+        if has("confirm") and not has("cancel") and len(boxes) < 12:
+            return "confirm"
+        return "unknown"
+
+    def box(self, pattern, x0=0, y0=0, x1=W, y1=H):
+        for b in self.boxes:
+            m = re.search(pattern, b.text, re.I)
+            if m and x0 <= b.x <= x1 and y0 <= b.y <= y1:
+                return b, m
+        return None, None
+
+    def counter(self, which):
+        x = 960 if which == "play" else 515
+        m = re.search(r"\((\d+)", self.reader.line(self.frame, x, 564, x + 124, 590)[0])
+        return int(m[1]) if m else None
+
+    def table(self):
+        """Hand, money and counters once two looks in a row agree, or None."""
+        prev = None
+        for _ in range(12):
+            if self.look() != "table":
+                return None
+            # A scratch on a Bellow card can look like a letter, but not at the height of a lying or a raised card's.
+            hand = [c for c in self.reader.hand(self.frame) if min(abs(c[3] - 740), abs(c[3] - 689)) < 6]
+            f = self.frame
+            plays = self.counter("play")
+            disc = self.counter("discard")
+            count = re.match(r"(\d+)\D(\d+)$", self.reader.line(f, 770, 828, 830, 848)[0])
+            rnd = re.search(r"(\d+)\s*/\s*\d+", self.reader.line(f, 1360, 62, 1450, 84)[0])
+            money = num(self.reader.line(f, 318, 36, 420, 60)[0])
+            total = num(self.reader.line(f, 1258, 122, 1362, 142)[0])
+            goal = num(self.reader.line(f, 1445, 122, 1560, 142)[0])
+            state = (tuple((r, s) for r, s, *_ in hand), money, total, goal, plays, disc,
+                     rnd and int(rnd[1]))
+            good = count and len(hand) == int(count[1]) and None not in state
+            if good and state == prev:
+                self.unread, self.hand = 0, hand
+                return dict(zip(("cards", "money", "total", "goal", "plays", "discards", "round"), state), hand=hand)
+            prev = state if good else None
+            if not good:
+                log.debug("table not clear: %s count=%s", state, count and count[0])
+            time.sleep(0.2)
+        log.info("table not readable: %s count=%s", state, count and count[0])
+        self.snap("unread")
+        self.unread += 1
+        if self.unread > 5:
+            raise Stop("the table stays unreadable")
+        return None
+
+    # ---- the round ----
+    def raised(self, seal=False):
+        """For each card of the hand last read: is it raised? None for one not seen in this look."""
+        now = self.reader.hand(self.grab())
+        near = [min(now, key=lambda c: abs(c[2] - x), default=None) for _, _, x, *_ in self.hand]
+        return [c[3] < (675 if seal else 715) if c and abs(c[2] - h[2]) < 20 else None for c, h in zip(near, self.hand)]
+
+    def select(self, wanted, seal=False):
+        """Raise exactly these hand positions (1-based); True when the screen shows it."""
+        for _ in range(8):
+            self.rest()
+            time.sleep(0.25)
+            up = self.raised(seal)
+            todo = [i for i, u in enumerate(up, 1) if u is not None and u != (i in wanted)]
+            if not todo and None not in up:
+                return True
+            for i in todo:
+                self.click(self.hand[i - 1][2], 740 if not seal else 700, 0.12)
+        self.snap("select")
+        return False
+
+    def play_round(self):
+        t = self.table()
+        if not t:
+            return
+        r = self.rules
+        if self.phase == "round" and t["round"] == r.info.round + 1:
+            r.do("endRound", t["money"])
+            self.phase = None
+        if t["round"] != r.info.round:
+            raise Stop(f"the table shows round {t['round']}, my notes say {r.info.round}")
+        if self.phase != "round":
+            r.do("startRound")
+            self.phase, self.rerolls = "round", 0
+            log.info("== round %d/%d, goal %d, money %d", t["round"], r.info.last, t["goal"], t["money"])
+        if self.expect:
+            before, want = self.expect
+            got = t["total"] - before
+            (log.info if got == want else log.warning)("   scored %d (expected %d)", got, want)
+            self.expect = None
+        if t["goal"] != r.info.target:
+            log.warning("goal reads %d, the tables say %d", t["goal"], r.info.target)
+        odd = r.do("sync", [list(c) for c in t["cards"]], t["money"], t["total"], t["plays"], t["discards"])
+        if odd:
+            log.warning("cards that do not fit my notes: %s", odd)
+            self.snap("odd_cards")
+        self.status("playing", f"Round {t['round']}/{r.info.last}: {t['total']}/{t['goal']}")
+        if len(r.info.tarots):
+            seal = r.ask("tarot")
+            if seal:
+                return self.use_seal(seal.index, list(seal.cards.values()))
+        a = r.ask("act")
+        cards = list(a.cards.values())
+        names = " ".join("%d/%d" % t["cards"][i - 1] for i in cards)
+        log.info("   %s %s (%s %d), %d/%d", a.kind, names, "expect", a.score, t["total"], t["goal"])
+        if not self.select(cards):
+            log.warning("could not select the cards")
+            return
+        self.click(*(PLAY if a.kind == "play" else DISCARD))
+        self.rest()
+        if a.kind == "play":
+            self.expect = (t["total"], r.do("play", cards))
+        else:
+            r.do("discard", cards)
+        self.actions += 1
+        # The counter drops when the server has accepted it.
+        key, old = ("plays", "play") if a.kind == "play" else ("discards", "discard")
+        for _ in range(60):
+            time.sleep(0.25)
+            s = self.look()
+            n = self.counter(old) if s in ("table", "busy") else None
+            if s in ("press", "shop", "confirm") or (n is not None and n < t[key]):
+                return
+        log.warning("the %s counter did not move", old)
+        self.snap("stuck")
+
+    # ---- Informants and Wax Seals in their slots ----
+    def open_card(self, kind, index):
+        """Click a slot card until its bubble shows the name we expect."""
+        i = self.rules.info
+        ids = list((i.jokers if kind == 1 else i.tarots).values())
+        name, down = self.rules.names[kind, ids[index - 1]], 75 if self.look() == "shop" else 0
+        spots = joker_spots(len(ids)) if kind == 1 else seal_spots(len(ids))
+        for x, y in ([spots[index - 1]] + [s for s in spots if s != spots[index - 1]]) * 2:  # a click closes a bubble left open
+            self.click(x, y + down, 0.6)
+            self.look()
+            texts = [b.text for b in self.boxes]
+            if kind == 1:  # a shop item's title shines through beside the bubble's: read the bubble alone too
+                texts += [b.text for b in self.reader.read(self.frame, 340, y + down + 18, 575, min(y + down + 130, H))]
+            if any(difflib.SequenceMatcher(None, t.lower()[:len(name) + 2], name).ratio() > 0.8 for t in texts):
+                self.at = x, y + down
+                return name
+            log.info("   no %s at (%d, %d): %s", name, x, y + down, self.text[:150])
+            self.click(300, 520, 0.4)
+        self.snap("no_card")
+        raise Stop(f"could not open {name}")
+
+    def count(self, what):
+        x, y = (218, 109) if what == "informants" else (1290, 278)
+        y += 75 if "table service" in self.text else 0
+        m = re.search(r"(\d+)\s*/\s*\d+", self.reader.line(self.frame, x, y, x + 106, y + 20)[0])
+        return int(m[1]) if m else None
+
+    def gone(self, what, before):
+        """Wait until one card fewer lies in the slots."""
+        for _ in range(24):
+            time.sleep(0.25)
+            self.look()
+            n = self.count(what)
+            if n is not None and n < before:
+                return True
+        self.snap("still_there")
+        return False
+
+    def icons(self, spots):
+        k = self.grab().shape[1] / W
+        return [cv2.resize(self.frame[round((y - 19) * k):round((y + 19) * k), round(248 * k):round(320 * k)], (72, 38),
+                           interpolation=cv2.INTER_AREA) for _, y in spots]
+
+    def reorder(self):
+        """Drag the Informants into the order that multiplies last, and read back what the game made of it."""
+        for _ in range(3):
+            ids, same = self.rules.ask("order")
+            if same:
+                return
+            want, now = list(ids.values()), list(self.rules.info.jokers.values())
+            down = 75 if self.look() == "shop" else 0
+            spots = [(x, y + down) for x, y in joker_spots(len(now))]
+            before, was = self.icons(spots), list(now)
+            for i, id_ in enumerate(want):
+                k = now.index(id_, i)
+                if k == i:
+                    continue
+                self.check()
+                inputs.glide(*self.point(*spots[k]))
+                inputs.mouse_down()
+                time.sleep(0.25)
+                inputs.glide(*self.point(spots[i][0], spots[i][1] - 12), 0.5)
+                time.sleep(0.25)
+                inputs.mouse_up()
+                time.sleep(0.6)
+                now.insert(i, now.pop(k))
+            self.rest()
+            time.sleep(0.5)
+            got = match_icons(before, self.icons(spots))
+            self.rules.do("setOrder", [was[k] for k in got])
+            log.info("   order: %s", ", ".join(self.rules.names[1, was[k]] for k in got))
+        self.snap("order")
+        log.warning("the Informants do not take the order I want")
+
+    def sell_joker(self, index):
+        before = len(self.rules.info.jokers)
+        name = self.open_card(1, index)
+        self.click(430, self.at[1], 0.5)
+        if not self.gone("informants", before):
+            raise Stop(f"{name} was not sold")
+        self.rules.do("sell", index)
+        log.info("   sold %s", name)
+
+    def use_seal(self, index, cards):
+        i = self.rules.info
+        before = len(i.tarots)
+        name = self.open_card(3, index)
+        log.info("   use %s on %s", name, cards)
+        self.click(self.at[0], self.at[1] + 111, 0.5)
+        if cards:
+            time.sleep(0.5)
+            if not self.select(cards, seal=True):
+                raise Stop("could not select the cards for a seal")
+            self.click(1008, 824, 0.5)
+        self.rest()
+        if not self.gone("wax seals", before):
+            raise Stop(f"{name} was not used")
+        self.rules.do("useTarot", index, cards)
+        time.sleep(1.0)
+
+    # ---- the shop ----
+    def shop_items(self):
+        out = []
+        for x, y in SLOTS:
+            name = self.reader.line(self.frame, x - 4, y + 3, x + 200, y + 28)[0]
+            found = self.rules.find(name)
+            if not found:  # sold, or a name that does not read
+                if len(name) > 3:
+                    log.warning("unknown item %r", name)
+                out.append(None)
+                continue
+            kind, id_, prices = found
+            words = " ".join(b.text for b in self.reader.read(self.frame, x - 6, y + 28, x + 278, y + 140)).lower()
+            edition = next((n for w, n in EDITIONS.items() if re.search(rf"\b{w}\s*:", words)), 1) if kind == 1 else 1
+            price = num(self.reader.line(self.frame, x + 178, y + 144, x + 208, y + 166)[0])
+            table = prices[edition - 1] if kind == 1 else prices
+            if price != table:
+                log.warning("%s: price reads %s, the tables say %s", name, price, table)
+            out.append({"item": [kind, id_, edition, table], "name": self.rules.names[kind, id_].title(), "fate": bool(re.search(r"\bfate\s*:", words)),
+                        "at": (x + 230, y + 155)})
+        return out
+
+    def money(self):
+        return num(self.reader.line(self.frame, 288, 40, 380, 66)[0])
+
+    def visit_shop(self):
+        time.sleep(0.4)
+        if self.look() != "shop":
+            return
+        r, money = self.rules, self.money()
+        if money is None:
+            return
+        if self.phase == "round":
+            r.do("endRound", money)
+            self.phase, self.expect = None, None
+            log.info("== shop before round %d, money %d", r.info.round, money)
+        items = self.shop_items()
+        shown = [i for i in items if i]
+        cost = num(self.reader.line(self.frame, 508, 794, 534, 820)[0])
+        log.info("   shop: %s | money %d, reroll %s", ", ".join(f"{i['name']}{i['item'][1:]}" for i in shown), money, cost)
+        self.status("shop", f"Before round {r.info.round}/{r.info.last}, {money} Insider Info")
+        a = r.ask("shop", [i["item"] for i in shown], money, cost if cost else 99, self.rerolls)
+        if a.kind == "leave":
+            self.reorder()
+            self.click(1003, 807, 1.0)
+        elif a.kind == "reroll":
+            self.click(620, 807, 1.0)
+            r.do("reroll")
+            self.rerolls += 1
+        elif a.kind == "buy":
+            it = shown[a.index - 1]
+            if a.sell:
+                self.sell_joker(a.sell)
+                self.click(300, 520, 0.4)
+                self.look()
+                money = self.money()
+                it = next((i for i in self.shop_items() if i and i["item"] == it["item"]), None)
+                if not it or money is None:
+                    return
+            log.info("   buy %s for %d (gain %.2f)", it["name"], it["item"][3], a.gain)
+            self.click(*it["at"], 0.3)
+            for _ in range(20):
+                time.sleep(0.25)
+                self.look()
+                now = self.money()
+                if now is not None and now < money:
+                    r.do("buy", it["item"], it["fate"])
+                    self.rest()
+                    return
+            self.snap("not_bought")
+            raise Stop("the purchase did not go through")
+        else:
+            self.use_seal(a.index, [])
+        self.actions += 1
+
+    # ---- the way here ----
+    def click_text(self, pattern, wait, at=None):
+        """Click the text, or a fixed place once the text shows that the right menu is open."""
+        for _ in range(12):
+            self.look()
+            b, _ = self.box(pattern)
+            if b:
+                self.click(*(at or (b.x, b.y)), wait)
+                return True
+            time.sleep(0.5)
+        return False
+
+    def sit_down(self):
+        """Press F when the table's prompt shows (its floating sign has the same words)."""
+        self.look()
+        if not self.box("^scarlet gambit", 860, 400, 1010, 620)[0]:
+            return False
+        inputs.tap("f")
+        time.sleep(4)
+        return True
+
+    def travel(self):
+        """From anywhere in the open world to the card table: Esc > City Affairs > Recreational Pursuits > fast travel."""
+        self.travelled = True
+        if self.sit_down():
+            return
+        log.info("not in Scarlet Gambit: travelling there")
+        self.status("menu", "Travelling to Scarlet Gambit")
+        self.check()
+        inputs.tap("esc")
+        time.sleep(2)
+        # "Recreational Pursuits" itself does not read: script lettering runs across it.
+        for pattern, wait, at in ((r"^city affairs", 2, None), (r"^curio exchange", 2, (800, 336)), (r"^scarlet gambit", 2, None),
+                                  (r"fast travel", 5, None)):
+            if not self.click_text(pattern, wait, at):
+                self.snap("travel")
+                raise Stop(f"travel: {pattern.strip('^')!r} not found. Open Scarlet Gambit yourself and start again")
+        for _ in range(60):  # loading ends when the world's text is back
+            time.sleep(1)
+            self.look()
+            if len(self.boxes) > 4 and "%" not in self.text:
+                break
+        time.sleep(4)
+        for turn in (260, 0, 0, 130, -260):  # the table is to the right of the arrival point
+            self.check()
+            for _ in range(20):
+                inputs.move_rel(turn // 20, 0)
+                time.sleep(0.012)
+            inputs.tap("w", 0.5)
+            time.sleep(1)
+            if self.sit_down():
+                return
+        self.snap("travel")
+        raise Stop("travel: arrived, but the Scarlet Gambit prompt did not show")
+
+    # ---- between runs ----
+    def new_rules(self, level=None):
+        self.rules, self.phase, self.expect, self.level = Rules(), None, None, level
+
+    def pick_deck(self):
+        """Go right to the first deck with a level left."""
+        deck = num(self.reader.line(self.frame, 118, 250, 218, 350)[0])
+        m = re.search(r"(\d+)\D+(\d+)", self.reader.line(self.frame, 1350, 814, 1452, 838)[0])
+        if not deck or not 1 <= deck <= 6 or not m:
+            log.debug("deck %s, cleared %s", deck, m and m[0])
+            return time.sleep(0.4)
+        done, all_ = int(m[1]), int(m[2])
+        self.decks[deck] = (done, all_)
+        self.status("menu", "Choosing a level")
+        if done < all_ and (not self.args.decks or deck in self.args.decks):
+            log.info("deck %d: %d/%d cleared", deck, done, all_)
+            self.deck = deck
+            self.click(1420, 792, 2.0)
+        elif len(self.decks) == 6:
+            raise Stop("every level is cleared" if all(a == b for a, b in self.decks.values()) else "the chosen decks are cleared")
+        else:
+            self.check()
+            inputs.tap("e")
+            time.sleep(1.5)
+
+    def pick_level(self):
+        text = self.reader.line(self.frame, 1212, 121, 1345, 141)[0]
+        roman = re.sub(r"[^IVX]", "", text.split()[-1].upper().replace("L", "I").replace("1", "I")) if text else ""
+        shown = ROMAN.index(roman) + 1 if roman in ROMAN else None
+        if not self.deck:  # started on this screen: the deck is written on the previous one
+            self.check()
+            inputs.tap("esc")
+            return time.sleep(2.0)
+        want = self.decks[self.deck][0] + 1
+        if shown != want:
+            log.info("difficulty reads %r, I want %d", text, want)
+            self.click(132, 150 + 92 * (want - 1), 1.0)
+            return
+        level = self.deck * 100 + want
+        button = self.reader.line(self.frame, 1330, 810, 1450, 840)[0].lower()
+        if "continue" in button:
+            if self.level != level:
+                raise Stop("a run I have no notes for is in progress: finish it, or end it with Tally")
+        elif "begin" in button:
+            self.new_rules(level)
+            self.rules.do("new", level)
+            log.info("==== level %d", level)
+        else:
+            return time.sleep(0.4)
+        self.click(1388, 825, 3.0)
+
+    def result(self):
+        win = "out of plays" not in self.text
+        if self.rules.journal:
+            i = self.rules.info
+            log.info("==== level %s %s in round %d/%d", self.level, "CLEARED" if win else "LOST", i.round, i.last)
+            self.snap("won" if win else "lost")
+            old = LIVE / "journal.json"
+            old.replace(LIVE / f"run_{self.level}_{'won' if win else 'lost'}_{time.strftime('%m%d_%H%M%S')}.json")
+            self.wins, self.losses = self.wins + win, self.losses + (not win)
+            self.new_rules()
+            self.decks = {}
+        self.click(800, 838, 1.5)
+
+    # ---- everything else ----
+    def step(self):
+        s = self.look()
+        if (s, self.text[:60]) != self.seen:
+            log.debug("%s | %s", s, self.text[:200])
+            self.seen = (s, self.text[:60])
+        if s not in ("unknown", "busy"):
+            self.odd, self.travelled = 0, True
+        if s == "table":
+            self.play_round()
+        elif s == "shop":
+            self.visit_shop()
+        elif s == "decks":
+            self.pick_deck()
+        elif s == "levels":
+            self.pick_level()
+        elif s == "gateway":
+            self.click(583, 809, 2.0)
+        elif s == "result":
+            self.result()
+        elif s == "claim":
+            have, _ = self.box(r"^\d+/300$", 1400, 30, 1540, 70)
+            cost = num(self.reader.line(self.frame, 965, 764, 1060, 790)[0])
+            spend = bool(self.args.claim and not self.no_claim and have and cost and num(have.text.split("/")[0]) >= cost)
+            log.info("rewards: %s, Free Time %s, cost %s", "claim" if spend else "skip", have and have.text, cost)
+            self.click(1011 if spend else 588, 825, 2.5)
+        elif s == "topup":
+            log.info("closing a top-up offer: %s", self.text[:120])
+            self.no_claim = True
+            b, _ = self.box("^cancel$")
+            if not b:
+                raise Stop("a top-up offer is open and has no Cancel")
+            self.click(b.x, b.y, 1.5)
+        elif s == "finished":
+            self.no_claim = False
+            log.info("items: %s", self.text[:160])
+            self.click(588, 825, 4.0)
+        elif s == "press":
+            self.click(800, 808, 0.6)
+        elif s == "confirm":
+            b, _ = self.box("confirm")
+            self.click(b.x, b.y, 0.8)
+        else:
+            self.odd += 1
+            if s == "unknown" and self.odd == 15 and not self.travelled:
+                return self.travel()
+            if self.odd in (20, 60):
+                self.snap(s)
+            if self.odd > 120:
+                raise Stop(f"screen not known: {self.text[:200]}")
+            time.sleep(0.4)
+
+    def run(self):
+        end = time.time() + self.args.minutes * 60
+        while time.time() < end and (not self.args.steps or self.actions < self.args.steps):
+            self.step()
+        raise Stop("time or step limit")
+
+
+def self_test():
+    """Offline, on the captures in FRAMES. Prints one PASS line."""
+    bot, clicks = Bot(argparse.Namespace(claim=True, decks=None)), []
+    bot.click = lambda x, y, wait=0: clicks.append((round(x), round(y)))
+    bot.check = bot.stopped = lambda: None
+    bot.snap = bot.status = lambda *a: None
+
+    def show(name):
+        im = cv2.imread(str(FRAMES / f"gambit/real/{name}.png"))
+        assert im is not None, f"capture {name} is missing"
+
+        def grab():
+            bot.frame = im
+            return im
+        bot.grab = grab
+        clicks.clear()
+    for name, want in {"shop1": "shop", "hand1": "table", "tutorial": "confirm", "round_start": "press", "round_end": "press",
+                       "tally": "gateway", "result": "result", "claim": "claim", "claimed": "finished", "decks": "decks",
+                       "levels": "levels", "replenish": "topup"}.items():
+        show(name)
+        got = bot.look()
+        assert got == want, f"{name} reads as {got}"
+    hands = {"hand1": "1/4 13/1 13/3 10/1 10/3 7/1 6/4 3/1", "edition_card": "13/1 10/4 8/1 7/1 7/4 6/3 4/3 3/2 2/3",
+             "bellow_feather": "1/4 13/4 12/2 12/3 11/1 9/3 7/3 6/1 3/3", "seize_cards": "13/1 13/3 12/2 11/1 8/4 7/3 5/4 4/4"}
+    for name, want in hands.items():
+        show(name)
+        got = " ".join("%d/%d" % c for c in bot.table()["cards"])
+        assert got == want, f"{name}: {got}"
+    # The Ace's scratch reads as a letter of its own here, between the Ace and the Queen.
+    show("select_scratch")
+    bot.hand = [(0, 0, x) for x in (482, 576, 672, 758, 857, 942, 1036, 1127)]
+    assert bot.raised() == [True, False, True, True, True, False, True, False], bot.raised()
+    show("shop1")
+    bot.look()
+    assert [i["item"] for i in bot.shop_items()] == [[2, 6, 1, 3], [1, 64, 2, 5], [2, 8, 1, 3], [3, 7, 1, 2]] and bot.money() == 24
+    show("shop_bubble")  # the bubble's title and the shop item behind it read as one box
+    bot.rules.names = {(1, 41): "fortune crown"}
+    bot.rules.ask = lambda *a: argparse.Namespace(jokers=dict.fromkeys(range(1, 7), 41))
+    assert bot.open_card(1, 5) == "fortune crown" and len(clicks) == 1, clicks
+    # Money: a top-up offer is only ever cancelled, and after one nothing more is claimed.
+    show("claim")
+    bot.step()
+    assert clicks == [(1011, 825)], clicks
+    show("replenish")
+    bot.step()
+    assert clicks == [(658, 637)] or clicks == [(657, 637)], clicks
+    show("claim")
+    bot.step()
+    assert clicks == [(588, 825)], clicks
+    print("PASS: 12 screens, 4 hands, shop, claims")
+
+
+def main():
+    global LIVE
+    p = argparse.ArgumentParser()
+    p.add_argument("--steps", type=int, default=0, help="stop after this many plays/purchases (tests)")
+    p.add_argument("--minutes", type=float, default=600)
+    p.add_argument("--claim", action="store_true", help="spend Free Time on the rewards after a run")
+    p.add_argument("--decks", type=int, nargs="+", help="only these decks (1-6)")
+    p.add_argument("-v", action="store_true")
+    p.add_argument("--self-test", action="store_true", help="check the readers on saved captures and exit")
+    p.add_argument("--live-dir", type=Path, default=LIVE, help="where the log, status and stop file go")
+    args = p.parse_args()
+    LIVE = args.live_dir
+    if args.self_test:
+        return self_test()
+    LIVE.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(filename=LIVE / "gambit.log", level=logging.DEBUG if args.v else logging.INFO, encoding="utf8",
+                        format="%(asctime)s %(levelname).1s %(message)s", datefmt="%H:%M:%S")
+    log.info("---- start %s", " ".join(sys.argv[1:]))
+    bot = None
+    try:
+        bot = Bot(args)
+        saved = LIVE / "journal.json"
+        if saved.exists():
+            j = json.loads(saved.read_text(encoding="utf8"))
+            bot.rules.replay(j)
+            names = [e[0] for e in j]
+            starts, ends = names.count("startRound"), names.count("endRound")
+            bot.phase = "round" if starts > ends else None
+            bot.level = j[0][1]
+        bot.run()
+    except Stop as e:
+        log.info("exit: %s", e)
+        if bot:
+            bot.status("off", str(e).capitalize())
+    except Exception:
+        log.exception("exit: error")
+        if bot:
+            bot.status("off", "Stopped by an error, see gambit.log")
+
+
+if __name__ == "__main__":
+    main()

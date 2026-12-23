@@ -275,7 +275,7 @@ def read_fraction(f, box):
             if not match or confidence < .80:
                 continue
             current, total = int(match[1]), int(match[2])
-            if (chest and 1 <= current <= total <= 99) or (not chest and 0 <= current <= total == 300):
+            if (chest and 1 <= current <= total <= 99) or (not chest and total == 300):  # refill items lift it above 300
                 return current, total
     return None
 
