@@ -259,7 +259,7 @@ function syncCoffee() {
   coffeeBtn.textContent = t(s.running ? "Stop" : "Spend Free Time");
   coffeeBtn.disabled = !s.available || (s.running && s.stopping);
   coffeeFloor.disabled = s.running;
-  note.textContent = s.error || (s.last || "").replace(/^\d\d:\d\d:\d\d [A-Z] /, ""); // drop the log's time/level
+  note.textContent = t(s.error || (s.last || "").replace(/^\d\d:\d\d:\d\d [A-Z] (exit: )?/, "")); // drop the log's time/level
   note.className = s.error ? "native-note err" : "native-note";
 }
 

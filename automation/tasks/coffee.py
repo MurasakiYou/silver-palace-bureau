@@ -423,7 +423,7 @@ class Bot:
         self.ctx = ctx  # runner's ctx carries the live hwnd for clicks
         if not ctx.dry_run and self.user_busy():
             if not self.paused:
-                log.info("paused: you have the mouse or another window; resuming after %.0fs idle with the game in front", IDLE_S)
+                log.info("Paused: let go of the mouse for 5 seconds with the game in front")  # IDLE_S; translated in the Bureau
             self.paused = True
             return
         if self.paused:
@@ -918,6 +918,11 @@ def replay(video):
     return seq
 
 
+def refuse(why):
+    log.info("exit: %s", why)  # the Bureau shows the last log line
+    raise SystemExit(why)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="coffee", description=__doc__.split("\n\n")[0])
     p.add_argument("--build-templates", nargs="+", metavar="VIDEO", help="game capture, then optionally the route capture")
@@ -940,11 +945,12 @@ def main(argv=None):
         return replay(args.replay)
     hwnd = window.find_game_window()
     if not hwnd:
-        raise SystemExit("Silver Palace window not found")
+        refuse("Silver Palace window not found")
     _, _, w, h = window.client_rect(hwnd)
     if h < 1 or abs(w / h - 16 / 9) > 0.01:
-        raise SystemExit(f"Coffeehouse requires a 16:9 client area, got {w}x{h}")
-    if not args.dry_run and input_idle_seconds() >= 10 and not window.focus(hwnd):
+        log.info("game window is %dx%d", w, h)
+        refuse("Set the game to a 16:9 window or full screen")
+    if not args.dry_run and not window.focus(hwnd):  # you pressed Start: do not wait behind the Bureau
         log.warning("could not bring the game to the front")
     if not args.dry_run:
         def refocus():  # a routine started while you were busy takes over once you have left the PC alone
