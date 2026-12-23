@@ -13,6 +13,7 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
   const pidFile = path.join(dir, "pid.txt");
   const stopFile = path.join(dir, "stop");
   const statusFile = path.join(dir, "status.json");
+  const watchFile = path.join(dir, "watch-now");
   const logFile = path.join(dir, "hilbert.log");
 
   const alive = (pid) => {
@@ -39,17 +40,45 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
     } catch { return ""; }
   }
 
+  function canResume(st) {
+    return st?.phase === "stopped" && st.resumable === true;
+  }
+
+  function diagnostics(enabled) {
+    try {
+      if (enabled === true) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.closeSync(fs.openSync(watchFile, "a"));
+      } else if (enabled === false) {
+        fs.rmSync(watchFile, { force: true });
+      }
+      return state();
+    } catch {
+      return { ...state(), error: "Could not change navigation logging." };
+    }
+  }
+
   function state() {
     const isRunning = running();
     const st = readStatus();
-    const s = isRunning ? st : (st && st.phase === "complete" ? st : null);
+    const resumable = !starting && !isRunning && canResume(st);
+    const s = isRunning || resumable || st?.phase === "complete" ? st : null;
+    const fighting = isRunning && (s?.phase === "fighting" || s?.phase === "fighting_bg");
+    const counts = fighting && s.enemies;
+    const enemies = Array.isArray(counts) && counts.length === 2 && counts.every(Number.isInteger)
+      && counts[0] >= 0 && counts[0] <= counts[1] && counts[1] > 0 ? counts : null;
     return {
       available: fs.existsSync(exe),
       running: isRunning,
+      resumable,
+      diagnostics: fs.existsSync(watchFile),
       starting: starting && !isRunning,
       stopping: isRunning && fs.existsSync(stopFile),
       phase: s ? s.phase : "off",
       detail: s ? (s.detail || "") : "",
+      enemies,
+      bossHealth: fighting && Number.isInteger(s.bossHealth) && s.bossHealth >= 0 && s.bossHealth <= 100 ? s.bossHealth : null,
+      stalled: enemies !== null && s.stalled === true,
       roomsCleared: s ? (s.roomsCleared || 0) : 0,
       cardsPicked: s ? (s.cardsPicked || 0) : 0,
       parries: s ? (s.parries || 0) : 0,
@@ -64,9 +93,13 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
 
   function start(opts = {}) {
     if (running() || starting) return Promise.resolve(state());
+    if (opts.resumeCurrent === true && !canResume(readStatus())) {
+      return Promise.resolve({ ...state(), error: "No stopped stay to resume." });
+    }
     fs.mkdirSync(dir, { recursive: true });
     fs.rmSync(stopFile, { force: true });
     const args = ["hilbert", "--stop-file", stopFile, "--log-file", logFile];
+    if (opts.resumeCurrent === true) args.push("--resume-current");
     if (opts.avoidElite === false) args.push("--allow-elite");
     if (opts.autoCheckout === false) args.push("--no-checkout");
     if (opts.autoShop === false) args.push("--skip-shop");
@@ -93,5 +126,5 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
   // Running, or launching (no pid.txt yet): Combat Assist stays out of the way either way.
   const busy = () => running() || starting;
 
-  return { state, start, stop, busy };
+  return { state, start, stop, busy, diagnostics };
 };

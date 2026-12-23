@@ -28,6 +28,30 @@ test("state() surfaces the runner's room progress, vouchers and items bought", (
   }
 });
 
+test("combat readings are bounded and cleared outside a fight", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hilbert-"));
+  const live = path.join(root, "hilbert");
+  fs.mkdirSync(live);
+  fs.writeFileSync(path.join(live, "pid.txt"), String(process.pid));
+  const runner = hilbertBot(root, root);
+  function readings(phase, enemies, bossHealth, stalled = true) {
+    fs.writeFileSync(path.join(live, "status.json"), JSON.stringify({ phase, enemies, bossHealth, stalled }));
+    const s = runner.state();
+    return [s.enemies, s.bossHealth, s.stalled];
+  }
+  try {
+    assert.deepStrictEqual(readings("fighting", [3, 8], null), [[3, 8], null, true]);
+    assert.deepStrictEqual(readings("fighting_bg", null, 65), [null, 65, false]);
+    assert.deepStrictEqual(readings("fighting", [9, 8], 101), [null, null, false]);
+    assert.deepStrictEqual(readings("fighting", ["0", 8], -1), [null, null, false]);
+    assert.deepStrictEqual(readings("navigating", [3, 8], 65), [null, null, false]);
+    fs.unlinkSync(path.join(live, "pid.txt"));
+    assert.deepStrictEqual(readings("fighting", [3, 8], 65), [null, null, false]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Spend Vitality is off by default and passed to the launcher only when on", async () => {
   const Settings = require("../src/main/settings");
   assert.strictEqual(Settings.DEFAULTS.hilbertSpendVitality, false);
@@ -72,4 +96,43 @@ test("Combat Assist stays out while Hilbert's Hotel is still launching (UAC, no 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("resume is explicit and only available for an interrupted stay", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hilbert-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "hilbert");
+  fs.mkdirSync(dir);
+  const status = path.join(dir, "status.json");
+  const calls = [];
+  const h = hilbertBot(root, root, () => {}, async (_exe, args) => { calls.push(args); return 0; });
+  for (const data of ["{", '{"phase":"stopped"}', '{"phase":"complete","resumable":true}']) {
+    fs.writeFileSync(status, data);
+    assert.strictEqual(h.state().resumable, false);
+    assert.ok((await h.start({ resumeCurrent: true })).error);
+  }
+  assert.strictEqual(calls.length, 0);
+  fs.writeFileSync(status, JSON.stringify({ phase: "stopped", resumable: true, progress: "9/12", spendVitality: true }));
+  assert.strictEqual(h.state().resumable, true);
+  assert.strictEqual(h.state().progress, "9/12");
+  await h.start({ resumeCurrent: true });
+  assert.ok(calls[0].includes("--resume-current"));
+  assert.ok(!calls[0].includes("--spend-vitality"));
+  assert.ok(h.state().resumable); // declining UAC kept the checkpoint
+  await h.start();
+  assert.ok(!calls[1].includes("--resume-current"));
+  fs.writeFileSync(path.join(dir, "pid.txt"), String(process.pid));
+  assert.strictEqual(h.state().resumable, false);
+});
+
+test("navigation diagnostics use the live watch-now flag and default to off", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hilbert-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const h = hilbertBot(root, root);
+  assert.strictEqual(h.state().diagnostics, false);
+  assert.strictEqual(h.diagnostics("true").diagnostics, false);
+  assert.strictEqual(h.diagnostics(true).diagnostics, true);
+  assert.ok(fs.existsSync(path.join(root, "hilbert", "watch-now")));
+  assert.strictEqual(hilbertBot(root, root).state().diagnostics, true);
+  assert.strictEqual(h.diagnostics(false).diagnostics, false);
 });

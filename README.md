@@ -44,7 +44,7 @@ Any screen size and window mode; Windows display scaling is handled.
 | 🧭 | **Exploration markers** | Marks the 5 nearest finds within 100 m, or the nearest on the current map layer if none are nearby. Markers show through walls. Includes chests, Lost Packages, postboxes, paintings, records, some Classical Curations, Words on the Street, mini-games and undiscovered Cognito Pins. NPC markers appear once their locations load. Conversations may have prerequisites. In **Collective Nightmares** (no minimap there) it marks every chest left (with Puzzle item markers on too). |
 | 🔌 | **Puzzle item markers** <sup>beta</sup> | While a puzzle runs, marks every item it sends you to find: **Electrified Cores** (Grid Shutdown, Mislocked Electric Gate), **Streetscape Recreation** objects, **Ruins Restoration** shards and **Spinotrode Voltacells**. Each marker goes once its item is in place. |
 | ⚔️ | **Combat Assist** <sup>beta</sup> <sup>new</sup> | For Casual Mode. When a fight starts it locks on and holds Basic Attack, answers the slow-motion **Parry** and **Dodge** prompts (keyboard, Xbox or PlayStation), and lets go when the fight ends. Keeps fighting when you switch to another window. **F9** in game turns it on or off. Any game language. |
-| 🏨 | **Hilbert's Hotel auto run** <sup>beta</sup> <sup>new</sup> | Plays a Hilbert's Hotel stay for you: starts battles, fights, picks the best reward card, spends Hospitality Vouchers in shops (best quality first), walks to the next door and checks out. Optional: spend Vitality on the last room's Check-In Incentives. **F10** stops it. Needs the game text in English. |
+| 🏨 | **Hilbert's Hotel auto run** <sup>beta</sup> <sup>new</sup> | Plays a Hilbert's Hotel stay for you: starts battles, fights, picks the best reward card, spends Hospitality Vouchers in shops (best quality first), walks to the next door and checks out. Optional: spend Vitality on the last room's Check-In Incentives. **F10** stops it. Supports English and Simplified Chinese in 16:9, including 2560×1440. |
 | 🃏 | **Scarlet Gambit level clearer** <sup>beta</sup> <sup>new</sup> | Plays every Scarlet Gambit level you haven't cleared, deck by deck: picks the hands and discards, buys and sells Informants, uses Wax Seals, and tries again after a loss. Travels to the card table by itself. In my run it cleared 19 levels with 4 losses, about 6-11 minutes each. Optional: spend Free Time on the repeat rewards. **F10** stops it, and a stopped level goes on where it was. Needs the game text in English and a 16:9 window; keep the game in front. |
 | 🔐 | **Safe passcodes** <sup>beta</sup> | A Challenger's Lockbox objective shows the safe's 4-digit code right in the objective line. Loads with Play; switches on and off while you play. |
 | 💬 | **Native subtitles** | Larger dialogue text (120%) with a stacked gold speaker name on a soft dark backdrop. |
@@ -74,6 +74,14 @@ for administrator rights once per start, because the game runs as administrator 
    with mods downloads Everlight from Aurora's GitHub. In game, **Alt+D** opens the drawer over the game (change it in Settings).
 
 That's all. Turn **Settings → Start with Windows** on if you want the shortcut ready whenever you play.
+
+### Resuming Hilbert's Hotel
+
+After **Stop** or **F10**, choose **Resume stay** only if you are still in the same stay. The runner reads the current screen and restores room progress, combat and card counts, purchases, vouchers and whether you finished the current shop. It cannot reload a game save. **New stay** starts with fresh counters. Both use your current settings. Resuming skips further Vitality claims if one was already attempted.
+
+To investigate a navigation problem, switch on **Navigation diagnostics** under **Automation → Hilbert's Hotel**. Use **Open log folder** to find `hilbert.log`. While the runner is observing the game, the extra lines record the state, room, target position and recognition time about every three seconds. This is off by default and stays on until you switch it off. You can toggle it during a run.
+
+For the command line, use `helper.exe hilbert --resume-current` with the same `--log-file` as the stopped run. The runner reads `status.json` next to that log. Creating or removing an empty `watch-now` file in that folder also switches diagnostics on or off.
 
 ## How it works
 

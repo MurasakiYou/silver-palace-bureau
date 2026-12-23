@@ -12,7 +12,7 @@ class Start(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.multiple(
                 coffee, load_templates=mock.DEFAULT, Bot=mock.DEFAULT, Screen=mock.DEFAULT, ocr_engine=mock.DEFAULT,
                 input_idle_seconds=lambda: 0.0, inputs=mock.DEFAULT, LOG_DIR=Path(d)), \
-                mock.patch.object(coffee.logging, "FileHandler"), mock.patch.object(coffee.runner, "run") as run, \
+                mock.patch.object(coffee.logging, "basicConfig"), mock.patch.object(coffee.logging, "FileHandler"), mock.patch.object(coffee.runner, "run") as run, \
                 mock.patch.object(coffee.threading, "Thread"), \
                 mock.patch.object(coffee.window, "find_game_window", return_value=hwnd), \
                 mock.patch.object(coffee.window, "client_rect", return_value=(0, 0, *size)), \
