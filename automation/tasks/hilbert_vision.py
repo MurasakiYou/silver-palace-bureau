@@ -286,6 +286,7 @@ class HilbertVision:
         self._track = None
         self._tracked_progress = ""
         self._sweep = 0
+        self._seen_chinese = False
         self._route = None
         self._grid_cache = None
 
@@ -597,6 +598,8 @@ class HilbertVision:
             x0, x1 = min(xs) / w, max(xs) / w
             y0, y1 = min(ys) / h, max(ys) / h
             out.append(OcrBox(str(txt).strip(), float(conf), (x0 + x1) * 0.5, (y0 + y1) * 0.5, x0, y0, x1, y1))
+        if not self._seen_chinese and any(zh.has_han(b.text) for b in out):
+            self._seen_chinese = True
         return out
 
     def find_doors(
@@ -700,11 +703,12 @@ class HilbertVision:
         A box cut by a tile's inner edge is dropped, the other tile has it whole: the hourglass's "Start Battle" read
         as "t Battle" was taken for a battle door (18:56)."""
         boxes: list[OcrBox] = []
-        # Alternate a single overview with detailed overlapping reads for small/distant text.
+        # Keep the original English tiles until Chinese text has been observed.
         self._sweep += 1
-        detail = self._sweep % 3 == 0
+        detail = not self._seen_chinese or self._sweep % 3 == 0
+        width = (850 if detail else 1200) if self._seen_chinese else 736
         for tx0, tx1 in (DOOR_TILES if detail else ((0., 1.),)):
-            for b in self.ocr_region(frame_bgr, tx0, DOOR_Y0, tx1, DOOR_Y1, max_w=850 if detail else 1200):
+            for b in self.ocr_region(frame_bgr, tx0, DOOR_Y0, tx1, DOOR_Y1, max_w=width):
                 cut = (tx0 > 0 and b.x0 < tx0 + 0.005) or (tx1 < 1 and b.x1 > tx1 - 0.005)
                 if not cut and not any(abs(b.cx - k.cx) < 0.03 and abs(b.cy - k.cy) < 0.015 for k in boxes):
                     boxes.append(b)
@@ -879,11 +883,12 @@ class HilbertVision:
             if delta.mean() < 1.3 and np.count_nonzero(delta > 38) < 145:
                 raw = cached[2]
         if raw is None:
-            raw = self.ocr_region(frame_bgr, .005, .083, .695, .975, max_w=931)
+            raw = self.ocr_region(frame_bgr, .005, .083, .695, .975, max_w=931) if self._seen_chinese else []
             # Keep small or unusual price labels readable if the single pass missed them.
             if not any(PRICE_RE.fullmatch(b.text.strip()) for b in raw):
-                raw = (self.ocr_region(frame_bgr, 0, .08, .37, .98, max_w=880)
-                       + self.ocr_region(frame_bgr, .33, .08, .72, .98, max_w=880))
+                width = 880 if self._seen_chinese else 736
+                raw = (self.ocr_region(frame_bgr, 0, .08, .37, .98, max_w=width)
+                       + self.ocr_region(frame_bgr, .33, .08, .72, .98, max_w=width))
             self._grid_cache = time.monotonic(), thumb, raw
         grid: list[OcrBox] = []
         for b in sorted(raw, key=lambda b: -len(b.text)):
@@ -1153,7 +1158,7 @@ class HilbertVision:
         # panel when the objective changes or we are close to a shop / last-room NPC.
         simple_door = door_search and DOOR_OBJECTIVE_RE.search(obj_txt.replace(" ", "")) and not any(
             c in obj_txt for c in TARGET_OBJECTIVES)
-        if simple_door and self._sweep % 3 and not getattr(self, "search_shop", False):
+        if self._seen_chinese and simple_door and self._sweep % 3 and not getattr(self, "search_shop", False):
             inter_boxes = [b for b in label_boxes if .45 <= b.cx <= .80 and .40 <= b.cy <= .62]
         else:
             inter_boxes = self.ocr_region(frame_bgr, .45, .40, .80, .68, max_w=622)

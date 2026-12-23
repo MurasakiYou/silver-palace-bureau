@@ -18,11 +18,23 @@ class HotelScreens(unittest.TestCase):
         self.frame = np.zeros((1440, 2560, 3), dtype=np.uint8)
         self.vision = HilbertVision(use_ocr=False)
 
+    def test_english_shop_and_first_door_use_both_tiles(self):
+        read = self.vision.ocr_region = Mock(return_value=[])
+        self.vision.shop_scan(self.frame)
+        self.assertEqual([(c.args[1:], c.kwargs["max_w"]) for c in read.call_args_list[:2]],
+                         [((0, .08, .37, .98), 736), ((.33, .08, .72, .98), 736)])
+        read.reset_mock()
+        read.side_effect = [[], [box("Supplies Shop", .65, .3)]]
+        hits, _ = self.vision.find_door_labels(self.frame)
+        self.assertTrue(hits)
+        self.assertEqual([c.kwargs["max_w"] for c in read.call_args_list], [736, 736])
+
     def menu(self, *boxes):
         self.vision.ocr_region = Mock(side_effect=[list(boxes), []])
         return self.vision._classify_menu(self.frame)
 
     def world(self, objective, *rows, **options):
+        self.vision._seen_chinese = True
         self.vision.ocr_region = Mock(side_effect=[[], [box(objective, 0.1, 0.25)], list(rows)])
         self.vision.final_beacon = Mock(return_value=None)
         self.vision.find_hourglass_beacon = Mock(return_value=None)
