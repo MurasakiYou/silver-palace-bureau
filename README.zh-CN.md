@@ -153,6 +153,7 @@ Cursor、ChatGPT 桌面版、VS Code 等）后重启即可。
 
 国服为实验性支持：模组开关和启动按钮与国际服相同，但模组基于国际服文件制作。新旧客户端并存时，事务局优先选择 `Silver Palace\SilverPalaceGames\Silver Palace`。
 如有需要，可在设置中选择对应的官方启动器。国服 1.0.0.36 目前只确认了角色反虚化和探索标记。其他模组如有异常，请先关闭并提交 issue。
+可选探索地图见[国服使用说明](docs/cn-client.md)。
 Epic 和 Steam 版尚未验证，主机和手机不支持。
 </details>
 
