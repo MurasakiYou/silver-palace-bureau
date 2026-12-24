@@ -100,10 +100,12 @@ function syncBanners() {
   const list = [];
   if (!nativeState.gameFound) list.push(banner(t("Silver Palace was not found. Choose its folder in Settings."), t("Choose folder"), chooseGameDir, "err"));
   if (updateState.available) {
-    const { latest, phase, percent, file } = updateState;
+    const { latest, phase, percent, bytes, file } = updateState;
     const loading = phase === "download" || phase === "preparing";
     const failed = phase === "failed";
-    const message = phase === "download" ? t("Downloading") + " · " + percent + "%"
+    const mb = n => (n / 1e6).toFixed(1);
+    const message = phase === "download" ? t("Downloading") + " · " + percent + "%" +
+      " (" + mb(bytes) + " / " + mb(file.size) + " MB)"
       : phase === "preparing" ? t("Verifying and preparing…")
       : phase === "busy" ? t("Close the game and stop helpers first.")
       : failed ? t("Update failed. Try again or download manually.")

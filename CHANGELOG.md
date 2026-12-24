@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.4 · 2026-12-23
+
+- **Update & restart** replaces the blank console window with a dark progress dialog showing localized stages (Closing, Installing, Restarting) and elapsed time. A clear error dialog appears if installation fails.
+- **Update download** shows the live percentage and megabytes transferred out of the total in English and Simplified Chinese.
+
 ## 1.5.3 · 2026-12-23
 
 - **Scarlet Gambit, Coffeehouse and Hilbert's Hotel** bring the game forward and start checking the screen as soon as you press Start. There is no startup countdown.

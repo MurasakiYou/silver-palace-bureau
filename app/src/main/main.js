@@ -311,16 +311,15 @@ async function applyUpdate() {
     coffee.state().running || combat.state().running || hilbert.busy() || gambit.busy() || quitting;
   try {
     if (await busy()) return showUpdate({ phase:"busy" });
-    showUpdate({ phase:"download", percent:0 });
-    const staged = await updater.prepare(update.file, process.execPath, percent => {
-      showUpdate({ phase:percent === 100 ? "preparing" : "download", percent });
+    showUpdate({ phase:"download", percent:0, bytes:0 });
+    const language = settings.data.language || (/^zh/i.test(app.getLocale()) ? "zh" : "en");
+    const started = await updater.prepare(update.file, {
+      exe:process.execPath, latest:update.latest, language, logFile:LOG_FILE
+    }, (percent, bytes) => {
+      showUpdate({ phase:percent === 100 ? "preparing" : "download", percent, bytes });
       if (alive()) win.setProgressBar(percent / 100);
-    });
-    if (await busy()) {
-      fs.rmSync(staged.dir, { recursive:true, force:true, maxRetries:3 });
-      return showUpdate({ phase:"busy" });
-    }
-    app.relaunch({ execPath:staged.execPath, args:staged.args });
+    }, busy);
+    if (!started) return showUpdate({ phase:"busy" });
     quitting = true;
     app.quit();
   } catch (e) {
