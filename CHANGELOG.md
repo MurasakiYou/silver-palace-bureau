@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2 · 2026-12-23
+
+- **Scarlet Gambit** brings the game forward on Start and reports startup problems clearly. Simplified Chinese support for 红藤秘弈 covers menus, travel, shop cards, editions, Fate, difficulties and results.
+- **Hilbert's Hotel** supports Simplified Chinese in 16:9. You can resume a stopped stay with counters intact or start a new stay. Navigation diagnostics are optional. Thanks to @VailElla (#8).
+
 ## 1.5.1 · 2026-12-23
 
 - **Coffeehouse** brings the game forward as soon as you press Start. Move the mouse to pause. Play resumes after 2 seconds without mouse movement while the game is in front.

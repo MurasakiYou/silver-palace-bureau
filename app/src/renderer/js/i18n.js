@@ -166,8 +166,8 @@ const ZH = {
   "Removes the drill curl in front of her shoulder": "去掉肩前的螺旋卷发",
   "Scarlet Gambit": "红藤秘弈",
   "Level clearer": "自动通关关卡",
-  "Plays every Scarlet Gambit level you haven't cleared, deck by deck, and tries again after a loss. Start it at the card table or anywhere in the open world. Keep the game in front and leave the mouse alone. F10 stops it; a stopped level goes on where it was. Needs the game text in English and a 16:9 window.":
-    "逐个牌组打通你还没通关的红藤秘弈关卡，失败后自动重试。可在牌桌前或大世界任意位置启动。请让游戏保持在最前，不要动鼠标。按 F10 停止，停下的关卡之后会接着打。需要英文游戏文本和 16:9 画面。",
+  "Plays every Scarlet Gambit level you haven't cleared, deck by deck, and tries again after a loss. Start it at the card table or anywhere in the open world. Keep the game in front and leave the mouse alone. F10 stops it; a stopped level goes on where it was. Supports English and Simplified Chinese in 16:9.":
+    "逐个牌组打通你还没通关的红藤秘弈关卡，失败后自动重试。可在牌桌前或大世界任意位置启动。请让游戏保持在最前，不要动鼠标。按 F10 停止，停下的关卡之后会接着打。支持英文和简体中文，适用 16:9 画面。",
   "Clear levels": "开始通关",
   "Spend Free Time for rewards": "消耗空闲行程领取奖励",
   "Claims the repeat rewards after each level with the Free Time you have (up to 75). First-clear rewards are free either way. Never buys or tops up Free Time.":

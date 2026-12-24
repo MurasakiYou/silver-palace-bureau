@@ -61,16 +61,21 @@ def decode(data):
 if __name__ == "__main__":
     files = newest()
     tables = {n.removesuffix(".data"): decode(b) for n, b in files.items() if n.endswith(".data")}
-    text = {dict(r)[1]: dict(r).get(2, b"").decode() for r in load(["c_en"])["c_en"]}
+    loaded = load(["c_en", "c_zh"])
+    text = {dict(r)[1]: dict(r).get(2, b"").decode() for r in loaded["c_en"]}
+    text_zh = {dict(r)[1]: dict(r).get(2, b"").decode() for r in loaded["c_zh"]}
     names = {row["CardName"]: text[row["CardName"]] for t in SHOP for row in tables[t]}
+    names_zh = {row["CardName"]: text_zh[row["CardName"]] for t in SHOP for row in tables[t] if row["CardName"] in text_zh}
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     for n, b in files.items():
         if n.endswith(".luac"):
             (OUT / n).write_bytes(b)
-    (OUT / "rules.json").write_text(json.dumps({"tables": tables, "names": names}, ensure_ascii=False), encoding="utf8")
+    (OUT / "rules.json").write_text(
+        json.dumps({"tables": tables, "names": names, "names_zh": names_zh}, ensure_ascii=False), encoding="utf8"
+    )
     # The player must still win the first level with these rules, against the game's own scoring.
     from automation.gambit.sim import play
     result = play((101, 1000, None, False, {}))
     assert result["win"], result
-    print(f"{len(files)} files, {len(names)} shop items -> {OUT}; level 101 won in {result['sec']:.0f} s")
+    print(f"{len(files)} files, {len(names)} shop items ({len(names_zh)} zh) -> {OUT}; level 101 won in {result['sec']:.0f} s")

@@ -1,0 +1,241 @@
+"""Offline Scarlet Gambit tests. No game window or live input required."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as Box
+from unittest.mock import Mock, call, patch
+
+from automation.tasks import gambit as g
+
+
+class StartupTests(unittest.TestCase):
+    def setUp(self):
+        self.live = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(g, "LIVE", self.live))
+        self.enterContext(patch.object(sys, "argv", ["gambit"]))
+        self.enterContext(patch.object(g.logging, "basicConfig"))
+        self.window = self.enterContext(patch.object(g, "window"))
+        self.window.find_game_window.return_value = 7
+        self.window.client_rect.return_value = (0, 0, 1600, 900)
+        self.window.is_foreground.return_value = False
+        self.bot = self.enterContext(patch.object(g, "Bot"))
+        self.events = Mock()
+        self.events.attach_mock(self.window.focus, "focus")
+        self.events.attach_mock(self.bot, "load")
+
+    def test_focus_before_loading_and_retry_once(self):
+        for first, foreground, second in [(True, False, False), (False, True, False), (False, False, True)]:
+            with self.subTest(first=first, foreground=foreground):
+                self.events.reset_mock()
+                self.window.focus.side_effect = [first, second]
+                self.window.is_foreground.return_value = foreground
+                with self.assertNoLogs(g.log, "WARNING"):
+                    g.main()
+                order = [c[0] for c in self.events.mock_calls]
+                expected = ["focus", "load"]
+                if not first and not foreground:
+                    expected.append("focus")
+                self.assertEqual(order, expected + ["load().run"])
+                self.assertEqual(self.bot.return_value.hwnd, 7)
+
+    def test_failed_retry_warns(self):
+        self.window.focus.return_value = False
+        with self.assertLogs(g.log, "WARNING") as messages:
+            g.main()
+        self.assertEqual(self.window.focus.call_args_list, [call(7), call(7)])
+        self.assertIn("could not bring the game to the front", messages.output[0])
+        self.bot.return_value.run.assert_called_once()
+
+    def test_startup_refusals(self):
+        for hwnd, h, reason in [(None, 900, "game window not found"), (7, 1000, "16:9"), (7, 0, "16:9")]:
+            with self.subTest(hwnd=hwnd, height=h):
+                self.window.find_game_window.return_value = hwnd
+                self.window.client_rect.return_value = (0, 0, 1600, h)
+                with self.assertLogs(g.log, "INFO") as messages:
+                    g.main()
+                self.assertIn("exit:", messages.output[-1])
+                status = json.loads((self.live / "status.json").read_text())
+                self.assertEqual(status["phase"], "off")
+                self.assertIn(reason, status["detail"].lower())
+                self.bot.assert_not_called()
+                self.window.focus.assert_not_called()
+
+    def test_load_exception_writes_status(self):
+        self.bot.side_effect = RuntimeError("OCR unavailable")
+        with self.assertLogs(g.log, "ERROR"):
+            g.main()
+        self.assertEqual(json.loads((self.live / "status.json").read_text())["phase"], "off")
+
+
+class ReaderTests(unittest.TestCase):
+    def setUp(self):
+        with patch.object(g, "Rules"), patch.object(g, "Reader"):
+            self.bot = g.Bot(Box())
+        b = self.bot
+        b.frame = None
+        b.grab, b.click, b.snap, b.new_rules = Mock(), Mock(), Mock(), Mock()
+        self.tap = self.enterContext(patch.object(g.inputs, "tap"))
+        self.enterContext(patch.object(g.time, "sleep"))
+
+    def show(self, *words):
+        self.bot.reader.read.return_value = [Box(text=t, x=900, y=500) for t in words]
+
+    def test_pause_does_not_refocus(self):
+        b = self.bot
+        b.hwnd, b.status, b.stopped = 7, Mock(), Mock()
+        with patch.object(g, "window") as w:
+            w.is_foreground.side_effect = [False, True]
+            b.check()
+            w.focus.assert_not_called()
+            self.assertEqual(b.status.call_args.args[0], "paused")
+
+    def test_screens(self):
+        cases = {
+            "shop": ["桌边服务 下一回合"],
+            "topup": ["行程补充", "精力补充", "补充方式", "行程计划表", "兑换次数：", "精力已满",
+                      "今日还可补充", "补充次数已达上限"],
+            "levels": ["关卡选择"], "decks": ["已通关 挑战"],
+            "finished": ["重新挑战 退出", "再次挑战 离开"],
+            "claim": ["领取奖励 精力 空闲行程", "耗费空闲行程"],
+            "result": ["最高传闻价值"], "gateway": ["结算 红藤尽头"],
+            "press": ["点击空白处", "点击任意位置", "空白区域关闭", "[秘密线索]获得", "获得秘密线索", "胜利奖励"],
+            "seal": ["出牌（3） 取消", "对手得分 取消"], "table": ["出牌（4）", "出牌 (3)", "Play(2)"],
+            "busy": ["对方：", "对手得分", "弃牌（1）", "弃牌 (2)"],
+            "confirm": ["确认", "确定"], "unknown": ["确认 取消", "精力 空闲行程", "桌边服务"],
+        }
+        for expected, examples in cases.items():
+            for text in examples:
+                with self.subTest(text=text):
+                    self.show(text)
+                    self.assertEqual(self.bot.look(), expected)
+        self.show("确认", *(["其他"] * 11))
+        self.assertEqual(self.bot.look(), "unknown")
+
+    def test_topup_and_confirm_actions(self):
+        self.show("行程补充", "取消", "确定")
+        self.bot.step()
+        self.assertTrue(self.bot.no_claim)
+        self.bot.click.assert_called_once_with(900, 500, 1.5)
+        self.show("确认")
+        self.bot.step()
+        self.bot.click.assert_called_with(900, 500, 0.8)
+
+    def test_table_prompt_position(self):
+        self.bot.reader.read.return_value = [Box(text="红藤秘弈", x=786, y=262)]
+        self.assertFalse(self.bot.sit_down())
+        self.tap.assert_not_called()
+        self.show("Ｆ 红藤秘弈")
+        self.assertTrue(self.bot.sit_down())
+        self.tap.assert_called_once_with("f")
+
+    def test_chinese_travel_menu(self):
+        b = self.bot
+        b.check, b.status = Mock(), Mock()
+        b.sit_down = Mock(side_effect=[False, True])
+        screens = [[Box(text=t, x=900, y=500)] for t in
+                                     ("城中动向", "内幕交换", "红藤秘弈", "快速移动")]
+        b.reader.read.side_effect = screens + [[Box(text="地图")] * 5]
+        with patch.object(g.inputs, "move_rel"):
+            b.travel()
+        self.assertEqual(b.click.call_count, 4)
+
+    def test_travel_capture(self):
+        path = g.FRAMES / "her_gambit_211111_travel.png"
+        if not path.exists():
+            self.skipTest("optional SP_FRAMES travel capture absent")
+        self.bot.reader = g.Reader()
+        self.bot.grab.return_value = g.cv2.imread(str(path))
+        self.assertFalse(self.bot.sit_down())
+        self.tap.assert_not_called()
+
+    def test_count_and_counter(self):
+        b = self.bot
+        b.text = "桌边服务"
+        b.reader.line.return_value = ("3/5", 1)
+        self.assertEqual(b.count("informants"), 3)
+        b.reader.line.assert_called_once_with(None, 218, 184, 324, 204)
+        for text in ["出牌（4）", "出牌(4)"]:
+            b.reader.line.return_value = (text, 1)
+            self.assertEqual(b.counter("play"), 4)
+
+    def test_pick_level(self):
+        b = self.bot
+        b.deck = 1
+        for i, numeral in enumerate("ⅠⅡⅢⅣⅤⅥⅦⅧ", 1):
+            b.decks = {1: (i - 1, 8)}
+            b.reader.line.side_effect = [("难度" + numeral, 1), ("开始竞秘", 1)]
+            b.pick_level()
+            b.rules.do.assert_called_with("new", 100 + i)
+            b.click.assert_called_with(1388, 825, 3.0)
+        b.rules.do.reset_mock()
+        b.level = 108
+        b.reader.line.side_effect = [("难度Ⅷ", 1), ("继续竞秘", 1)]
+        b.pick_level()
+        b.rules.do.assert_not_called()
+        b.decks = {1: (2, 8)}
+        b.reader.line.side_effect = [("Difficulty", 1)]
+        b.pick_level()
+        b.click.assert_called_with(132, 334, 1.0)
+
+    def test_loss(self):
+        b = self.bot
+        b.text = "竞秘失败"
+        b.rules.info = Box(round=2, last=4)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g, "LIVE", Path(tmp)):
+            (g.LIVE / "journal.json").write_text("[]")
+            b.result()
+            self.assertEqual((b.wins, b.losses), (0, 1))
+            b.snap.assert_called_once_with("lost")
+
+    def test_open_card(self):
+        b = self.bot
+        b.rules.info = Box(jokers={1: 11})
+        b.rules.names = {(1, 11): "test"}
+        b.rules.names_zh = {(1, 11): "霜雪之冠"}
+        for title in ["霜雪之冠（说明）", "霜 雪之官", "Test"]:
+            self.show(title)
+            self.assertEqual(b.open_card(1, 1), "test")
+        b.rules.names_zh[1, 11] = "辐射"
+        self.show("辐射：说明")
+        self.assertEqual(b.open_card(1, 1), "test")
+        self.show("辐身")
+        with self.assertRaises(g.Stop):
+            b.open_card(1, 1)
+
+    def test_editions_and_fate(self):
+        b = self.bot
+        b.rules.names = {(1, 11): "test", (3, 22): "tarot"}
+        for labels in [("恐惧", "狡猾", "愉悦", "狂热"), ("Fear", "Cunning", "Delight", "Fervour")]:
+            b.rules.find.return_value = (1, 11, [1, 2, 3, 4, 5])
+            b.reader.line.side_effect = [(v, 1) for n in range(2, 6) for v in ("辐射", str(n))]
+            b.reader.read.side_effect = [[Box(text=label + "：" + fate)]
+                                         for label, fate in zip(labels, ["宿命：", "Fate:", "", ""])]
+            items = b.shop_items()
+            self.assertEqual([v["item"][2:] for v in items], [[n, n] for n in range(2, 6)])
+            self.assertEqual([v["fate"] for v in items], [True, True, False, False])
+        b.rules.find.return_value = (3, 22, 4)
+        b.reader.line.side_effect = [("赋权", 1), ("4", 1)] * 4
+        b.reader.read.side_effect = None
+        self.show("狂热：Fear:")
+        self.assertTrue(all(item["item"] == [3, 22, 1, 4] for item in b.shop_items()))
+
+
+class NameTests(unittest.TestCase):
+    def test_bilingual_lookup(self):
+        names = ["辐射", "霜雪之冠", "血蔷之冠", "血亲之冠", "奇数至上", "偶数至上"]
+        rows = [{"CardName": i, "ID": i, "BuyPrice": [1]} for i in range(len(names))]
+        data = {"names": {str(i): f"Card {i}" for i in range(len(names))},
+                "names_zh": {str(i): name for i, name in enumerate(names)},
+                "tables": {"p_balatrojokerstable": rows, "p_balatroplanetstable": [], "p_balatrotarotstable": []}}
+        with patch.object(g, "new_state", return_value=Mock()), patch.object(g, "rules", return_value=data):
+            rules = g.Rules()
+        for i, name in enumerate(names):
+            self.assertEqual(rules.find(name), (1, i, [1]))
+            self.assertEqual(rules.find(" ＣＡＲＤ " + str(i)), rules.find(name))
+        self.assertEqual(rules.find("【辐 射】"), rules.find("辐射"))
+        self.assertIsNone(rules.find("辐身"))
+        self.assertEqual(rules.find("霜雪之官"), rules.find("霜雪之冠"))
+        self.assertIsNone(rules.find("血字之冠"))
+        self.assertIsNone(rules.find("单数至上"))

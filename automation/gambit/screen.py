@@ -1,4 +1,4 @@
-"""Read Scarlet Gambit's English screens. Coordinates are in a 1600x900 view of the client area."""
+"""Read Scarlet Gambit's English and Simplified Chinese screens. Coordinates are in a 1600x900 view of the client area."""
 import re
 
 import cv2

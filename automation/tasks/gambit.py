@@ -13,6 +13,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 import cv2
@@ -26,9 +27,50 @@ from automation.gambit.screen import H, W, Reader, num
 LIVE = Path("build/gambit")  # --live-dir
 FRAMES = Path(os.environ.get("SP_FRAMES", "work"))  # real captures for --self-test
 log = logging.getLogger("gambit")
-EDITIONS = {"fear": 2, "cunning": 3, "delight": 4, "fervour": 5}
+EDITIONS = {r"\bfear": 2, r"\bcunning": 3, r"\bdelight": 4, r"\bfervour": 5,
+            "恐惧": 2, "狡猾": 3, "愉悦": 4, "狂热": 5}
 SLOTS = ((504, 243), (953, 243), (504, 428), (953, 428))  # left top of each shop item's text
 PLAY, DISCARD, IDLE = (1022, 577), (577, 577), (800, 470)
+
+
+def normalized(text):
+    return unicodedata.normalize("NFKC", text).strip().lower()
+
+
+def has_han(text):
+    return bool(re.search(r"[\u4e00-\u9fff]", text))
+
+
+def compact(text):
+    return re.sub(r"[\W_]+", "", text)
+
+
+def matches_title(text, name, name_zh):
+    text = normalized(text)
+    if name_zh and has_han(text):
+        prefix = compact(text)[:len(name_zh)]
+        return prefix == name_zh or (len(name_zh) >= 3 and
+                                     difflib.SequenceMatcher(None, prefix, name_zh).ratio() >= 0.75)
+    return text.startswith(name) or difflib.SequenceMatcher(None, text[:len(name) + 2], name).ratio() > 0.8
+
+
+def game_window():
+    hwnd = window.find_game_window()
+    if not hwnd:
+        raise Stop("game window not found")
+    _, _, w, h = window.client_rect(hwnd)
+    if h < 1 or abs(w / h - W / H) > 0.02:
+        raise Stop("set the game to a 16:9 window or full screen")
+    return hwnd
+
+
+def write_status(phase, detail="", bot=None):
+    i = bot.rules.info if bot and bot.rules.journal else None
+    (LIVE / "status.json").write_text(json.dumps({
+        "phase": phase, "detail": detail, "level": (bot.level or 0) if bot else 0,
+        "wins": bot.wins if bot else 0, "losses": bot.losses if bot else 0,
+        "round": i.round if i else 0, "rounds": i.last if i else 0,
+        "target": i.target if i else 0, "total": i.total if i else 0, "money": i.money if i else 0}), encoding="utf8")
 
 
 def joker_spots(n):
@@ -68,10 +110,19 @@ class Rules:
         self.journal = []
         data = rules()
         tables, en = data["tables"], data["names"]
-        self.items = {en[str(r["CardName"])].lower(): (kind, r["ID"], r["BuyPrice"])
-                      for kind, t in ((1, "p_balatrojokerstable"), (2, "p_balatroplanetstable"), (3, "p_balatrotarotstable"))
-                      for r in tables[t]}
-        self.names = {(kind, id_): name for name, (kind, id_, _) in self.items.items()}
+        zh = data.get("names_zh", {})
+        self.items, self.names, self.names_zh = {}, {}, {}
+        for kind, table in ((1, "p_balatrojokerstable"), (2, "p_balatroplanetstable"), (3, "p_balatrotarotstable")):
+            for row in tables[table]:
+                key, id_ = str(row["CardName"]), row["ID"]
+                item = (kind, id_, row["BuyPrice"])
+                name = normalized(en[key])
+                self.names[kind, id_] = name
+                self.items[name] = item
+                if zh.get(key):
+                    name_zh = normalized(zh[key])
+                    self.names_zh[kind, id_] = name_zh
+                    self.items[name_zh] = item
 
     def ask(self, name, *args):
         return self.live[name](*[self.lua.table_from(a, recursive=True) if isinstance(a, (list, tuple)) else a for a in args])
@@ -89,7 +140,21 @@ class Rules:
 
     def find(self, name):
         """(kind, id, prices) of a shop name, forgiving a misread letter."""
-        hit = difflib.get_close_matches(name.lower(), self.items, 1, 0.75)
+        key = normalized(name)
+        exact = self.items.get(key)
+        if exact:
+            return exact
+        if has_han(key):
+            key = compact(key)
+            exact = self.items.get(key)
+            if exact or len(key) < 3:
+                return exact
+            scores = sorted((difflib.SequenceMatcher(None, key, candidate).ratio(), candidate)
+                            for candidate in self.names_zh.values() if len(candidate) >= 3)
+            if not scores or scores[-1][0] < 0.75 or (len(scores) > 1 and scores[-1][0] == scores[-2][0]):
+                return None
+            return self.items[scores[-1][1]]
+        hit = difflib.get_close_matches(key, self.names.values(), 1, 0.75)
         return self.items[hit[0]] if hit else None
 
     @property
@@ -121,12 +186,7 @@ class Bot:
     def check(self):
         self.stopped()
         if not window.is_valid(self.hwnd):
-            self.hwnd = window.find_game_window()
-            if not self.hwnd:
-                raise Stop("game window not found")
-            _, _, w, h = window.client_rect(self.hwnd)
-            if abs(w / h - W / H) > 0.02:
-                raise Stop("set the game to a 16:9 window or full screen")
+            self.hwnd = game_window()
         waited = False
         while not window.is_foreground(self.hwnd):
             if not waited:
@@ -161,56 +221,56 @@ class Bot:
         inputs.glide(*self.point(*IDLE))
 
     def status(self, phase, detail=""):
-        i = self.rules.info if self.rules.journal else None
-        (LIVE / "status.json").write_text(json.dumps({
-            "phase": phase, "detail": detail, "level": self.level or 0, "wins": self.wins, "losses": self.losses,
-            "round": i.round if i else 0, "rounds": i.last if i else 0,
-            "target": i.target if i else 0, "total": i.total if i else 0, "money": i.money if i else 0}), encoding="utf8")
+        write_status(phase, detail, self)
 
     # ---- reading ----
     def look(self):
         """(screen name, text boxes)"""
         boxes = self.reader.read(self.grab())
-        text = " | ".join(b.text for b in boxes).lower()
+        text = normalized(" | ".join(b.text for b in boxes))
         self.text, self.boxes = text, boxes
 
         def has(*words):
             return any(w in text for w in words)
-        if has("table service") and has("next round"):
+        if (has("table service") and has("next round")) or (has("桌边服务") and has("下一回合")):
             return "shop"
-        if has("replenish", "itinerary", "exchanges:", "vitality"):
+        if has("replenish", "itinerary", "exchanges:", "vitality", "行程补充", "精力补充", "补充方式",
+               "行程计划表", "兑换次数:", "精力已满", "今日还可补充", "补充次数已达上限"):
             return "topup"
-        if has("level selection"):
+        if has("level selection", "关卡选择"):
             return "levels"
-        if has("cleared:") and has("challenge"):
+        if (has("cleared:") and has("challenge")) or (has("已通关") and has("挑战")):
             return "decks"
-        if has("try again") and has("exit", "leave"):
+        if (has("try again") and has("exit", "leave")) or (has("重新挑战", "再次挑战") and has("退出", "离开")):
             return "finished"
-        if has("claim rewards", "expend free time"):
+        if has("claim rewards", "expend free time", "领取奖励", "耗费空闲行程"):
             return "claim"
-        if has("highest chip value"):
+        if has("highest chip value", "最高传闻价值"):
             return "result"
-        if has("tally") and has("scarlet finale"):
+        if (has("tally") and has("scarlet finale")) or (has("结算") and has("红藤尽头")):
             return "gateway"
-        if has("press anywhere", "click anywhere", "obtained insider info", "victory rewards"):
+        if has("press anywhere", "click anywhere", "obtained insider info", "victory rewards", "点击空白处",
+               "点击任意位置", "空白区域关闭", "秘密线索]获得", "获得秘密线索", "胜利奖励"):
             return "press"
-        if has("opponent") or has("play (", "discard ("):
-            return "seal" if has("cancel") else "table" if has("play (") else "busy"
-        # Tutorial popups have Confirm alone. Beside a Cancel it may spend something, so it is never pressed there.
-        if has("confirm") and not has("cancel") and len(boxes) < 12:
+        play_btn = has("play (", "play(", "出牌(", "出牌 (")
+        disc_btn = has("discard (", "discard(", "弃牌(", "弃牌 (")
+        if has("opponent", "对方:", "对手得分") or play_btn or disc_btn:
+            return "seal" if has("cancel", "取消") else "table" if play_btn else "busy"
+        # Beside a Cancel, Confirm may spend something.
+        if has("confirm", "确认", "确定") and not has("cancel", "取消") and len(boxes) < 12:
             return "confirm"
         return "unknown"
 
     def box(self, pattern, x0=0, y0=0, x1=W, y1=H):
         for b in self.boxes:
-            m = re.search(pattern, b.text, re.I)
+            m = re.search(pattern, normalized(b.text), re.I)
             if m and x0 <= b.x <= x1 and y0 <= b.y <= y1:
                 return b, m
         return None, None
 
     def counter(self, which):
         x = 960 if which == "play" else 515
-        m = re.search(r"\((\d+)", self.reader.line(self.frame, x, 564, x + 124, 590)[0])
+        m = re.search(r"\((\d+)", normalized(self.reader.line(self.frame, x, 564, x + 124, 590)[0]))
         return int(m[1]) if m else None
 
     def table(self):
@@ -328,6 +388,7 @@ class Bot:
         i = self.rules.info
         ids = list((i.jokers if kind == 1 else i.tarots).values())
         name, down = self.rules.names[kind, ids[index - 1]], 75 if self.look() == "shop" else 0
+        name_zh = self.rules.names_zh.get((kind, ids[index - 1]))
         spots = joker_spots(len(ids)) if kind == 1 else seal_spots(len(ids))
         for x, y in ([spots[index - 1]] + [s for s in spots if s != spots[index - 1]]) * 2:  # a click closes a bubble left open
             self.click(x, y + down, 0.6)
@@ -335,7 +396,7 @@ class Bot:
             texts = [b.text for b in self.boxes]
             if kind == 1:  # a shop item's title shines through beside the bubble's: read the bubble alone too
                 texts += [b.text for b in self.reader.read(self.frame, 340, y + down + 18, 575, min(y + down + 130, H))]
-            if any(difflib.SequenceMatcher(None, t.lower()[:len(name) + 2], name).ratio() > 0.8 for t in texts):
+            if any(matches_title(t, name, name_zh) for t in texts):
                 self.at = x, y + down
                 return name
             log.info("   no %s at (%d, %d): %s", name, x, y + down, self.text[:150])
@@ -345,7 +406,7 @@ class Bot:
 
     def count(self, what):
         x, y = (218, 109) if what == "informants" else (1290, 278)
-        y += 75 if "table service" in self.text else 0
+        y += 75 if ("table service" in self.text or "桌边服务" in self.text) else 0
         m = re.search(r"(\d+)\s*/\s*\d+", self.reader.line(self.frame, x, y, x + 106, y + 20)[0])
         return int(m[1]) if m else None
 
@@ -429,18 +490,21 @@ class Bot:
             name = self.reader.line(self.frame, x - 4, y + 3, x + 200, y + 28)[0]
             found = self.rules.find(name)
             if not found:  # sold, or a name that does not read
-                if len(name) > 3:
+                if len(name) > 3 or (has_han(name) and len(name) >= 2):
                     log.warning("unknown item %r", name)
                 out.append(None)
                 continue
             kind, id_, prices = found
-            words = " ".join(b.text for b in self.reader.read(self.frame, x - 6, y + 28, x + 278, y + 140)).lower()
-            edition = next((n for w, n in EDITIONS.items() if re.search(rf"\b{w}\s*:", words)), 1) if kind == 1 else 1
+            boxes = self.reader.read(self.frame, x - 6, y + 28, x + 278, y + 140)
+            words = normalized(" ".join(b.text for b in boxes))
+            edition = 1
+            if kind == 1:
+                edition = next((n for w, n in EDITIONS.items() if re.search(rf"{w}\s*:", words)), 1)
             price = num(self.reader.line(self.frame, x + 178, y + 144, x + 208, y + 166)[0])
             table = prices[edition - 1] if kind == 1 else prices
             if price != table:
                 log.warning("%s: price reads %s, the tables say %s", name, price, table)
-            out.append({"item": [kind, id_, edition, table], "name": self.rules.names[kind, id_].title(), "fate": bool(re.search(r"\bfate\s*:", words)),
+            out.append({"item": [kind, id_, edition, table], "name": self.rules.names[kind, id_].title(), "fate": bool(re.search(r"\bfate\s*:|宿命\s*:", words)),
                         "at": (x + 230, y + 155)})
         return out
 
@@ -512,7 +576,7 @@ class Bot:
     def sit_down(self):
         """Press F when the table's prompt shows (its floating sign has the same words)."""
         self.look()
-        if not self.box("^scarlet gambit", 860, 400, 1010, 620)[0]:
+        if not self.box(r"^(?:f\s*)?(?:scarlet gambit|红藤秘弈)", 840, 400, 1010, 620)[0]:
             return False
         inputs.tap("f")
         time.sleep(4)
@@ -529,8 +593,9 @@ class Bot:
         inputs.tap("esc")
         time.sleep(2)
         # "Recreational Pursuits" itself does not read: script lettering runs across it.
-        for pattern, wait, at in ((r"^city affairs", 2, None), (r"^curio exchange", 2, (800, 336)), (r"^scarlet gambit", 2, None),
-                                  (r"fast travel", 5, None)):
+        for pattern, wait, at in ((r"^(?:city affairs|城中动向)", 2, None), (r"^(?:curio exchange|内幕交换)", 2, (800, 336)),
+                                  (r"^(?:scarlet gambit|红藤秘弈)", 2, None),
+                                  (r"fast travel|快速移动", 5, None)):
             if not self.click_text(pattern, wait, at):
                 self.snap("travel")
                 raise Stop(f"travel: {pattern.strip('^')!r} not found. Open Scarlet Gambit yourself and start again")
@@ -579,7 +644,8 @@ class Bot:
 
     def pick_level(self):
         text = self.reader.line(self.frame, 1212, 121, 1345, 141)[0]
-        roman = re.sub(r"[^IVX]", "", text.split()[-1].upper().replace("L", "I").replace("1", "I")) if text else ""
+        label = re.sub(r"^(?:difficulty|难度)\s*", "", normalized(text), flags=re.I)
+        roman = re.sub(r"[^IVX]", "", label.upper().translate(str.maketrans("L1|", "III")))
         shown = ROMAN.index(roman) + 1 if roman in ROMAN else None
         if not self.deck:  # started on this screen: the deck is written on the previous one
             self.check()
@@ -591,11 +657,11 @@ class Bot:
             self.click(132, 150 + 92 * (want - 1), 1.0)
             return
         level = self.deck * 100 + want
-        button = self.reader.line(self.frame, 1330, 810, 1450, 840)[0].lower()
-        if "continue" in button:
+        button = normalized(self.reader.line(self.frame, 1330, 810, 1450, 840)[0])
+        if "continue" in button or "继续" in button:
             if self.level != level:
                 raise Stop("a run I have no notes for is in progress: finish it, or end it with Tally")
-        elif "begin" in button:
+        elif "begin" in button or "开始" in button:
             self.new_rules(level)
             self.rules.do("new", level)
             log.info("==== level %d", level)
@@ -604,7 +670,7 @@ class Bot:
         self.click(1388, 825, 3.0)
 
     def result(self):
-        win = "out of plays" not in self.text
+        win = "out of plays" not in self.text and "竞秘失败" not in self.text
         if self.rules.journal:
             i = self.rules.info
             log.info("==== level %s %s in round %d/%d", self.level, "CLEARED" if win else "LOST", i.round, i.last)
@@ -639,13 +705,13 @@ class Bot:
         elif s == "claim":
             have, _ = self.box(r"^\d+/300$", 1400, 30, 1540, 70)
             cost = num(self.reader.line(self.frame, 965, 764, 1060, 790)[0])
-            spend = bool(self.args.claim and not self.no_claim and have and cost and num(have.text.split("/")[0]) >= cost)
+            spend = bool(self.args.claim and not self.no_claim and have and cost and num(normalized(have.text).split("/")[0]) >= cost)
             log.info("rewards: %s, Free Time %s, cost %s", "claim" if spend else "skip", have and have.text, cost)
             self.click(1011 if spend else 588, 825, 2.5)
         elif s == "topup":
             log.info("closing a top-up offer: %s", self.text[:120])
             self.no_claim = True
-            b, _ = self.box("^cancel$")
+            b, _ = self.box("^(?:cancel|取消)$")
             if not b:
                 raise Stop("a top-up offer is open and has no Cancel")
             self.click(b.x, b.y, 1.5)
@@ -656,7 +722,7 @@ class Bot:
         elif s == "press":
             self.click(800, 808, 0.6)
         elif s == "confirm":
-            b, _ = self.box("confirm")
+            b, _ = self.box("confirm|确认|确定")
             self.click(b.x, b.y, 0.8)
         else:
             self.odd += 1
@@ -747,7 +813,12 @@ def main():
     log.info("---- start %s", " ".join(sys.argv[1:]))
     bot = None
     try:
+        hwnd = game_window()
+        focused = window.focus(hwnd)
         bot = Bot(args)
+        bot.hwnd = hwnd
+        if not focused and not window.is_foreground(hwnd) and not window.focus(hwnd):
+            log.warning("could not bring the game to the front")
         saved = LIVE / "journal.json"
         if saved.exists():
             j = json.loads(saved.read_text(encoding="utf8"))
@@ -759,12 +830,10 @@ def main():
         bot.run()
     except Stop as e:
         log.info("exit: %s", e)
-        if bot:
-            bot.status("off", str(e).capitalize())
+        write_status("off", str(e).capitalize(), bot)
     except Exception:
         log.exception("exit: error")
-        if bot:
-            bot.status("off", "Stopped by an error, see gambit.log")
+        write_status("off", "Stopped by an error, see gambit.log", bot)
 
 
 if __name__ == "__main__":
