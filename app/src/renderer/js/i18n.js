@@ -173,6 +173,11 @@ const ZH = {
   "Claims the repeat rewards after each level with the Free Time you have (up to 75). First-clear rewards are free either way. Never buys or tops up Free Time.":
     "每关结束后用现有的空闲行程领取重复奖励（最多 75）。首通奖励始终免费领取。绝不购买或补充空闲行程。",
   "Playing": "对局中",
+  "Finish combat and return to the open world before starting again": "请先结束战斗，回到大世界后再启动。",
+  "Travel unavailable. Open the card table and start again": "暂时无法传送，请手动打开红藤秘弈后再启动。",
+  "Could not read the deck or difficulty. Reopen the card table and start again": "无法识别牌组或难度，请重新打开红藤秘弈后再启动。",
+  "Loading the card reader": "正在加载识别组件",
+  "Travelling to Scarlet Gambit": "正在前往红藤秘弈",
   "Choosing a level": "选择关卡中",
   "deck": "牌组",
   "difficulty": "难度",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3 · 2026-12-23
+
+- **Scarlet Gambit, Coffeehouse and Hilbert's Hotel** bring the game forward and start checking the screen as soon as you press Start. There is no startup countdown.
+- **Scarlet Gambit** reports startup progress, stops with guidance during combat and tries to walk up to a nearby table before travelling. If deck or difficulty selection stalls, the helper saves a screenshot and logs what it could not read.
+
 ## 1.5.2 · 2026-12-23
 
 - **Scarlet Gambit** brings the game forward on Start and reports startup problems clearly. Simplified Chinese support for 红藤秘弈 covers menus, travel, shop cards, editions, Fate, difficulties and results.

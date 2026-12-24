@@ -359,8 +359,9 @@ class Bot:
         self.stop_file = stop_file
         self.served = 0
         self.in_run, self.expect_ft = False, None
-        now = time.monotonic()
-        self.last_known, self.last_esc, self.escapes = now, 0.0, 0
+        self.last_known = self.last_esc = float("-inf")
+        self.escapes = 0
+        self.first_action = True
         self.arrived, self.steps_walked, self.marker_side = 0.0, 0, 1
         self.route_seen, self.unknown_snaps, self.last_unknown_snap = {}, 0, 0.0
         self.last_menu = -10.0
@@ -400,6 +401,9 @@ class Bot:
 
     def think(self, lo, hi):
         """Human pause, scaled by --pace (0 = none)."""
+        if self.first_action:
+            self.first_action = False
+            return
         if self.pace:
             time.sleep(random.uniform(lo, hi) * self.pace)
 
@@ -523,13 +527,15 @@ class Bot:
                 return False
             page, pos = chinese_page(f)
             self.next_scan = time.monotonic()+.45
-            if page in (None, "pending"):
+            if page == "pending":
+                return True
+            if page is None:
                 return False
             # Discard stale OCR results if the menu changed while the engine loaded.
             x,y = pos
             fresh = self.src.grab()
             if cv2.absdiff(f[y-35:y+35,x-95:x+95],fresh[y-35:y+35,x-95:x+95]).mean() > 32:
-                return False
+                return True
         step, delay = {
             "city": ("城中动向",3.0), "leisure": ("万能事务",2.5),
             "cafe": ("咖啡工坊",3.0), "travel": ("快速移动",5.0)

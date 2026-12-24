@@ -28,6 +28,20 @@ class Start(unittest.TestCase):
     def test_takes_the_front_right_after_start(self):
         self.assertEqual(self.start(1, (1920, 1080))[:2], (True, True))
 
+    def test_first_tick_opens_menu_without_waiting(self):
+        with mock.patch.object(coffee, "cursor", return_value=(0, 0)), \
+                mock.patch.object(coffee.window, "is_foreground", return_value=True), \
+                mock.patch.object(coffee.time, "sleep") as sleep:
+            ctx = mock.Mock(hwnd=1, dry_run=False)
+            bot = coffee.Bot(ctx, mock.Mock(), 0, .02)
+            bot.dispatch = mock.Mock(return_value=False)
+            bot.snap = mock.Mock()
+            bot.step(ctx)
+            ctx.tap.assert_called_once_with("esc")
+            sleep.assert_not_called()
+            bot.step(ctx)
+            ctx.tap.assert_called_once_with("esc")
+
     def test_mouse_pause_runs_from_last_movement(self):
         with mock.patch.object(coffee, "time") as clock, mock.patch.object(coffee, "cursor") as cursor, \
                 mock.patch.object(coffee.window, "is_foreground", return_value=True) as front:

@@ -65,7 +65,7 @@ def game_window():
 
 
 def write_status(phase, detail="", bot=None):
-    i = bot.rules.info if bot and bot.rules.journal else None
+    i = bot.rules.info if bot and bot._rules is not None and bot.rules.journal else None
     (LIVE / "status.json").write_text(json.dumps({
         "phase": phase, "detail": detail, "level": (bot.level or 0) if bot else 0,
         "wins": bot.wins if bot else 0, "losses": bot.losses if bot else 0,
@@ -165,7 +165,7 @@ class Rules:
 class Bot:
     def __init__(self, args):
         self.args = args
-        self.rules, self.reader = Rules(), Reader()
+        self._rules, self.reader = None, Reader()
         self.phase = None       # "round" once this round's first hand was read
         self.rerolls = 0
         self.expect = None      # (score total before the play, expected points)
@@ -173,10 +173,17 @@ class Bot:
         self.actions = 0
         self.hwnd = None
         self.travelled = False  # only a start outside the game table may travel
+        self.boxes = []
         self.seen = None
-        self.unread = 0
+        self.unread = self.menu_retries = 0
         self.level = self.deck = None
         self.decks, self.no_claim, self.wins, self.losses = {}, False, 0, 0
+
+    @property
+    def rules(self):
+        if self._rules is None:
+            self._rules = Rules()
+        return self._rules
 
     # ---- hands and eyes ----
     def stopped(self):
@@ -232,6 +239,8 @@ class Bot:
 
         def has(*words):
             return any(w in text for w in words)
+        if has("击败所有敌人", "defeat all enemies") and has("闪避", "锁定", "dodge", "lock on"):
+            return "combat"
         if (has("table service") and has("next round")) or (has("桌边服务") and has("下一回合")):
             return "shop"
         if has("replenish", "itinerary", "exchanges:", "vitality", "行程补充", "精力补充", "补充方式",
@@ -564,41 +573,52 @@ class Bot:
     # ---- the way here ----
     def click_text(self, pattern, wait, at=None):
         """Click the text, or a fixed place once the text shows that the right menu is open."""
-        for _ in range(12):
-            self.look()
+        for _ in range(24):
+            if self.look() == "combat":
+                self.stop_in_combat()
             b, _ = self.box(pattern)
             if b:
                 self.click(*(at or (b.x, b.y)), wait)
                 return True
-            time.sleep(0.5)
+            time.sleep(0.15)
         return False
 
-    def sit_down(self):
+    def table_prompt(self):
+        return self.box(r"^(?:f\s*)?(?:scarlet gambit|红藤秘弈)", 840, 400, 1010, 620)[0]
+
+    def sit_down(self, *, refresh=True):
         """Press F when the table's prompt shows (its floating sign has the same words)."""
-        self.look()
-        if not self.box(r"^(?:f\s*)?(?:scarlet gambit|红藤秘弈)", 840, 400, 1010, 620)[0]:
+        if refresh and self.look() == "combat":
+            self.stop_in_combat()
+        if not self.table_prompt():
             return False
+        self.check()
         inputs.tap("f")
         time.sleep(4)
         return True
 
+    def stop_in_combat(self):
+        self.snap("combat")
+        raise Stop("Finish combat and return to the open world before starting again")
+
     def travel(self):
         """From anywhere in the open world to the card table: Esc > City Affairs > Recreational Pursuits > fast travel."""
         self.travelled = True
-        if self.sit_down():
-            return
         log.info("not in Scarlet Gambit: travelling there")
-        self.status("menu", "Travelling to Scarlet Gambit")
-        self.check()
-        inputs.tap("esc")
-        time.sleep(2)
+        self.status("starting", "Travelling to Scarlet Gambit")
+        city = r"^(?:city affairs|城中动向)"
+        if not self.box(city)[0]:
+            self.check()
+            inputs.tap("esc")
+            time.sleep(0.3)
         # "Recreational Pursuits" itself does not read: script lettering runs across it.
-        for pattern, wait, at in ((r"^(?:city affairs|城中动向)", 2, None), (r"^(?:curio exchange|内幕交换)", 2, (800, 336)),
+        for pattern, wait, at in ((city, 2, None), (r"^(?:curio exchange|内幕交换)", 2, (800, 336)),
                                   (r"^(?:scarlet gambit|红藤秘弈)", 2, None),
                                   (r"fast travel|快速移动", 5, None)):
             if not self.click_text(pattern, wait, at):
                 self.snap("travel")
-                raise Stop(f"travel: {pattern.strip('^')!r} not found. Open Scarlet Gambit yourself and start again")
+                log.info("travel target missing: %s", pattern)
+                raise Stop("Travel unavailable. Open the card table and start again")
         for _ in range(60):  # loading ends when the world's text is back
             time.sleep(1)
             self.look()
@@ -619,15 +639,26 @@ class Bot:
 
     # ---- between runs ----
     def new_rules(self, level=None):
-        self.rules, self.phase, self.expect, self.level = Rules(), None, None, level
+        self._rules, self.phase, self.expect, self.level = None, None, None, level
+
+    def menu_retry(self, screen, detail):
+        self.menu_retries += 1
+        if self.menu_retries == 1:
+            log.info("waiting for %s: %s", screen, detail)
+        if self.menu_retries >= 10:
+            log.warning("%s stalled: %s", screen, detail)
+            self.snap(screen)
+            raise Stop("Could not read the deck or difficulty. Reopen the card table and start again")
 
     def pick_deck(self):
         """Go right to the first deck with a level left."""
         deck = num(self.reader.line(self.frame, 118, 250, 218, 350)[0])
-        m = re.search(r"(\d+)\D+(\d+)", self.reader.line(self.frame, 1350, 814, 1452, 838)[0])
+        cleared = self.reader.line(self.frame, 1350, 814, 1452, 838)[0]
+        m = re.search(r"(\d+)\D+(\d+)", cleared)
         if not deck or not 1 <= deck <= 6 or not m:
-            log.debug("deck %s, cleared %s", deck, m and m[0])
+            self.menu_retry("decks", f"deck={deck} cleared={cleared!r}")
             return time.sleep(0.4)
+        self.menu_retries = 0
         done, all_ = int(m[1]), int(m[2])
         self.decks[deck] = (done, all_)
         self.status("menu", "Choosing a level")
@@ -653,7 +684,7 @@ class Bot:
             return time.sleep(2.0)
         want = self.decks[self.deck][0] + 1
         if shown != want:
-            log.info("difficulty reads %r, I want %d", text, want)
+            self.menu_retry("levels", f"difficulty={text!r} want={want}")
             self.click(132, 150 + 92 * (want - 1), 1.0)
             return
         level = self.deck * 100 + want
@@ -666,7 +697,9 @@ class Bot:
             self.rules.do("new", level)
             log.info("==== level %d", level)
         else:
+            self.menu_retry("levels", f"button={button!r}")
             return time.sleep(0.4)
+        self.menu_retries = 0
         self.click(1388, 825, 3.0)
 
     def result(self):
@@ -688,6 +721,10 @@ class Bot:
         if (s, self.text[:60]) != self.seen:
             log.debug("%s | %s", s, self.text[:200])
             self.seen = (s, self.text[:60])
+        if s == "combat":
+            self.stop_in_combat()
+        if s not in ("decks", "levels"):
+            self.menu_retries = 0
         if s not in ("unknown", "busy"):
             self.odd, self.travelled = 0, True
         if s == "table":
@@ -726,7 +763,17 @@ class Bot:
             self.click(b.x, b.y, 0.8)
         else:
             self.odd += 1
-            if s == "unknown" and self.odd == 15 and not self.travelled:
+            if s == "unknown" and not self.travelled:
+                if self.table_prompt():
+                    self.travelled = self.sit_down(refresh=False)
+                    return
+                if self.box(r"^(?:scarlet gambit|红藤秘弈)", 0, 0, W, 399)[0] and self.box(r"冲刺|sprint|功能轮盘")[0]:
+                    for _ in range(3):
+                        self.check()
+                        inputs.tap("w", 0.45)
+                        if self.sit_down():
+                            self.travelled = True
+                            return
                 return self.travel()
             if self.odd in (20, 60):
                 self.snap(s)
@@ -815,6 +862,7 @@ def main():
     try:
         hwnd = game_window()
         focused = window.focus(hwnd)
+        write_status("starting", "Loading the card reader")
         bot = Bot(args)
         bot.hwnd = hwnd
         if not focused and not window.is_foreground(hwnd) and not window.focus(hwnd):

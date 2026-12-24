@@ -1570,6 +1570,7 @@ class HilbertRunner:
             self.spend_vitality, self.dry_run, self.no_game,
         )
         self._write_status("starting", "Looking for Silver Palace", force=True)
+        focus_pending = not self.dry_run and not self.no_game
         steps = 0
         exit_reason = "done"
         guard_stop = threading.Event()
@@ -1602,6 +1603,9 @@ class HilbertRunner:
                     time.sleep(0.5)
                     continue
 
+                if focus_pending:
+                    focus_pending = False
+                    window.focus(hwnd)
                 if window.is_minimized(hwnd):
                     self._release_all()
                     self._write_status("paused", "Window minimized — keep open behind other apps")

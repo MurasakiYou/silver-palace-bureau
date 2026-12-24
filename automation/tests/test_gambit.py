@@ -71,7 +71,8 @@ class StartupTests(unittest.TestCase):
 
 class ReaderTests(unittest.TestCase):
     def setUp(self):
-        with patch.object(g, "Rules"), patch.object(g, "Reader"):
+        self.rules = self.enterContext(patch.object(g, "Rules"))
+        with patch.object(g, "Reader"):
             self.bot = g.Bot(Box())
         b = self.bot
         b.frame = None
@@ -127,13 +128,92 @@ class ReaderTests(unittest.TestCase):
         self.assertFalse(self.bot.sit_down())
         self.tap.assert_not_called()
         self.show("Ｆ 红藤秘弈")
+        self.bot.check = Mock()
         self.assertTrue(self.bot.sit_down())
         self.tap.assert_called_once_with("f")
+
+    def test_combat_capture_stops_before_travel(self):
+        self.show("鹰身女妖", "击败所有敌人：0/1", "简化模式", "锁定", "化解", "闪避 Shift")
+        with self.assertRaisesRegex(g.Stop, "Finish combat"):
+            self.bot.step()
+        self.bot.snap.assert_called_once_with("combat")
+        self.tap.assert_not_called()
+        self.bot.click.assert_not_called()
+
+    def test_combat_during_travel(self):
+        self.show("击败所有敌人：0/1", "闪避 Shift")
+        with self.assertRaisesRegex(g.Stop, "Finish combat"):
+            self.bot.click_text("城中动向", 2)
+        self.bot.click.assert_not_called()
+
+    def test_first_frame_prompt(self):
+        self.show("Ｆ 红藤秘弈")
+        self.bot.check = Mock()
+        self.bot.step()
+        self.tap.assert_called_once_with("f")
+        self.bot.reader.read.assert_called_once()
+        self.rules.assert_not_called()
+
+    def test_first_frame_travel(self):
+        b = self.bot
+        b.check = Mock()
+        self.show("Sprint")
+        with tempfile.TemporaryDirectory() as folder, patch.object(g, "LIVE", Path(folder)), \
+                patch.object(g.time, "sleep") as sleep:
+            with self.assertRaisesRegex(g.Stop, "Travel unavailable"):
+                b.step()
+            self.assertEqual(b.odd, 1)
+            self.tap.assert_called_once_with("esc")
+            self.assertEqual(sleep.call_args_list, [call(.3)] + [call(.15)] * 24)
+            self.rules.assert_not_called()
+
+    def test_sign_approach(self):
+        sign = [Box(text="红藤秘弈", x=786, y=262), Box(text="冲刺 Shift", x=1509, y=794)]
+        b = self.bot
+        b.check, b.travel = Mock(), Mock()
+        b.reader.read.side_effect = [sign, sign, [Box(text="Ｆ 红藤秘弈", x=900, y=500)]]
+        b.step()
+        self.assertEqual(self.tap.call_args_list, [call("w", .45)] * 2 + [call("f")])
+        b.travel.assert_not_called()
+        self.tap.reset_mock()
+        b.travelled = False
+        b.reader.read.side_effect = [sign] * 4
+        b.step()
+        self.assertEqual(self.tap.call_args_list, [call("w", .45)] * 3)
+        b.travel.assert_called_once()
+        self.tap.reset_mock()
+        b.reader.read.side_effect = [sign, [Box(text="Defeat all enemies Dodge")]]
+        with self.assertRaisesRegex(g.Stop, "Finish combat"):
+            b.step()
+        self.tap.assert_called_once_with("w", .45)
+
+    def test_unreadable_menus_stop_with_snapshot(self):
+        b = self.bot
+        b.deck, b.decks = 1, {1: (0, 8)}
+        for screen, lines in [("已通关 挑战", ["", ""]), ("关卡选择", ["难度Ⅰ", ""]), ("关卡选择", ["难度"])]:
+            with self.subTest(screen=screen, lines=lines):
+                b.menu_retries = 0
+                b.snap.reset_mock()
+                self.show(screen)
+                b.reader.line.side_effect = [(v, 1) for v in lines] * 10
+                with self.assertLogs(g.log, "WARNING"), self.assertRaisesRegex(g.Stop, "Could not read"):
+                    for _ in range(10):
+                        b.step()
+                b.snap.assert_called_once_with("decks" if len(lines) == 2 and not lines[0] else "levels")
+
+    def test_already_open_city_menu_is_not_closed(self):
+        b = self.bot
+        b.check, b.status, b.click_text = Mock(), Mock(), Mock(return_value=False)
+        self.show("城中动向")
+        with self.assertRaisesRegex(g.Stop, "Travel unavailable"):
+            b.step()
+        self.tap.assert_not_called()
+        b.snap.assert_called_once_with("travel")
 
     def test_chinese_travel_menu(self):
         b = self.bot
         b.check, b.status = Mock(), Mock()
-        b.sit_down = Mock(side_effect=[False, True])
+        b.sit_down = Mock(return_value=True)
         screens = [[Box(text=t, x=900, y=500)] for t in
                                      ("城中动向", "内幕交换", "红藤秘弈", "快速移动")]
         b.reader.read.side_effect = screens + [[Box(text="地图")] * 5]
@@ -142,7 +222,7 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(b.click.call_count, 4)
 
     def test_travel_capture(self):
-        path = g.FRAMES / "her_gambit_211111_travel.png"
+        path = g.FRAMES / "gambit-check/211111_travel.png"
         if not path.exists():
             self.skipTest("optional SP_FRAMES travel capture absent")
         self.bot.reader = g.Reader()
