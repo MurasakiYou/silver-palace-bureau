@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.5 · 2026-12-23
+
+- **Scarlet Gambit** now recognizes Difficulty VIII in Simplified Chinese when the card reader duplicates part of the numeral.
+- **Scarlet Gambit** preserves capitalization in status messages so multi-sentence notices display in Chinese.
+
 ## 1.5.4 · 2026-12-23
 
 - **Update & restart** replaces the blank console window with a dark progress dialog showing localized stages (Closing, Installing, Restarting) and elapsed time. A clear error dialog appears if installation fails.

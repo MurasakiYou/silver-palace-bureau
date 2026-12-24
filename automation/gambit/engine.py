@@ -9,6 +9,7 @@ from pathlib import Path
 from lupa import lua54
 
 HERE = Path(__file__).parent
+DEFAULT_LIVE = Path("build/gambit")
 SRC = Path(getattr(sys, "_MEIPASS", HERE.parents[1])) / "assets/gambit"
 _schema_defaults = {"p_balatropvefieldtable": {"RewardID": 0, "ShopID": 0}, "c_balatrohandstable": {"GrowthRate": 0}}
 

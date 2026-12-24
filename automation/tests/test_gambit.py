@@ -62,6 +62,15 @@ class StartupTests(unittest.TestCase):
                 self.bot.assert_not_called()
                 self.window.focus.assert_not_called()
 
+    def test_stop_message_case(self):
+        for message in ("Could not read the deck or difficulty. Reopen the card table and start again",
+                        "Travel unavailable. Open the card table and start again",
+                        "Travel: arrived, but the Scarlet Gambit prompt did not show"):
+            self.bot.side_effect = g.Stop(message[0].lower() + message[1:])
+            g.main()
+            status = json.loads((self.live / "status.json").read_text())
+            self.assertEqual(status["detail"], message)
+
     def test_load_exception_writes_status(self):
         self.bot.side_effect = RuntimeError("OCR unavailable")
         with self.assertLogs(g.log, "ERROR"):
@@ -239,6 +248,41 @@ class ReaderTests(unittest.TestCase):
         for text in ["出牌（4）", "出牌(4)"]:
             b.reader.line.return_value = (text, 1)
             self.assertEqual(b.counter("play"), 4)
+
+    def test_difficulty_labels(self):
+        for i, (en, zh) in enumerate(zip("I II III IV V VI VII VIII".split(), "ⅠⅡⅢⅣⅤⅥⅦⅧ"), 1):
+            for label in ("Difficulty " + en, "难度" + zh, "难度" + en):
+                self.assertEqual(g.difficulty(label), i, label)
+        for label in ("难度VⅧI", "难度VII?", "Difficulty VIIII"):
+            self.assertIsNone(g.difficulty(label))
+
+    def test_duplicate_roman_strokes_require_detector_confirmation(self):
+        b = self.bot
+        b.deck, b.decks = 1, {1: (7, 8)}
+        for detected in ("难度VII", "难度VIII"):
+            b.click.reset_mock()
+            b.reader.line.side_effect = [("难度VⅧI", 0.9147), ("开始竞秘", 1)]
+            self.show(detected)
+            b.pick_level()
+            b.reader.read.assert_called_with(b.frame, 1212, 121, 1345, 141)
+            if detected == "难度VII":
+                b.click.assert_called_once_with(132, 794, 1.0)
+                b.new_rules.assert_not_called()
+            else:
+                b.click.assert_called_once_with(1388, 825, 3.0)
+                b.new_rules.assert_called_once_with(108)
+
+    def test_chinese_level_eight_capture(self):
+        path = g.FRAMES / "gambit-check/233844_levels.png"
+        if not path.is_file():
+            self.skipTest("Optional Simplified Chinese level selection capture unavailable")
+        b = self.bot
+        b.deck, b.decks = 1, {1: (7, 8)}
+        b.frame = g.cv2.imread(str(path))
+        b.reader = g.Reader()
+        b.pick_level()
+        b.rules.do.assert_called_once_with("new", 108)
+        b.click.assert_called_once_with(1388, 825, 3.0)
 
     def test_pick_level(self):
         b = self.bot

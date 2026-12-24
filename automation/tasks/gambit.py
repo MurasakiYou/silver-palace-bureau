@@ -21,10 +21,10 @@ import cv2
 from automation.core import inputs, window
 from automation.core.capture import capture_screen_bgr
 from automation.core.runner import HOTKEY_VK, user32
-from automation.gambit.engine import HERE, new_state, rules
+from automation.gambit.engine import DEFAULT_LIVE, HERE, new_state, rules
 from automation.gambit.screen import H, W, Reader, num
 
-LIVE = Path("build/gambit")  # --live-dir
+LIVE = DEFAULT_LIVE  # --live-dir
 FRAMES = Path(os.environ.get("SP_FRAMES", "work"))  # real captures for --self-test
 log = logging.getLogger("gambit")
 EDITIONS = {r"\bfear": 2, r"\bcunning": 3, r"\bdelight": 4, r"\bfervour": 5,
@@ -93,6 +93,16 @@ def seal_spots(n):
 
 
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
+
+
+def difficulty(text):
+    label = re.sub(r"^(?:difficulty|难度)", "", normalized(text))
+    roman = "".join(label.upper().split()).translate(str.maketrans("L1|", "III"))
+    return ROMAN.index(roman) + 1 if roman in ROMAN else None
+
+
+def status_message(text):
+    return text[:1].upper() + text[1:]
 
 
 class Stop(Exception):
@@ -674,10 +684,15 @@ class Bot:
             time.sleep(1.5)
 
     def pick_level(self):
-        text = self.reader.line(self.frame, 1212, 121, 1345, 141)[0]
-        label = re.sub(r"^(?:difficulty|难度)\s*", "", normalized(text), flags=re.I)
-        roman = re.sub(r"[^IVX]", "", label.upper().translate(str.maketrans("L1|", "III")))
-        shown = ROMAN.index(roman) + 1 if roman in ROMAN else None
+        crop = (1212, 121, 1345, 141)
+        text = self.reader.line(self.frame, *crop)[0]
+        shown = difficulty(text)
+        if shown is None:
+            # The line reader can duplicate strokes (难度VⅧI). Detect the
+            # tight text box before recognition. Wider crops can lose an I.
+            boxes = self.reader.read(self.frame, *crop)
+            if len(boxes) == 1:
+                shown = difficulty(boxes[0].text)
         if not self.deck:  # started on this screen: the deck is written on the previous one
             self.check()
             inputs.tap("esc")
@@ -878,7 +893,7 @@ def main():
         bot.run()
     except Stop as e:
         log.info("exit: %s", e)
-        write_status("off", str(e).capitalize(), bot)
+        write_status("off", status_message(str(e)), bot)
     except Exception:
         log.exception("exit: error")
         write_status("off", "Stopped by an error, see gambit.log", bot)
