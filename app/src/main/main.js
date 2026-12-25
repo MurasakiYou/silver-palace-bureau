@@ -642,7 +642,7 @@ function wireIpc() {
   });
   ipcMain.handle("hilbert:stop", () => hilbert.stop());
   ipcMain.handle("gambit:get", () => gambit.state());
-  ipcMain.handle("gambit:start", () => gambit.start({ claim: settings.data.gambitClaim }));
+  ipcMain.handle("gambit:start", () => gambit.start());
   ipcMain.handle("gambit:stop", () => gambit.stop());
   ipcMain.handle("bureau:open-log", (_e, which) => {
     const dirs = { coffee: coffee.state().logDir, combat: combat.state().logDir, hilbert: hilbert.state().logDir, gambit: gambit.state().logDir };

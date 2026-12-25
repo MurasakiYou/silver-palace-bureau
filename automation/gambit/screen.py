@@ -25,11 +25,12 @@ class Box:
 
 
 class Reader:
-    def __init__(self):
+    def __init__(self, threads=-1):
         import logging
         from rapidocr import RapidOCR
         logging.getLogger("RapidOCR").setLevel(logging.ERROR)
-        self.ocr = RapidOCR(params={"Global.use_cls": False, "Det.limit_type": "max", "Global.log_level": "error"})
+        self.ocr = RapidOCR(params={"Global.use_cls": False, "Det.limit_type": "max", "Global.log_level": "error",
+                                    "EngineConfig.onnxruntime.intra_op_num_threads": threads})
 
     def read(self, frame, x0=0, y0=0, x1=W, y1=H, max_w=1600):
         """Text boxes inside a region, top to bottom."""
@@ -63,6 +64,10 @@ class Reader:
             res = self.ocr(pad, use_det=False, use_cls=False, use_rec=True)
             t, s = (res.txts[0].strip().upper(), float(res.scores[0])) if res.txts else ("", 0.0)
             suit = suit_of(a[y1 + 8:y1 + 32, x0:x0 + 34]) or suit_of(a[y1 + 40:y1 + 180, x0 + 10:x0 + 140], 60)
+            # The narrow serif J on an enhanced card can read as "1".
+            # A real ten has both digits merged into a much wider glyph.
+            if t in ("1", "I", "L") and x1 - x0 <= 14 and suit:
+                t = "J"
             out.append((RANKS.get(t, 0), suit, x0 / 2 + 40, y1 / 2 + 40, s))
         return out
 

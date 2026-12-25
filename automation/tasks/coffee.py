@@ -216,7 +216,41 @@ class Yield(Exception):
     """The user moved the mouse or left the game: stop acting until they are idle again."""
 
 
-IDLE_S = 2.0  # quiet time after detected mouse activity
+IDLE_S = 0.35
+MOVE_PX = 20
+MOVE_WINDOW_S = 0.5
+VK_LBUTTON = 0x01
+
+
+class MouseYield:
+    """Ignore jitter and isolated recenters between bot actions."""
+
+    def __init__(self, pos):
+        self.reset(pos)
+
+    def reset(self, pos):
+        self.anchor = pos
+        self.moved = self.until = float("-inf")
+        self.held = False
+
+    def busy(self, pos, foreground, user32):
+        if not foreground:
+            self.reset(pos)
+            return True
+        now = time.monotonic()
+        if abs(pos[0]-self.anchor[0]) + abs(pos[1]-self.anchor[1]) >= MOVE_PX:
+            if now - self.moved <= MOVE_WINDOW_S:
+                self.until = now + IDLE_S
+            self.anchor, self.moved = pos, now
+
+        # Combat Assist can hold LMB without moving. Track clicks associated
+        # with motion through the first sample after release.
+        if self.held or now < self.until or now - self.moved <= MOVE_WINDOW_S:
+            down = bool(user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+            if down or self.held:
+                self.until = now + IDLE_S
+            self.held = down
+        return now < self.until
 
 
 def cursor():
@@ -370,20 +404,11 @@ class Bot:
         self.read_failures = 0
         self.route_cooldown = self.repeat_after = 0.0
         self.previous_page = None
-        self.cursor, self.user_at, self.paused = cursor(), time.monotonic() - IDLE_S, False
-        self.moved_at = 0.0
+        self.mouse = MouseYield(cursor())
+        self.paused = False
 
     def user_busy(self):
-        """True while the user has moved the mouse in the last IDLE_S seconds or the game is not in front.
-        Our clicks re-sync self.cursor; a single jump (the game re-centring the cursor on a screen change)
-        is ignored, two within a second mean a hand on the mouse."""
-        pos = cursor()
-        if pos != self.cursor:
-            now = time.monotonic()
-            if now - self.moved_at < 1.0 or now - self.user_at < IDLE_S:
-                self.user_at = now
-            self.cursor, self.moved_at = pos, now
-        return time.monotonic() - self.user_at < IDLE_S or not window.is_foreground(self.ctx.hwnd)
+        return self.mouse.busy(cursor(), window.is_foreground(self.ctx.hwnd), inputs.user32)
 
     def guard(self):
         if self.stop_file and Path(self.stop_file).exists():
@@ -417,7 +442,7 @@ class Bot:
         self.guard()
         x, y = x + random.uniform(-jitter, jitter), y + random.uniform(-jitter, jitter)  # never the same pixel twice
         self.ctx.click(x / (W - 1), y / (H - 1), restore_cursor=False, glide_to=self.pace >= 1 if tile else self.pace > 0)  # tiles: glide only at a human pace
-        self.cursor = cursor()  # our own movement (and any game re-centring) is not the user
+        self.mouse.reset(cursor())  # ignore our own glide
 
     def snap(self, tag):
         cv2.imwrite(str(LOG_DIR / f"{time.strftime('%H%M%S')}_{tag}.jpg"),

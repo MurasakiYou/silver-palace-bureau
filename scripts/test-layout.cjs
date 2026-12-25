@@ -10,7 +10,7 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(__dirname, "../app/src/renderer/index.html"));
   await run('setLanguage("zh"); switchView("automation"); document.querySelectorAll("#view-automation details").forEach(d => d.open = true)');
   await wait(850); // Let the entry transforms finish before focusing the checkboxes.
-  for (const id of ["hilbertSpendVitality", "gambitClaim", "coffeeDaily", "coffeeFloor"]) {
+  for (const id of ["hilbertSpendVitality", "coffeeDaily", "coffeeFloor"]) {
     const [x, y] = await run(`(() => {
       const input = document.getElementById("${id}");
       input.disabled = false;

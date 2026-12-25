@@ -1,0 +1,17 @@
+{
+  "stem": "pakchunk0-CameraUnlock-WindowsClient_99_P",
+  "files": {
+    "pakchunk0-CameraUnlock-WindowsClient_99_P.pak": {
+      "size": 594,
+      "sha256": "00a60a6e605ca10f559c429104895ae533beca87af984237dd1c269475ede7d7"
+    },
+    "pakchunk0-CameraUnlock-WindowsClient_99_P.ucas": {
+      "size": 6970151,
+      "sha256": "4d18a2c1a29b01fd7a5415fc1cc800a6de8935683c9f3a505d648b4b1a63005c"
+    },
+    "pakchunk0-CameraUnlock-WindowsClient_99_P.utoc": {
+      "size": 5419,
+      "sha256": "199e32ce8a1ab8855c50693837825c24ba151fcdcf1722668f5ce4b8d9b952bd"
+    }
+  }
+}

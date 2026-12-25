@@ -15,12 +15,7 @@ module.exports = function gambitBot(botDir, stateDir, log = () => {}, elevate = 
   const statusFile = path.join(dir, "status.json");
   let starting = false; // from the click until the Windows permission prompt is answered
 
-  const running = () => {
-    let pid = 0;
-    try { pid = Number(fs.readFileSync(pidFile, "utf8")) || 0; } catch {}
-    if (!pid) return false;
-    try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
-  };
+  const running = require("./bot-running")(dir);
 
   function state() {
     const on = running();
@@ -40,18 +35,17 @@ module.exports = function gambitBot(botDir, stateDir, log = () => {}, elevate = 
     };
   }
 
-  async function start(opts = {}) {
+  async function start() {
     if (running() || starting) return state();
     fs.mkdirSync(dir, { recursive: true });
     for (const f of [stopFile, statusFile]) fs.rmSync(f, { force: true });
     const args = ["gambit", "--live-dir", dir];
-    if (opts.claim === true) args.push("--claim");
     starting = true;
     const pid = await elevate(exe, args, (m) => log(`gambit player ${m}`));
     starting = false;
     if (!pid) return { ...state(), error: "Could not start Scarlet Gambit (Windows permission prompt declined?)" };
     fs.writeFileSync(pidFile, String(pid));
-    log(`gambit player started (pid=${pid}, claim=${opts.claim === true})`);
+    log(`gambit player started (pid=${pid})`);
     return state();
   }
 

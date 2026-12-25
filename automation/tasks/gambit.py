@@ -177,6 +177,7 @@ class Bot:
         self.args = args
         self._rules, self.reader = None, Reader()
         self.phase = None       # "round" once this round's first hand was read
+        self.skip_seals = False
         self.rerolls = 0
         self.expect = None      # (score total before the play, expected points)
         self.odd = 0            # unknown screens in a row
@@ -186,8 +187,9 @@ class Bot:
         self.boxes = []
         self.seen = None
         self.unread = self.menu_retries = 0
+        self.last_deck = None
         self.level = self.deck = None
-        self.decks, self.no_claim, self.wins, self.losses = {}, False, 0, 0
+        self.decks, self.wins, self.losses = {}, 0, 0
 
     @property
     def rules(self):
@@ -256,8 +258,13 @@ class Bot:
         if has("replenish", "itinerary", "exchanges:", "vitality", "行程补充", "精力补充", "补充方式",
                "行程计划表", "兑换次数:", "精力已满", "今日还可补充", "补充次数已达上限"):
             return "topup"
+        if has("漂移", "drift") and has("圈数", "lap") and has("m/s", "最佳成绩", "best time"):
+            return "race"
         if has("level selection", "关卡选择"):
             return "levels"
+        if has("红藤秘弈", "scarlet gambit") and self.box(
+                r"知名度.*级.*通关|(?:renown|reputation).*clear", 1100, 730, W, 855)[0]:
+            return "locked"
         if (has("cleared:") and has("challenge")) or (has("已通关") and has("挑战")):
             return "decks"
         if (has("try again") and has("exit", "leave")) or (has("重新挑战", "再次挑战") and has("退出", "离开")):
@@ -273,6 +280,14 @@ class Bot:
             return "press"
         play_btn = has("play (", "play(", "出牌(", "出牌 (")
         disc_btn = has("discard (", "discard(", "弃牌(", "弃牌 (")
+        # The dim Play label often disappears from full-frame OCR with no cards raised.
+        if not play_btn and has("火漆印章", "wax seal") and has("回合", "round") and has("重置", "reset"):
+            if has("cancel", "取消"):
+                return "seal"
+            label = normalized(self.reader.line(self.frame, 960, 564, 1084, 590)[0])
+            play_btn = bool(re.search(r"(?:出牌|play)\s*\(\d+", label))
+            if not play_btn:
+                return "busy"
         if has("opponent", "对方:", "对手得分") or play_btn or disc_btn:
             return "seal" if has("cancel", "取消") else "table" if play_btn else "busy"
         # Beside a Cancel, Confirm may spend something.
@@ -330,19 +345,25 @@ class Bot:
         """For each card of the hand last read: is it raised? None for one not seen in this look."""
         now = self.reader.hand(self.grab())
         near = [min(now, key=lambda c: abs(c[2] - x), default=None) for _, _, x, *_ in self.hand]
-        return [c[3] < (675 if seal else 715) if c and abs(c[2] - h[2]) < 20 else None for c, h in zip(near, self.hand)]
+        return [c[3] < (675 if seal else 715)
+                if c and abs(c[2] - h[2]) < 20 and (not h[0] or c[:2] == h[:2]) else None
+                for c, h in zip(near, self.hand)]
 
     def select(self, wanted, seal=False):
         """Raise exactly these hand positions (1-based); True when the screen shows it."""
-        for _ in range(8):
+        for attempt in range(9):
             self.rest()
             time.sleep(0.25)
             up = self.raised(seal)
             todo = [i for i, u in enumerate(up, 1) if u is not None and u != (i in wanted)]
             if not todo and None not in up:
                 return True
+            if attempt == 8:
+                break  # observe the last click before reporting failure
+            if None in up:
+                continue  # hand moving or replaced, don't toggle stale positions
             for i in todo:
-                self.click(self.hand[i - 1][2], 740 if not seal else 700, 0.12)
+                self.click(self.hand[i - 1][2], (700 if seal else 740) + 16 * (attempt % 2), 0.18)
         self.snap("select")
         return False
 
@@ -358,7 +379,7 @@ class Bot:
             raise Stop(f"the table shows round {t['round']}, my notes say {r.info.round}")
         if self.phase != "round":
             r.do("startRound")
-            self.phase, self.rerolls = "round", 0
+            self.phase, self.rerolls, self.skip_seals = "round", 0, False
             log.info("== round %d/%d, goal %d, money %d", t["round"], r.info.last, t["goal"], t["money"])
         if self.expect:
             before, want = self.expect
@@ -372,7 +393,7 @@ class Bot:
             log.warning("cards that do not fit my notes: %s", odd)
             self.snap("odd_cards")
         self.status("playing", f"Round {t['round']}/{r.info.last}: {t['total']}/{t['goal']}")
-        if len(r.info.tarots):
+        if len(r.info.tarots) and not self.skip_seals:
             seal = r.ask("tarot")
             if seal:
                 return self.use_seal(seal.index, list(seal.cards.values()))
@@ -408,6 +429,18 @@ class Bot:
         ids = list((i.jokers if kind == 1 else i.tarots).values())
         name, down = self.rules.names[kind, ids[index - 1]], 75 if self.look() == "shop" else 0
         name_zh = self.rules.names_zh.get((kind, ids[index - 1]))
+        if kind == 3:
+            count = self.count("wax seals")
+            if count is not None and count != len(ids):
+                log.info("seal count changed: screen %d, notes %d", count, len(ids))
+                if count < len(ids) and len(set(ids)) == 1:
+                    ids = ids[:count]
+                    self.rules.do("setInventory", None, ids)
+                else:
+                    return None
+            if not ids:
+                return None
+            index = min(index, len(ids))
         spots = joker_spots(len(ids)) if kind == 1 else seal_spots(len(ids))
         for x, y in ([spots[index - 1]] + [s for s in spots if s != spots[index - 1]]) * 2:  # a click closes a bubble left open
             self.click(x, y + down, 0.6)
@@ -415,12 +448,16 @@ class Bot:
             texts = [b.text for b in self.boxes]
             if kind == 1:  # a shop item's title shines through beside the bubble's: read the bubble alone too
                 texts += [b.text for b in self.reader.read(self.frame, 340, y + down + 18, 575, min(y + down + 130, H))]
+            else:
+                texts += [b.text for b in self.reader.read(self.frame, 1030, y + down - 85, 1540, y + down + 165)]
             if any(matches_title(t, name, name_zh) for t in texts):
                 self.at = x, y + down
                 return name
             log.info("   no %s at (%d, %d): %s", name, x, y + down, self.text[:150])
             self.click(300, 520, 0.4)
         self.snap("no_card")
+        if kind == 3:
+            return None
         raise Stop(f"could not open {name}")
 
     def count(self, what):
@@ -486,9 +523,13 @@ class Bot:
         log.info("   sold %s", name)
 
     def use_seal(self, index, cards):
-        i = self.rules.info
-        before = len(i.tarots)
         name = self.open_card(3, index)
+        if not name:
+            self.skip_seals = True
+            log.info("seal unavailable, continuing without it this round")
+            return False
+        before = len(self.rules.info.tarots)
+        index = min(index, before)
         log.info("   use %s on %s", name, cards)
         self.click(self.at[0], self.at[1] + 111, 0.5)
         if cards:
@@ -501,6 +542,7 @@ class Bot:
             raise Stop(f"{name} was not used")
         self.rules.do("useTarot", index, cards)
         time.sleep(1.0)
+        return True
 
     # ---- the shop ----
     def shop_items(self):
@@ -520,6 +562,8 @@ class Bot:
             if kind == 1:
                 edition = next((n for w, n in EDITIONS.items() if re.search(rf"{w}\s*:", words)), 1)
             price = num(self.reader.line(self.frame, x + 178, y + 144, x + 208, y + 166)[0])
+            if kind == 1 and edition == 1 and prices.count(price) == 1:
+                edition = prices.index(price) + 1
             table = prices[edition - 1] if kind == 1 else prices
             if price != table:
                 log.warning("%s: price reads %s, the tables say %s", name, price, table)
@@ -529,6 +573,21 @@ class Bot:
 
     def money(self):
         return num(self.reader.line(self.frame, 288, 40, 380, 66)[0])
+
+    @staticmethod
+    def purchase(before, after, wanted, spent):
+        remaining = [item["item"] for item in after if item]
+        missing = []
+        for item in before:
+            if not item:
+                continue
+            if item["item"] in remaining:
+                remaining.remove(item["item"])
+            else:
+                missing.append(item)
+        if not remaining and len(missing) == 1 and missing[0]["item"][3] == spent:
+            return missing[0] if missing[0]["item"] != wanted["item"] else wanted
+        return None
 
     def visit_shop(self):
         time.sleep(0.4)
@@ -561,7 +620,8 @@ class Bot:
                 self.click(300, 520, 0.4)
                 self.look()
                 money = self.money()
-                it = next((i for i in self.shop_items() if i and i["item"] == it["item"]), None)
+                items = self.shop_items()
+                it = next((i for i in items if i and i["item"] == it["item"]), None)
                 if not it or money is None:
                     return
             log.info("   buy %s for %d (gain %.2f)", it["name"], it["item"][3], a.gain)
@@ -571,13 +631,29 @@ class Bot:
                 self.look()
                 now = self.money()
                 if now is not None and now < money:
-                    r.do("buy", it["item"], it["fate"])
+                    # A money drop alone does not identify the item. Another slot
+                    # can disappear while the intended seal is still for sale.
                     self.rest()
+                    for _ in range(3):
+                        time.sleep(0.3)
+                        if self.look() != "shop":
+                            continue
+                        balance = self.money()
+                        if balance is None:
+                            continue
+                        bought = self.purchase(items, self.shop_items(), it, money - balance)
+                        if bought:
+                            if bought is not it:
+                                log.info("shop removed %s instead of %s", bought["name"], it["name"])
+                            r.do("buy", bought["item"], bought["fate"])
+                            return
+                    log.warning("purchase could not be verified, leaving inventory unchanged")
                     return
             self.snap("not_bought")
             raise Stop("the purchase did not go through")
         else:
-            self.use_seal(a.index, [])
+            if not self.use_seal(a.index, []):
+                self.click(1003, 807, 1.0)
         self.actions += 1
 
     # ---- the way here ----
@@ -660,15 +736,19 @@ class Bot:
             self.snap(screen)
             raise Stop("Could not read the deck or difficulty. Reopen the card table and start again")
 
-    def pick_deck(self):
+    def pick_deck(self, locked=False):
         """Go right to the first deck with a level left."""
         deck = num(self.reader.line(self.frame, 118, 250, 218, 350)[0])
-        cleared = self.reader.line(self.frame, 1350, 814, 1452, 838)[0]
+        cleared = "0/0" if locked else self.reader.line(self.frame, 1350, 814, 1452, 838)[0]
         m = re.search(r"(\d+)\D+(\d+)", cleared)
         if not deck or not 1 <= deck <= 6 or not m:
             self.menu_retry("decks", f"deck={deck} cleared={cleared!r}")
             return time.sleep(0.4)
-        self.menu_retries = 0
+        if self.last_deck == deck:
+            self.menu_retry("decks", f"still on deck {deck}")
+        else:
+            self.menu_retries = 0
+        self.last_deck = deck
         done, all_ = int(m[1]), int(m[2])
         self.decks[deck] = (done, all_)
         self.status("menu", "Choosing a level")
@@ -677,6 +757,8 @@ class Bot:
             self.deck = deck
             self.click(1420, 792, 2.0)
         elif len(self.decks) == 6:
+            if (0, 0) in self.decks.values() and all(a == b for a, b in self.decks.values()):
+                raise Stop("Every unlocked level is cleared")
             raise Stop("every level is cleared" if all(a == b for a, b in self.decks.values()) else "the chosen decks are cleared")
         else:
             self.check()
@@ -738,7 +820,13 @@ class Bot:
             self.seen = (s, self.text[:60])
         if s == "combat":
             self.stop_in_combat()
-        if s not in ("decks", "levels"):
+        if s == "unknown" and self.travelled and self.box(r"^(?:city affairs|城中动向)", 0, 0, 400, 130)[0]:
+            raise Stop("Travel unavailable. Open the card table and start again")
+        if s == "race":
+            raise Stop("Finish the race and return to the open world before starting again")
+        if s not in ("decks", "locked"):
+            self.last_deck = None
+        if s not in ("decks", "locked", "levels"):
             self.menu_retries = 0
         if s not in ("unknown", "busy"):
             self.odd, self.travelled = 0, True
@@ -746,8 +834,8 @@ class Bot:
             self.play_round()
         elif s == "shop":
             self.visit_shop()
-        elif s == "decks":
-            self.pick_deck()
+        elif s in ("decks", "locked"):
+            self.pick_deck(locked=s == "locked")
         elif s == "levels":
             self.pick_level()
         elif s == "gateway":
@@ -755,20 +843,14 @@ class Bot:
         elif s == "result":
             self.result()
         elif s == "claim":
-            have, _ = self.box(r"^\d+/300$", 1400, 30, 1540, 70)
-            cost = num(self.reader.line(self.frame, 965, 764, 1060, 790)[0])
-            spend = bool(self.args.claim and not self.no_claim and have and cost and num(normalized(have.text).split("/")[0]) >= cost)
-            log.info("rewards: %s, Free Time %s, cost %s", "claim" if spend else "skip", have and have.text, cost)
-            self.click(1011 if spend else 588, 825, 2.5)
+            self.click(588, 825, 2.5)  # Skip repeat rewards without spending Free Time.
         elif s == "topup":
             log.info("closing a top-up offer: %s", self.text[:120])
-            self.no_claim = True
             b, _ = self.box("^(?:cancel|取消)$")
             if not b:
                 raise Stop("a top-up offer is open and has no Cancel")
             self.click(b.x, b.y, 1.5)
         elif s == "finished":
-            self.no_claim = False
             log.info("items: %s", self.text[:160])
             self.click(588, 825, 4.0)
         elif s == "press":
@@ -805,7 +887,7 @@ class Bot:
 
 def self_test():
     """Offline, on the captures in FRAMES. Prints one PASS line."""
-    bot, clicks = Bot(argparse.Namespace(claim=True, decks=None)), []
+    bot, clicks = Bot(argparse.Namespace(decks=None)), []
     bot.click = lambda x, y, wait=0: clicks.append((round(x), round(y)))
     bot.check = bot.stopped = lambda: None
     bot.snap = bot.status = lambda *a: None
@@ -842,17 +924,17 @@ def self_test():
     bot.rules.names = {(1, 41): "fortune crown"}
     bot.rules.ask = lambda *a: argparse.Namespace(jokers=dict.fromkeys(range(1, 7), 41))
     assert bot.open_card(1, 5) == "fortune crown" and len(clicks) == 1, clicks
-    # Money: a top-up offer is only ever cancelled, and after one nothing more is claimed.
+    # Skip repeat rewards before and after cancelling an unexpected top-up offer.
     show("claim")
     bot.step()
-    assert clicks == [(1011, 825)], clicks
+    assert clicks == [(588, 825)], clicks
     show("replenish")
     bot.step()
     assert clicks == [(658, 637)] or clicks == [(657, 637)], clicks
     show("claim")
     bot.step()
     assert clicks == [(588, 825)], clicks
-    print("PASS: 12 screens, 4 hands, shop, claims")
+    print("PASS: 12 screens, 4 hands, shop, reward skips and top-up cancellation")
 
 
 def main():
@@ -860,7 +942,6 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--steps", type=int, default=0, help="stop after this many plays/purchases (tests)")
     p.add_argument("--minutes", type=float, default=600)
-    p.add_argument("--claim", action="store_true", help="spend Free Time on the rewards after a run")
     p.add_argument("--decks", type=int, nargs="+", help="only these decks (1-6)")
     p.add_argument("-v", action="store_true")
     p.add_argument("--self-test", action="store_true", help="check the readers on saved captures and exit")

@@ -17,13 +17,7 @@ module.exports = function combatBot(botDir, stateDir, log = () => {}) {
   const desiredFile = path.join(dir, "desired.txt");
   const logFile = path.join(dir, "combat.log");
 
-  const alive = (pid) => {
-    try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } // EPERM = elevated, alive
-  };
-  const readPid = () => {
-    try { return Number(fs.readFileSync(pidFile, "utf8")) || 0; } catch { return 0; }
-  };
-  const running = () => { const pid = readPid(); return !!pid && alive(pid); };
+  const running = require("./bot-running")(dir);
 
   function readStatus() {
     try { return JSON.parse(fs.readFileSync(statusFile, "utf8")); } catch { return null; }

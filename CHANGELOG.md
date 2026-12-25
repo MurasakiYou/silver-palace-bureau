@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.6 · 2026-12-25
+
+- **Scarlet Gambit stability** skips locked decks, verifies Wax Seal purchases and slots, and skips seals that won’t open. Targeted OCR recovers dimmed Play buttons. The bot now recognizes narrow J cards, resyncs glass cards, retries missed selections, identifies shop editions from unambiguous prices, and handles interrupted travel and active races cleanly.
+- **Scarlet Gambit** always skips repeat-reward Free Time prompts. The Spend Free Time option has been removed. Coffeehouse handles Free Time spending. First-clear rewards are unaffected.
+- **Coffeehouse** ignores mouse jitter and resumes 0.35 seconds after you stop moving or release the mouse.
+- **Combat Assist** checks the combat HUD when the cursor returns after switching apps. **Chest markers** filter basement chests on the surface while keeping multi-level sewer markers visible.
+
 ## 1.5.5 · 2026-12-23
 
 - **Scarlet Gambit** now recognizes Difficulty VIII in Simplified Chinese when the card reader duplicates part of the numeral.

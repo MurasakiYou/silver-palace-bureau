@@ -114,6 +114,56 @@ ADDED = """
         return Same[World]
       end})
       local Off = FILTERS
+      -- Indoor reports nil outdoors. Only a successful call can establish that state.
+      -- Sewers already isolate by World == Layer, so gate negative floors only on the host (surface) layer.
+      local Ready, Floors, PlayerFloor = pcall(function()
+        if Hidden or Layer ~= Host then return end
+        local Area = Main:GetSubModule("AreaControl")
+        local Sys = Area and Area.AreaControlSys
+        local Controller = Sys and Sys.SPSystemFunctionController
+        if not Controller or Sys.bConfigLoaded ~= true or not Area.CheckIsInRegionByID then return end
+        local Indoor = Main:GetSubModule("IndoorModule")
+        if not Indoor or not Indoor.GetCurrentFloorID then return end
+        local Current = Indoor:GetCurrentFloorID()
+        if Current ~= nil and type(Current) ~= "number" then return end
+        local Cache = self.FindFloors
+        if not Cache or Cache.Controller ~= Controller or Cache.Area ~= Area or Cache.Layer ~= Layer then
+          Cache = {Controller = Controller, Area = Area, Layer = Layer, Volumes = {}, Points = {}, Tick = 0}
+          local DM = _SP.DataManager
+          for _, Row in pairs(DM:GetTable(DM.DBConfig.TableType.C_FloorTable)) do
+            if Row.FloorNum < 0 and type(Row.ID) == "number" then
+              for _, Instance in ipairs(Row.InstanceIDList) do
+                table.insert(Cache.Volumes, {Instance = Instance, Floor = Row.ID})
+              end
+            end
+          end
+          if #Cache.Volumes == 0 then return end
+          self.FindFloors = Cache
+        end
+        Cache.Tick = Cache.Tick + 1
+        return Cache, Current
+      end)
+      if not Ready or not Floors then
+        self.FindFloors, Floors = nil, nil
+      end
+      local function Basement(ID, X, Y, Z)
+        local Hit = Floors.Points[ID]
+        if Hit and Hit.X == X and Hit.Y == Y and Hit.Z == Z and (Hit.Floor or Hit.Retry > Floors.Tick) then
+          return Hit.Floor
+        end
+        local Floor
+        for _, Volume in ipairs(Floors.Volumes) do
+          local Inside = Floors.Area:CheckIsInRegionByID(X, Y, Z, Volume.Instance)
+          if type(Inside) ~= "boolean" then return end
+          if Inside then
+            Floor = Volume.Floor
+            break
+          end
+        end
+        -- Native volumes can arrive late. Spread outdoor retries over 20-30 seconds.
+        Floors.Points[ID] = {X = X, Y = Y, Z = Z, Floor = Floor, Retry = Floors.Tick + 40 + (tonumber(ID) or 0) % 20}
+        return Floor
+      end
       local function Add(Category, ID, Icon, X, Y, Z, World, Locked, Objects, UID)
         if Off[Category] then return end
         if not (World and X and Y and Z) then return end
@@ -129,6 +179,10 @@ ADDED = """
           elseif Icon == 101033 then
             local Obj = Objects and Objects[UID]
             if Obj and Obj.CollectStatus and Obj.CollectStatus >= 2 then return end
+          end
+          if Floors then
+            local OK, Floor = pcall(Basement, ID, X, Y, Z)
+            if OK and Floor and Floor ~= PlayerFloor then return end
           end
           Finds[#Finds + 1] = {ID = ID, Icon = Icon, X = X, Y = Y, Z = Z, World = World, Dist = Dist}
         end
@@ -298,7 +352,11 @@ def check(script):
     lua = lua54.LuaRuntime()
     lua.execute("""
     local nop = function() end
-    pcall = function(f) return true, f() end  -- errors must fail this check
+    local protected = pcall
+    pcall = function(f, ...)
+      if ExpectFailure then return protected(f, ...) end
+      return true, f(...)  -- unexpected errors must fail this check
+    end
     Nav = {
       CurMutexGroupMap = {}, CurPlayerPos = {X = 1, Y = 0, Z = 0}, NavPoints = {[1] = {[77] = {}}},
       GetMutexGroup = function() return 1 end,
@@ -331,7 +389,7 @@ def check(script):
       Tasks[id], Places[id] = icon, {POI_Point = x .. ".5,0,0", WorldID = world or 100, SubregionID = district or 100001, task_name = 500 + id % 2}
     end
     NPCs, Unlocked, Instances, Disabled = {}, {}, {}, {}
-    local Modules = {
+    Modules = {
       Compendium = {
         IsCompendiumDataReady = function() return Ready end,
         IsCompendiumUnlocked = function(_, entry) return Unlocked[entry] end,
@@ -411,6 +469,69 @@ def check(script):
     points = g.Nav.NavPoints[1]
     assert points[31].IconPath == "icon73"
     assert points[12].WorldID == 100 and points[12].IconPath == "icon72" and points[31].LocationX == 300.5
+    baseline, checklist = g.Shown(), g.List
+    lua.execute("""
+    Sys = {SPSystemFunctionController = {}, bConfigLoaded = false}
+    Calls, Reads = 0, 0
+    Modules.AreaControl = {
+      AreaControlSys = Sys,
+      CheckIsInRegionByID = function(_, x, y, z, instance)
+        Calls = Calls + 1
+        if Broken == "region" then error("region unavailable") end
+        assert(instance ~= 99)
+        if not Loaded then return false end
+        if instance == 42 then return y == 0 and z == 0 and (x == 200 or x == 300.5) end
+        if instance == 64 then return x == 2 and y == 0 and z == -500 end
+        return false
+      end,
+    }
+    Modules.IndoorModule = {GetCurrentFloorID = function()
+      if Broken == "indoor" then error("indoor unavailable") end
+      return Current
+    end}
+    _SP.DataManager.DBConfig.TableType.C_FloorTable = 42
+    function _SP.DataManager:GetTable(t)
+      assert(t == 42)
+      Reads = Reads + 1
+      if Broken == "table" then error("table unavailable") end
+      return {{ID = 10101, FloorNum = 1, InstanceIDList = {99}},
+              {ID = 11901, FloorNum = -100, InstanceIDList = {41, 42}},
+              {ID = 11601, FloorNum = -100, InstanceIDList = {61}},
+              {ID = 11604, FloorNum = -103, InstanceIDList = {64}}}
+    end
+    """)
+    assert g.Shown() == baseline and g.Calls == 0
+    g.Sys.bConfigLoaded = True
+    assert g.Shown() == baseline and g.Calls > 0
+    g.Loaded = True
+    for _ in range(60):
+        g.Shown()
+    surface = "11,15,32,51,77"  # rooftop and street stay visible, basement package and POI disappear
+    g.View.ListTime = 10
+    assert g.Shown() == surface and g.List == checklist and g.Saves == 1
+    calls = g.Calls
+    g.Current = 11901
+    assert g.Shown() == baseline
+    g.Current = 10302
+    assert g.Shown() == surface and g.Calls == calls and g.Reads == 1
+    # Multi-level sewer (Layer ~= Host): standing on Level 1 (11601) must still show Level 4 chest 18 (11604)
+    g.View.QueryMapID, g.Current = 103, 11601
+    assert g.Shown() == "18,33,77" and points[18].WorldID == 103
+    g.View.QueryMapID, g.Current = 100, None
+    assert g.Shown() == surface
+    for name in ("IndoorModule", "AreaControl"):
+        module = g.Modules[name]
+        g.Modules[name] = None
+        assert g.Shown() == baseline
+        g.Modules[name] = module
+        assert g.Shown() == surface
+    for failure in ("indoor", "table", "region"):
+        g.ExpectFailure, g.Broken, g.View.FindFloors = True, failure, None
+        assert g.Shown() == baseline
+        g.ExpectFailure, g.Broken = False, None
+        assert g.Shown() == surface
+    g.Modules.AreaControl = None
+    assert g.Shown() == baseline
     for category, target in [("chests", 11), ("packages", 12), ("unknown", 31), ("nightmares", 32), ("pins", 51)]:
         g.Disabled[category] = True
         assert str(target) not in g.Shown().split(",") and points[77]
@@ -530,4 +651,4 @@ def check(script):
 
 
 if __name__ == "__main__":
-    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v15")
+    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v17")

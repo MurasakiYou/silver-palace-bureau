@@ -16,13 +16,7 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
   const watchFile = path.join(dir, "watch-now");
   const logFile = path.join(dir, "hilbert.log");
 
-  const alive = (pid) => {
-    try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
-  };
-  const readPid = () => {
-    try { return Number(fs.readFileSync(pidFile, "utf8")) || 0; } catch { return 0; }
-  };
-  const running = () => { const pid = readPid(); return !!pid && alive(pid); };
+  const running = require("./bot-running")(dir);
   // From the click until the launcher answers (UAC prompt, then pid.txt): Combat Assist must not restart meanwhile.
   let starting = false;
 

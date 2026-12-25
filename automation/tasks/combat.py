@@ -17,7 +17,7 @@ ON by default: the Bureau starts it with the game. While ON it waits for a fight
     of the "Casual Mode ◎" badge (`UMG_EasyMode` inside c_UMG_CharacterSkillButtonNewV3_PC).
   - Parry / Dodge prompts are answered only while the combat HUD is up (seen within 1.75 s): on their own, scenery
     such as a railing scores up to 0.77 as the RMB icon and made the character attack in town (live 2026-12-22).
-  - Menu cursor (foreground) or minimised window: LMB released, resumes by itself.
+  - Visible foreground cursor: pause on Alt or missing combat HUD, otherwise post to the game.
 
 Controls:
   - F9:     Combat Assist ON <-> OFF (with the game in front). The process stays alive (OFF = idle,
@@ -101,12 +101,13 @@ HUD_BLINK_S = 0.45      # HUD back after this long mid-fight (ultimate, characte
 COMBAT_END_S = 1.75    # badge gone this long = fight over, release LMB
 RELOCK_AFTER_S = 5.0   # MMB toggles lock-on: only tap it when the last fight ended this long ago
 REPRESS_LMB_AFTER_S = 0.55       # fresh LMB rising edge after Parry/Dodge counter finishes so Casual Mode resumes combos
-BG_SETTLE_DELAYS_S = (0.15, 0.45)  # fresh bg LMB edges after fg->bg focus loss (clears UE5 FlushPressedKeys / Alt-Tab release)
+FOCUS_SETTLE_S = (0.15, 0.45)  # UE can flush held buttons on either side of Alt-Tab
 BG_FOCUS_REPRESS_S = 0.15        # quick bg LMB refresh when another foreground window changes while fighting in bg
 LMB_WATCH_S = 0.35               # min interval between foreground VK_LBUTTON re-hold checks
 
 # Win32 virtual keys (avoid F1-F6 game binds, Alt cursor reveal, F11/F12)
 VK_LBUTTON = 0x01
+VK_MENU = 0x12
 VK_ESCAPE = 0x1B
 VK_INSERT = 0x2D
 VK_F9 = 0x78
@@ -524,6 +525,15 @@ class CombatAssist:
         self._prompt_fired_at = 0.0
         self._prompt_absent_since = 0.0
 
+    def _pause(self, reason: str) -> None:
+        changed = self.pause_reason != reason
+        if changed:
+            logging.info("paused: %s (mode=%s hud=%.2f)", reason, self.lmb_mode, self.hud_score)
+        self._release_lmb()
+        self._repress_times.clear()
+        self.pause_reason = reason
+        self._write_status("paused", force=changed)
+
     def _release_lmb(self) -> None:
         mode = self.lmb_mode
         if mode is None:
@@ -546,6 +556,9 @@ class CombatAssist:
             self._release_lmb()
         if not self.dry_run:
             if mode == "fg":
+                # Focus may have changed during capture, a defense tap or the up/down delay.
+                if not window.is_foreground(hwnd) or is_cursor_visible():
+                    return
                 inputs.mouse_down("left")
             elif mode == "bg" and hwnd:
                 self._bg_hwnd = hwnd
@@ -677,8 +690,9 @@ class CombatAssist:
             logging.warning("toast failed: %s", e)
 
     # ---------- combat HUD ----------
-    def _check_hud(self, mode: str, hwnd: int, rect: tuple[int, int, int, int], now: float) -> None:
-        if self.hud is None or now - self._hud_checked_at < HUD_EVERY_S:
+    def _check_hud(self, mode: str, hwnd: int, rect: tuple[int, int, int, int], now: float,
+                   *, force: bool = False) -> None:
+        if self.hud is None or (not force and now - self._hud_checked_at < HUD_EVERY_S):
             return
         self._hud_checked_at = now
         w, h = rect[2], rect[3]
@@ -687,9 +701,8 @@ class CombatAssist:
             roi = capture.capture_screen_bgr(rect[0] + x, rect[1] + y, rw, rh)
         else:
             roi = self._hud_cap.capture_roi_bgr(hwnd, w, h, x, y, rw, rh)
-        if roi is not None:
-            self._hud_roi = roi
-            self._note_hud(self.hud.score(roi, h), now)
+        self._hud_roi = roi
+        self._note_hud(self.hud.score(roi, h) if roi is not None else 0.0, now)
 
     def _note_hud(self, score: float, now: float) -> None:
         self.hud_score = score
@@ -714,7 +727,8 @@ class CombatAssist:
         if not self.dry_run:
             time.sleep(0.025)
         self._hold_lmb(mode, hwnd, cx, cy)
-        self._repress_count += 1
+        if self.lmb_mode == mode:
+            self._repress_count += 1
 
     def _update_combat(
         self, mode: str, hwnd: int, cx: int, cy: int, now: float, fg_hwnd: int = 0
@@ -733,16 +747,17 @@ class CombatAssist:
         elif fight and self.lmb_mode != mode:
             logging.info("holding LMB again (%s)", mode)  # back from a menu, or fg <-> bg
             self._hold_lmb(mode, hwnd, cx, cy)
-            if mode == "bg":
-                self._last_bg_fg_hwnd = fg_hwnd
-                for delay in BG_SETTLE_DELAYS_S:
-                    self._schedule_repress(now + delay)
-            else:
-                self._last_bg_fg_hwnd = 0
+            # VK_LBUTTON can stay down even when the game discarded the first press.
+            self._last_bg_fg_hwnd = fg_hwnd if mode == "bg" else 0
+            self._repress_times.clear()
+            for delay in FOCUS_SETTLE_S:
+                self._schedule_repress(now + delay)
+            self._write_status("fighting_bg" if mode == "bg" else "fighting", force=True)
         elif fight and self._repress_times and now >= self._repress_times[0]:
             while self._repress_times and now >= self._repress_times[0]:
                 self._repress_times.pop(0)
-            self._repress_lmb(mode, hwnd, cx, cy)
+            if self.hud is None or self.hud_score >= HUD_SCORE:
+                self._repress_lmb(mode, hwnd, cx, cy)
         elif fight and mode == "bg" and fg_hwnd and fg_hwnd != self._last_bg_fg_hwnd:
             self._last_bg_fg_hwnd = fg_hwnd
             self._schedule_repress(now + BG_FOCUS_REPRESS_S)
@@ -775,7 +790,7 @@ class CombatAssist:
         self._hold_lmb(mode, hwnd, cx, cy)
         if mode == "bg":
             self._last_bg_fg_hwnd = fg_hwnd
-            for delay in BG_SETTLE_DELAYS_S:
+            for delay in FOCUS_SETTLE_S:
                 self._schedule_repress(now + delay)
         else:
             self._last_bg_fg_hwnd = 0
@@ -848,6 +863,7 @@ class CombatAssist:
         self._write_status(self._idle_state(), force=True)
         steps = 0
         exit_reason = "done"
+        cursor_hwnd = 0
 
         try:
             while True:
@@ -855,6 +871,7 @@ class CombatAssist:
                     exit_reason = "stop-file"
                     break
 
+                previous_cursor_hwnd, cursor_hwnd = cursor_hwnd, 0
                 pressed = self.keys.poll()
                 self._poll_desired()
 
@@ -901,44 +918,47 @@ class CombatAssist:
                     continue
 
                 if window.is_minimized(hwnd):
-                    self._release_lmb()
-                    self.pause_reason = "window minimized (keep open behind other apps)"
-                    self._write_status("paused")
+                    self._pause("window minimized (keep open behind other apps)")
                     time.sleep(0.15)
                     continue
 
                 rect = window.client_rect(hwnd)
                 if not rect or rect[2] < 320 or rect[3] < 240:
-                    self._release_lmb()
+                    self._pause("invalid client area")
                     time.sleep(0.1)
                     continue
 
                 cx, cy = rect[2] // 2, rect[3] // 2
-                if fg:
-                    if is_cursor_visible():
-                        self._release_lmb()
-                        self._repress_times.clear()
-                        self.pause_reason = "menu / cursor visible"
-                        self._write_status("paused")
-                        time.sleep(0.08)
-                        continue
-                    mode = "fg"
-                else:
-                    if not self.allow_background:
-                        self._release_lmb()
-                        self._repress_times.clear()
-                        self.pause_reason = "game unfocused"
-                        self._write_status("paused")
-                        time.sleep(0.12)
-                        continue
-                    mode = "bg"
+                if not fg and not self.allow_background:
+                    self._pause("game unfocused")
+                    time.sleep(0.12)
+                    continue
 
-                self.pause_reason = ""
+                visible = fg and is_cursor_visible()
+                if visible and user32.GetAsyncKeyState(VK_MENU) & 0x8000:
+                    self._pause("Alt held / cursor visible")
+                    time.sleep(0.08)
+                    continue
+
+                # Alt-Tab can restore focus without capturing the pointer. Read the
+                # screen normally, but target the client center with window messages.
+                capture_mode = "fg" if fg else "bg"
+                input_mode = "fg" if fg and not visible else "bg"
                 t0 = time.monotonic()
-                self._check_hud(mode, hwnd, rect, t0)
-                self._update_combat(mode, hwnd, cx, cy, t0, fg_hwnd=fg_hwnd)
+                if visible:
+                    cursor_hwnd = hwnd
+                self._check_hud(capture_mode, hwnd, rect, t0, force=visible and previous_cursor_hwnd != hwnd)
+                if visible and (self.hud is None or not self.hud_score >= HUD_SCORE):
+                    self._pause("menu / cursor visible")
+                    time.sleep(0.08)
+                    continue
 
-                if mode == "fg":
+                if self.pause_reason:
+                    logging.info("resumed %s after %s", input_mode, self.pause_reason)
+                self.pause_reason = ""
+                self._update_combat(input_mode, hwnd, cx, cy, t0, fg_hwnd=fg_hwnd)
+
+                if fg:
                     rx, ry, rw, rh = roi_rect(rect)
                     roi = capture.capture_screen_bgr(rx, ry, rw, rh)
                 else:
@@ -954,15 +974,15 @@ class CombatAssist:
                 scores["hud"] = round(self.hud_score, 3)
 
                 if VK_INSERT in pressed:
-                    self._save_snap(f"manual_{mode}", roi, scores)
+                    self._save_snap(f"manual_{capture_mode}", roi, scores)
                     hx, hy, hw, hh = hud_rect_local(rect[2], rect[3])
                     hroi = (
                         capture.capture_screen_bgr(rect[0] + hx, rect[1] + hy, hw, hh)
-                        if mode == "fg"
+                        if fg
                         else self._hud_cap.capture_roi_bgr(hwnd, rect[2], rect[3], hx, hy, hw, hh)
                     )
                     if hroi is not None:
-                        self._save_snap(f"manual_hud_{mode}", hroi, scores)
+                        self._save_snap(f"manual_hud_{capture_mode}", hroi, scores)
 
                 now = time.monotonic()
                 if self._active_prompt is not None:
@@ -977,12 +997,12 @@ class CombatAssist:
                             self._active_prompt = None
 
                 if action is not None and self._active_prompt is None:
-                    self._trigger_defense(action, roi, scores, mode, hwnd, cx, cy, now)
+                    self._trigger_defense(action, roi, scores, input_mode, hwnd, cx, cy, now)
                 elif (
                     self.dry_run and float(scores["pad_score"]) >= PAD_SNAP_SCORE and now - self._pad_snap_at >= 1.0
                 ):  # gamepad calibration frames without Insert (a key press would flip the icons back to PC)
                     self._pad_snap_at = now
-                    self._save_snap(f"pad_{mode}", roi, scores)
+                    self._save_snap(f"pad_{capture_mode}", roi, scores)
 
                 steps += 1
                 if self.max_steps and steps >= self.max_steps:
@@ -990,12 +1010,12 @@ class CombatAssist:
                     break
 
                 if self.in_combat:
-                    self._write_status("fighting_bg" if mode == "bg" else "fighting")
+                    self._write_status("fighting_bg" if input_mode == "bg" else "fighting")
                 else:
                     self._write_status("watching")
                 elapsed = time.monotonic() - t0
                 # Out of a fight a prompt is rare (only before the badge is confirmed): poll slower.
-                period = (0.016 if mode == "fg" else 0.025) if self.in_combat else 0.05
+                period = (0.016 if fg else 0.025) if self.in_combat else 0.05
                 if period - elapsed > 0.002:
                     time.sleep(period - elapsed)
         except Exception:
@@ -1092,6 +1112,7 @@ def run_self_test(assets_dir: Path = ASSETS_DIR, work_dir: Path = FRAMES) -> Non
     _self_test_real_prompts(assets_dir, work_dir)
     _self_test_hud(assets_dir, work_dir)
     _self_test_engage(assets_dir, work_dir)
+    _self_test_cursor(assets_dir)
     _self_test_toggle(assets_dir)
 
 
@@ -1213,9 +1234,31 @@ def _self_test_engage(assets_dir: Path, work_dir: Path) -> None:
         a._note_hud(fight, t_bg + 0.76)
         a._update_combat("bg", 0, 0, 0, t_bg + 0.76, fg_hwnd=202)
         assert a._repress_count == 3, f"bg focus-change repress did not fire ({a._repress_count})"
+        # Return while Windows still reports LMB down. Simulate UE forgetting the first down.
+        from unittest.mock import patch
+        with (patch.object(inputs, "mouse_down") as down,
+              patch.object(inputs, "mouse_up") as up, patch.object(window, "is_foreground", return_value=True) as fg,
+              patch.object(user32, "GetAsyncKeyState", return_value=0x8000),
+              patch.dict(globals(), is_cursor_visible=lambda: False), patch.object(time, "sleep"),
+              patch.object(a, "dry_run", False)):
+            for t in (3.3, 3.46, 3.76):
+                a._note_hud(.795, t)
+                a._update_combat("fg", 42, 0, 0, t)
+            assert down.call_count == 3 and up.call_count == 2 and a.lmb_mode == "fg"
+            fg.return_value = False
+            a._repress_lmb("fg", 42, 0, 0)
+            assert down.call_count == 3 and a.lmb_mode is None
+        a._pause("menu / cursor visible")
+        assert not a._repress_times
+        for t, score in ((98, .79), (98.2, .795), (101, .38), (103, .72), (103.2, .72)):
+            a._note_hud(score, t)
+            a._update_combat("bg" if t < 100 else "fg", 42, 0, 0, t)
+            if t == 101:
+                assert a.lmb_mode is None and not a._repress_times
+        assert a.lmb_mode == "fg"
         a.set_enabled(False, "test")
         assert a.lmb_mode is None and not a.in_combat and not a._repress_times, "OFF releases LMB and clears timers"
-    print("PASS: LMB held only while the combat HUD is up (2 hits in, 1.75 s out), bg settle/focus represses fire, OFF releases it")
+    print("PASS: LMB held only while the combat HUD is up (2 hits in, 1.75 s out), Alt-Tab out and back restores LMB, OFF releases it")
 
     # A prompt counts only with the combat HUD seen in the last 1.75 s (live 2026-12-22: a railing scored 0.77 as RMB
     # at hud 0.49 and LMB was held for 12 s), and it does not keep LMB held once the HUD is gone.
@@ -1245,6 +1288,107 @@ def _self_test_engage(assets_dir: Path, work_dir: Path) -> None:
         a._update_combat("fg", 0, 0, 0, 103.7)
         assert a.lmb_mode is None and not a.in_combat, "HUD gone 1.8 s: LMB released despite the recent prompt"
     print("PASS: Parry/Dodge ignored without the combat HUD, LMB pressed afresh after a HUD blink, released 1.75 s after the HUD goes")
+
+
+def _self_test_cursor(assets_dir: Path) -> None:
+    """Exercise the real loop with simulated focus, captures, time and input sinks."""
+    from unittest.mock import Mock, patch
+
+    frame = np.zeros((64, 64, 3), np.uint8)
+
+    def replay(states, *, always_hold=False):
+        with tempfile.TemporaryDirectory() as td:
+            stop = Mock()
+            a = CombatAssist(start_enabled=True, auto_lock=False, always_hold=always_hold,
+                             live_dir=Path(td), assets_dir=assets_dir, stop_file=stop)
+            a._hud_hits = HUD_HITS - 1  # first frame starts the fight
+            a.keys = Mock()
+            a.keys.poll.return_value = set()
+            a._win_cap = Mock()
+            a._win_cap.capture_roi_bgr.return_value = frame
+            a._hud_cap = Mock()
+            a._hud_cap.capture_roi_bgr.return_value = frame
+            a._save_snap = Mock()
+            win, os_api, screen, sink = Mock(), Mock(), Mock(), Mock()
+            win.find_game_window.return_value = 7
+            win.is_minimized.return_value = False
+            win.client_rect.return_value = (0, 0, 1920, 1080)
+            win.is_valid.return_value = True
+            if a.hud:
+                a.hud.score = Mock(side_effect=lambda *_: score)
+            history = []
+            now = 100.0
+            visible = False
+
+            def advance():
+                nonlocal now, visible, score
+                if os_api.GetForegroundWindow.called:
+                    status = json.loads(a.status_file.read_text())
+                    history.append((status, sink.method_calls.copy(), screen.capture_screen_bgr.call_count,
+                                    a._win_cap.capture_roi_bgr.call_count, a._repress_times.copy()))
+                    sink.reset_mock()
+                    screen.reset_mock()
+                    a._win_cap.reset_mock()
+                if len(history) == len(states):
+                    return True
+                now, fg, visible, alt, score, action = states[len(history)]
+                win.is_foreground.return_value = fg
+                os_api.GetForegroundWindow.return_value = 7 if fg else 8
+                os_api.GetAsyncKeyState.side_effect = lambda vk: 0x8000 if vk == 0x12 and alt else 0
+                screen.capture_screen_bgr.return_value = frame if score is not None else None
+                a.detector.detect = Mock(return_value=(action, {}))
+                return False
+
+            score = HUD_SCORE
+            stop.exists.side_effect = advance
+            with (patch.dict(globals(), inputs=sink, window=win, user32=os_api, capture=screen,
+                             is_cursor_visible=lambda: visible),
+                  patch.object(time, "monotonic", side_effect=lambda: now), patch.object(time, "sleep")):
+                assert a.run() == "stop-file"
+            assert history[0][0]["lmbHeld"]
+            return history
+
+    active = (100., True, False, False, .9, None)
+    away = (100.02, False, False, False, .9, None)
+    back = (100.04, True, True, False, HUD_SCORE, None)
+    for action, method, args in (("parry", "post_mouse_tap", (7, "right", 960, 540)),
+                                 ("dodge", "post_key_tap", (7, "lshift"))):
+        history = replay([active, away, (*back[:-1], action)])
+        status, calls, captures, prints, _ = history[-1]
+        assert history[1][0]["mode"] == "bg" and history[1][3] == 1
+        assert status["state"] == "fighting_bg" and status["lmbHeld"] and not status["pauseReason"]
+        assert captures == 2 and prints == 0 and status["hudScore"] == HUD_SCORE
+        assert all(c[0].startswith("post_") for c in calls)
+        assert any(c[0] == method and c.args == args for c in calls)
+        assert calls[-1][0] == "post_mouse_down" and calls[-1].args == (7, "left", 960, 540)
+    print("PASS: Alt-Tab return uses screen capture and posted LMB, parry and dodge")
+
+    def paused(last, reason):
+        status, calls, _, _, timers = last
+        assert status["state"] == "paused" and status["pauseReason"] == reason
+        assert not status["lmbHeld"] and not timers
+        assert [c[0] for c in calls] in (["mouse_up"], ["post_mouse_up"]), calls
+
+    for score, always in ((.59, False), (None, False), (.9, True)):
+        paused(replay([active, (100.02, True, True, False, score, "parry")],
+                      always_hold=always)[-1], "menu / cursor visible")
+    history = replay([active, back, (100.08, True, True, False, .9, None),
+                      (100.20, True, True, False, .1, "dodge")])
+    assert history[2][2] == 1  # prompt only between HUD polls
+    paused(history[-1], "menu / cursor visible")
+    print("PASS: menu, failed capture or absent detector releases immediately without attacks or defenses")
+
+    history = replay([active, back, (100.06, True, True, True, .9, "parry"),
+                      (100.08, True, True, False, .9, None)])
+    paused(history[2], "Alt held / cursor visible")
+    assert history[2][2] == 0 and history[3][2] == 2 and history[3][0]["lmbHeld"]
+    print("PASS: held Alt releases LMB before capture and Alt release rechecks HUD")
+
+    status, calls, _, _, timers = replay([active, back, (100.06, True, False, False, .9, None)])[-1]
+    assert status["state"] == "fighting" and status["lmbHeld"] and status["mode"] == "fg"
+    assert [c[0] for c in calls] == ["post_mouse_up", "mouse_down"]
+    assert timers == [100.06 + delay for delay in FOCUS_SETTLE_S]
+    print("PASS: hidden cursor restores SendInput LMB and focus settle timers")
 
 
 def _self_test_toggle(assets_dir: Path) -> None:
@@ -1294,6 +1438,7 @@ def main() -> None:
     ap.add_argument("--no-lock", action="store_true", help="Disable auto lock-on (Middle Mouse) when a fight starts")
     ap.add_argument("--no-background", action="store_true", help="Pause when Silver Palace is unfocused")
     ap.add_argument("--stop-file", type=Path, default=None, help="Exit cleanly when this file appears")
+    ap.add_argument("--live-dir", type=Path, default=LIVE_DIR, help="Status and snapshot directory")
     ap.add_argument("--log-file", type=Path, default=LIVE_DIR / "combat.log")
     ap.add_argument("--always-hold", action="store_true", help="Hold LMB whenever ON (skip the combat HUD check)")
     ap.add_argument("--desired-file", type=Path, default=None, help="on/off control file (default <log dir>/desired.txt)")

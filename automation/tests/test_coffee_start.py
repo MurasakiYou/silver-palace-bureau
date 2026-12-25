@@ -44,13 +44,13 @@ class Start(unittest.TestCase):
 
     def test_mouse_pause_runs_from_last_movement(self):
         with mock.patch.object(coffee, "time") as clock, mock.patch.object(coffee, "cursor") as cursor, \
-                mock.patch.object(coffee.window, "is_foreground", return_value=True) as front:
+                mock.patch.object(coffee.window, "is_foreground", return_value=True) as front, mock.patch.object(coffee.inputs.user32, "GetAsyncKeyState", return_value=0):
             clock.monotonic.return_value = 100.0
             cursor.return_value = (0, 0)
             bot = coffee.Bot(mock.Mock(hwnd=1), None, 0, 0.02)
             self.assertFalse(bot.user_busy())
-            for t, x, paused in [(100.1, 1, False), (100.2, 2, True), (101.5, 3, True),
-                                 (103.499, 3, True), (103.5, 3, False)]:
+            for t, x, paused in [(100.1, 1, False), (100.2, 21, False), (100.3, 41, True),
+                                 (100.649, 41, True), (100.651, 41, False)]:
                 clock.monotonic.return_value = t
                 cursor.return_value = (x, 0)
                 self.assertEqual(bot.user_busy(), paused, t)

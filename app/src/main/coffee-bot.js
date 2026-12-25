@@ -14,14 +14,7 @@ module.exports = function coffeeBot(botDir, stateDir, log = () => {}) {
   const stopFile = path.join(dir, "stop");
   const logFile = path.join(dir, "bot.log");
 
-  const alive = (pid) => {
-    try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } // EPERM = elevated, alive
-  };
-  const readPid = () => {
-    try { return Number(fs.readFileSync(pidFile, "utf8")) || 0; } catch { return 0; }
-  };
-
-  const running = () => { const pid = readPid(); return !!pid && alive(pid); };
+  const running = require("./bot-running")(dir);
 
   function lastLine() {
     try {

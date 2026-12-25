@@ -123,10 +123,110 @@ class ReaderTests(unittest.TestCase):
         self.show("确认", *(["其他"] * 11))
         self.assertEqual(self.bot.look(), "unknown")
 
+    def test_dim_table_and_seal_overlay(self):
+        for label in ("重置", "重置 弃牌(3)"):
+            self.show("回合11/14", "火漆印章0/2", label)
+            self.bot.reader.line.return_value = ("出牌（3）", 1)
+            self.assertEqual(self.bot.look(), "table")
+            self.bot.reader.line.return_value = ("", 0)
+            self.assertEqual(self.bot.look(), "busy")
+        self.show("回合11/14", "火漆印章0/2", "重置", "取消")
+        self.assertEqual(self.bot.look(), "seal")
+
+    def test_locked_deck_scan(self):
+        b = self.bot
+        b.args.decks, b.check, b.status = None, Mock(), Mock()
+        b.reader.read.return_value = [Box(text="红藤秘弈", x=130, y=54),
+                                      Box(text="知名度8级且通关红蔷薇难度V", x=1397, y=791)]
+        b.reader.line.return_value = ("06", 1)
+        b.step()
+        self.tap.assert_called_once_with("e")
+        b.decks.update({i: (3, 3) for i in range(1, 6)})
+        with self.assertRaisesRegex(g.Stop, "Every unlocked level is cleared"):
+            b.step()
+        b.click.assert_not_called()
+
+    def test_repeated_deck_click_is_bounded(self):
+        b = self.bot
+        b.args.decks, b.status = None, Mock()
+        self.show("已通关 挑战")
+        b.reader.line.side_effect = [("06", 1), ("1/3", 1)] * 11
+        with self.assertLogs(g.log, "WARNING"), self.assertRaisesRegex(g.Stop, "Could not read"):
+            for _ in range(11):
+                b.step()
+        self.assertEqual(b.click.call_count, 10)
+
+    def test_race_and_interrupted_travel(self):
+        self.show("漂移", "圈数 00/02", "19.4m/s")
+        with self.assertRaisesRegex(g.Stop, "Finish the race"):
+            self.bot.step()
+        self.bot.travelled = True
+        self.bot.reader.read.return_value = [Box(text="城中动向", x=108, y=55)]
+        with self.assertRaisesRegex(g.Stop, "Travel unavailable"):
+            self.bot.step()
+        self.tap.assert_not_called()
+
+    def test_selection_rechecks_last_click_and_rejects_replaced_cards(self):
+        b = self.bot
+        b.rest = Mock()
+        b.hand = [(2, 1, 1132, 740, 1)]
+        b.reader.hand.side_effect = [[(3, 1, 1132, 689, 1)]] + [b.hand] * 7 + [[(2, 1, 1127, 689, 1)]]
+        self.assertTrue(b.select([1]))
+        self.assertEqual(b.click.call_count, 7)
+        self.assertEqual({c.args[1] for c in b.click.call_args_list}, {740, 756})
+        b.snap.assert_not_called()
+
+    def test_unverified_seal_skips_and_duplicate_count_is_repaired(self):
+        b = self.bot
+        self.show("出牌(4)")
+        b.rules.info = Box(tarots={1: 1, 2: 1})
+        b.rules.names, b.rules.names_zh = {(3, 1): "empowerment"}, {(3, 1): "赋权"}
+        b.reader.line.return_value = ("1/2", 1)
+        self.assertFalse(b.use_seal(2, [1]))
+        self.assertTrue(b.skip_seals)
+        b.rules.do.assert_called_once_with("setInventory", None, [1])
+        self.assertEqual(b.click.call_args_list[0], call(1340, 225, 0.6))
+        b.reader.read.side_effect = [[], [], [Box(text="赋 权")]]
+        self.assertEqual(b.open_card(3, 1), "empowerment")
+
+    def test_purchase_matches_disappearing_item(self):
+        seal, lager = {"item": [3, 1, 1, 3]}, {"item": [2, 7, 1, 3]}
+        before = [lager, seal, lager, None]
+        self.assertIs(g.Bot.purchase(before, [seal, lager], seal, 3), lager)
+        self.assertIs(g.Bot.purchase(before, [lager, lager], seal, 3), seal)
+        self.assertIsNone(g.Bot.purchase(before, before, seal, 3))
+
+    def test_purchase_waits_for_shop_to_settle(self):
+        b = self.bot
+        b.look, b.money, b.rest, b.status = Mock(return_value="shop"), Mock(side_effect=[12, 9, 9, 9]), Mock(), Mock()
+        seal = dict(item=[3, 1, 1, 3], at=(734, 398), name="Empowerment", fate=False)
+        lager = dict(item=[2, 7, 1, 3], at=(1183, 398), name="Lager", fate=False)
+        b.shop_items = Mock(side_effect=[[seal, lager], [seal, lager], [seal]])
+        b.reader.line.return_value = ("4", 1)
+        b.rules.ask.return_value = Box(kind="buy", index=1, sell=None, gain=.12)
+        b.visit_shop()
+        b.rules.do.assert_called_once_with("buy", lager["item"], False)
+        b.click.assert_called_once()
+
+    def test_unique_price_identifies_missing_edition(self):
+        b = self.bot
+        b.rules.names = {(1, 58): "refreshing approach"}
+        b.rules.find.return_value = (1, 58, [8, 10, 11, 13, 13])
+        b.reader.line.side_effect = [("好事之徒", 1), ("11", 1)] * 4
+        self.show("说明")
+        self.assertEqual(b.shop_items()[0]["item"], [1, 58, 3, 11])
+
+    def test_repeat_rewards_always_skipped(self):
+        for prompt in ("Claim Rewards", "耗费空闲行程"):
+            with self.subTest(prompt=prompt):
+                self.show(prompt)
+                self.bot.click.reset_mock()
+                self.bot.step()
+                self.bot.click.assert_called_once_with(588, 825, 2.5)
+
     def test_topup_and_confirm_actions(self):
         self.show("行程补充", "取消", "确定")
         self.bot.step()
-        self.assertTrue(self.bot.no_claim)
         self.bot.click.assert_called_once_with(900, 500, 1.5)
         self.show("确认")
         self.bot.step()
@@ -363,3 +463,37 @@ class NameTests(unittest.TestCase):
         self.assertEqual(rules.find("霜雪之官"), rules.find("霜雪之冠"))
         self.assertIsNone(rules.find("血字之冠"))
         self.assertIsNone(rules.find("单数至上"))
+
+
+class SyncTests(unittest.TestCase):
+    def test_visible_glass_card_survives_simulated_break(self):
+        r = g.Rules()
+        r.ask("new", 302)
+        r.ask("startRound")
+        r.ask("sync", [[1, 3]], 9, 0, 4, 4)
+        r.ask("buy", [3, 11, 1, 3], False)
+        r.ask("useTarot", 1, [1])
+        r.ask("play", [1])
+        r.ask("endRound", 20)
+        self.assertEqual(r.info.all, 39)
+        r.ask("startRound")
+        self.assertEqual(r.ask("sync", [[1, 3]], 20, 0, 4, 4), "")
+        self.assertEqual(r.info.all, 40)
+        self.assertEqual(r.ask("play", [1]), 42)
+
+    def test_unlogged_action_replaces_retained_hand(self):
+        r = g.Rules()
+        r.ask("new", 602)
+        r.ask("startRound")
+        r.ask("sync", [[11, 1], [11, 1], [10, 1], [10, 1]], 13, 0, 4, 1)
+        self.assertEqual(r.ask("sync", [[1, 1], [1, 1], [12, 1]], 13, 7840, 3, 0), "")
+        self.assertEqual(r.info.total, 7840)
+
+    def test_narrow_jack(self):
+        import numpy as np
+        from automation.gambit import screen
+        reader = screen.Reader.__new__(screen.Reader)
+        reader.ocr = Mock(return_value=Box(txts=["1"], scores=[.59]))
+        with patch.object(screen, "glyphs", return_value=[(905, 1358, 917, 1398)]), \
+                patch.object(screen, "suit_of", return_value=1):
+            self.assertEqual(reader.hand(np.zeros((900, 1600, 3), dtype=np.uint8))[0][:2], (11, 1))

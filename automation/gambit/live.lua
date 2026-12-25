@@ -32,6 +32,8 @@ end
 
 -- cards: {{rank, suit}, ...} as they lie on screen; rank 0 is a card without one. Returns what did not fit.
 function Live.sync(cards, money, total, plays, discards)
+  -- A play or discard outside our journal invalidates the retained hand.
+  if plays < gm.HandsRemaining or discards < gm.DiscardsRemaining then kept = {} end
   local isKept, odd = {}, {}
   for _, c in ipairs(kept) do isKept[c] = true end
   for _, c in ipairs(gm.HandCards) do if not isKept[c] then table.insert(gm.DeckCards, c) end end
@@ -45,6 +47,16 @@ function Live.sync(cards, money, total, plays, discards)
   for i, k in ipairs(cards) do
     local n, s = k[1], k[2]
     local c = take(pool, n, s) or take(gm.DeckCards, n, s)
+    -- Glass breakage is random. A visible card overrides a simulated break.
+    if not c then
+      for j, broken in ipairs(gm.DestructCards) do
+        if broken.IsBroken and broken.Number == n and broken.Suit == s then
+          c = table.remove(gm.DestructCards, j)
+          c.IsBroken = false
+          break
+        end
+      end
+    end
     if not c then
       odd[#odd + 1] = n .. "/" .. s
       c = take(pool, n, s, true) or take(gm.DeckCards, n, s, true) or gm:_CreatePoker(math.max(n, 2), math.max(s, 1), n == 0 and STONE or nil)

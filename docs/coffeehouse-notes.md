@@ -70,7 +70,7 @@ before claiming), then presses Try Again, until Free Time is at the floor. It en
 - Pacing is human-like: curved mouse glides, a random spot inside each tile, short pauses and the odd hesitation
   (`--pace 0` is the fastest mode).
 - It only acts while the game is in front. Start brings the game forward immediately. Moving the mouse pauses play until
-  it has been still for 2 seconds. After switching apps, automatic refocus requires 30 seconds of inactivity.
+  it has been still for 0.35 seconds. After switching apps, automatic refocus requires 30 seconds of inactivity.
 - Safety stops are logged with a reason: an unknown screen gets Esc at most 8 times; repeating a route step a 4th time
   means it is lost; a chest-count mismatch claims nothing. Snapshots of unknown screens go to the log folder.
 
