@@ -52,6 +52,7 @@ function switchView(name) {
   });
   $("btnSettings").classList.toggle("active", isSettings);
   $("btnSettings").setAttribute("aria-pressed", String(isSettings));
+  if (name === "gameplay") refreshCN();
   if (!isSettings && api) api.saveSettings({ activeTab: name });
 }
 
@@ -133,6 +134,78 @@ function syncBanners() {
   $("banners").replaceChildren(...list);
 }
 
+// CN settings are separate from the global client's staged mods.
+let cn = null, cnContext = "", cnRevision = 0, cnBusy = false;
+function renderCN() {
+  $("cnTools").hidden = !cn;
+  if (!cn) return;
+  $("cnDownload").hidden = $("cnImport").hidden = cn.map;
+  $("cnMap").hidden = $("cnCodes").hidden = !cn.map;
+  $("cnLegend").hidden = !cn.map;
+  if (cn.map) {
+    $("cnTrack").textContent = t(cn.guide.enabled ? "Tracking on" : "Tracking off");
+    $("cnSide").textContent = t(cn.guide.side === "right" ? "Right side" : "Left side");
+    $("cnRotate").textContent = t(cn.guide.rotate ? "Rotate" : "North up");
+    for (const b of $("cnKinds").children) b.setAttribute("aria-pressed", String(cn.guide.kinds.includes(b.dataset.key)));
+  }
+  $("cnDownload").disabled = $("cnImport").disabled = cnBusy || cn.guide.installing;
+  $("cnGuideInfo").textContent = cn.map
+    ? [cn.guide.done + " / " + cn.guide.total, t("Checked on map"), cn.guide.hot ? "Alt+M" : ""].filter(Boolean).join(" · ")
+    : (cnBusy || cn.guide.installing) ? t("Preparing map…") : t("Optional map from Gucia Library v1.0.2 on GitHub. Your checklist stays on this PC.");
+}
+
+async function refreshCN(action = "options", key, enabled) {
+  if (!api || cnBusy) return;
+  const revision = ++cnRevision;
+  const writing = key !== undefined || action !== "options";
+  if (writing) {
+    cnBusy = true;
+    $("cnError").textContent = "";
+    syncNativeMods();
+  }
+  try {
+    let result = await api.cnClient(action, key, enabled);
+    if (action !== "options") {
+      if (result === false) throw Error("CN setup failed");
+      result = await api.cnClient("options");
+    }
+    if (revision !== cnRevision) return;
+    if (!cn && !result) return;
+    cn = result;
+  } catch {
+    if (revision !== cnRevision) return;
+    $("cnError").textContent = t("Could not update CN options. Check the game folder, helper and setup guide.");
+  } finally {
+    if (writing) cnBusy = false;
+    if (revision === cnRevision && (writing || cn || !$("cnTools").hidden)) syncNativeMods();
+  }
+}
+for (const [id, action, kind] of [["cnDownload", "download"], ["cnImport", "import"],
+  ["cnMap", "open", "all"], ["cnCodes", "open", "codes"]]) {
+  $(id).onclick = () => refreshCN(action, kind);
+}
+$("cnTrack").onclick = () => refreshCN("guide", "enabled", !cn.guide.enabled);
+$("cnSide").onclick = () => refreshCN("guide", "side", cn.guide.side === "right" ? "left" : "right");
+$("cnRotate").onclick = () => refreshCN("guide", "rotate", !cn.guide.rotate);
+for (const [key, label] of Object.entries({chest:"Chests", puzzle:"Puzzles", safe:"Safes", post:"Mail",
+  find:"Finds", plant:"Materials", quest:"Quests"})) {
+  const b = document.createElement("button");
+  b.className = "flat";
+  b.dataset.key = key;
+  b.textContent = label;
+  b.onclick = () => {
+    const kinds = new Set(cn.guide.kinds);
+    if (kinds.has(key)) kinds.delete(key);
+    else kinds.add(key);
+    refreshCN("guide", "kinds", [...kinds]);
+  };
+  $("cnKinds").append(b);
+}
+$("cnHelp").onclick = () => api.open("cn-help");
+setInterval(() => {
+  if (cn && !document.hidden && activeView === "gameplay") refreshCN();
+}, 2000);
+
 // ---------- mods ----------
 function setPill(pill, info) {
   if (!info || !info.available) {
@@ -172,6 +245,7 @@ const SWITCHES = [
 ];
 
 function syncNativeMods() {
+  renderCN();
   for (const [id, input, pill] of SWITCHES) {
     const info = nativeState.mods?.[id];
     const el = $(input);
@@ -501,7 +575,8 @@ function showChecklist(text) {
   }
   const list = $("checklist");
   list.replaceChildren();
-  if (text) $("checklistNote").textContent = t("Updates while you play. Hidden mini-games are missing until you trigger them.");
+  if (cn) $("checklistNote").textContent = t("CN checklist uses your map checkmarks. Import a map in Gameplay to begin.");
+  else if (text) $("checklistNote").textContent = t("Updates while you play. Hidden mini-games are missing until you trigger them.");
   for (const [name, kinds] of Object.entries(districts)) {
     const left = Object.values(kinds).reduce((sum, k) => sum + k.left, 0);
     const rank = (kind) => ["Lost packages", "Chests"].indexOf(kind);
@@ -658,6 +733,11 @@ function renderChips(ids) {
 
 function syncSession() {
   const s = sessionState;
+  const context = [s.launcherExe, nativeState.gameDir].join("|");
+  if (!cnBusy && cnContext !== context) {
+    cnContext = context;
+    refreshCN();
+  }
   $("launcherPath").textContent = s.launcherExe || t("Choose the official Silver Palace launcher in Settings.");
   const n = Object.values(nativeState.mods || {}).filter((m) => m.staged).length;
   const modded = s.phase === "active_modded" || s.phase === "waiting_launcher";

@@ -581,4 +581,4 @@ class ModSession {
   }
 }
 
-module.exports = { isLauncher, ModSession, EVERLIGHT, SEED_TRUSTED_EXE_SHA256, VALID_LOADERS, bureauSig, CLEANED };
+module.exports = { findLauncher, isCNLauncher, isLauncher, ModSession, EVERLIGHT, SEED_TRUSTED_EXE_SHA256, VALID_LOADERS, bureauSig, CLEANED };

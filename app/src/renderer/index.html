@@ -99,6 +99,27 @@
     </section>
     <section id="view-gameplay" class="view controls">
       <h3>Gameplay</h3>
+      <section id="cnTools" hidden>
+        <h4>CN exploration map</h4>
+        <p class="native-desc" id="cnGuideInfo"></p>
+        <div class="pair">
+          <button class="flat" id="cnDownload">Download map · 183 MB</button>
+          <button class="flat" id="cnImport">Import map ZIP</button>
+          <button class="flat" id="cnMap">Open map</button>
+          <button class="flat" id="cnCodes">Safe passcodes</button>
+        </div>
+        <details id="cnLegend" class="character" hidden>
+          <summary>Map overlay</summary>
+          <div class="pair">
+            <button class="flat" id="cnTrack"></button>
+            <button class="flat" id="cnSide"></button>
+            <button class="flat" id="cnRotate"></button>
+          </div>
+          <div id="cnKinds"></div>
+        </details>
+        <button class="flat" id="cnHelp">CN setup guide</button>
+        <p id="cnError" class="native-note err" role="status"></p>
+      </section>
       <details class="section" open>
         <summary>Exploration</summary>
         <label class="toggle native-row">

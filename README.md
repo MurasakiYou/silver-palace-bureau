@@ -176,6 +176,7 @@ start with `pakchunk0-` and end in `_99_P` in `Content\Paks`; 1.2 removes those 
 Mainland China is experimental. It uses the same mod switches and Play button, but the mods are built from the global game files. If two copies are present, the Bureau prefers
 `Silver Palace\SilverPalaceGames\Silver Palace`. Select the matching official launcher in Settings if needed.
 Only Solid characters and Exploration markers have been confirmed on CN 1.0.0.36. If another mod misbehaves, switch it off and tell me in an issue.
+See the [CN setup guide](docs/cn-client.md) for the optional exploration map.
 Epic and Steam are unverified. Consoles and mobile are unsupported.
 </details>
 

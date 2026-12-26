@@ -8,8 +8,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Settings = require("./settings");
 const { NativeMods, isGameDir } = require("./native-mods");
+const { isCN } = require("./cn-client");
+const guide = require("./cn-guide");
+let cnGuide;
+const cnClient = () => !!nativeMods?.gameDir && (isCN(modSession?.launcherExe) || isCN(findLauncher(nativeMods.gameDir)));
 const markers = require("./marker-legend");
-const { ModSession, isLauncher } = require("./mod-session");
+const { ModSession, isLauncher, findLauncher } = require("./mod-session");
 const { findGameDir, normalize } = require("./game-dir");
 const coffeeBot = require("./coffee-bot");
 const combatBot = require("./combat-bot");
@@ -128,6 +132,7 @@ function hotkeyProblem(accel) {
 
 function registerHotkey(accel) {
   globalShortcut.unregisterAll();
+  cnGuide?.resetShortcut();
   try {
     const ok = globalShortcut.register(accel, () => toggle("hotkey"));
     activeHotkey = ok ? accel : null;
@@ -568,6 +573,27 @@ function wireIpc() {
   const markerDir = () => isGameDir(nativeMods.gameDir) ? path.join(nativeMods.gameDir, "SilverPalace", "Saved", "Bureau") : null;
   ipcMain.handle("markers:legend", () => markers.legend(markerDir()));
   ipcMain.handle("markers:set", (_e, key, enabled) => markers.setCategory(markerDir(), key, enabled));
+  ipcMain.handle("client:cn", async (event, action, key, enabled) => {
+    if (!win || win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return null;
+    if (!cnClient() || !isGameDir(nativeMods.gameDir)) return null;
+    if (action === "download" || action === "import") {
+      let archive;
+      if (action === "import") {
+        const choice = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{name:"Gucia Library v1.0.2", extensions:["zip"]}] });
+        if (choice.canceled) return null;
+        archive = choice.filePaths[0];
+      }
+      return cnGuide.install(archive);
+    } else if (action === "guide") {
+      return cnGuide.save({ key, value: enabled });
+    } else if (action === "open") {
+      cnGuide.openMap(key);
+      return true;
+    } else if (action !== "options") return null;
+    cnGuide.reload();
+    const guide = cnGuide.summary();
+    return { map: guide.installed, guide };
+  });
   ipcMain.handle("native-mods:get-state", () => nativeMods.getState());
   ipcMain.handle("native-mods:set", (_e, id, enable) => nativeMods.setDesired(id, enable));
   ipcMain.handle("session:get", () => modSession.getState());
@@ -597,6 +623,8 @@ function wireIpc() {
   ipcMain.handle("bureau:get-update", () => update);
   ipcMain.handle("bureau:copy-mcp", () => { clipboard.writeText(mcpConfig()); return true; });
   ipcMain.handle("bureau:open", (_e, what) => {
+    if (what === "cn-help") return shell.openPath(app.isPackaged
+      ? path.join(process.resourcesPath, "cn-client.txt") : path.join(ROOT, "..", "docs", "cn-client.md"));
     if (what === "logs") return shell.openPath(path.dirname(LOG_FILE));
     if (what === "aurora") return shell.openExternal("https://github.com/Daturaxoxo/Aurora");
     const links = {
@@ -609,6 +637,8 @@ function wireIpc() {
   });
   // Written by the exploration markers mod (builder/chest_markers.py) when something changes.
   ipcMain.handle("checklist:get", () => {
+    const local = cnClient() && cnGuide?.checklist();
+    if (local) return local;
     const file = path.join(nativeMods.gameDir, "SilverPalace", "Saved", "LocalCache", "BureauExploration.txt");
     return fs.promises.readFile(file, "utf8").catch(() => "");
   });
@@ -686,6 +716,24 @@ app.whenReady().then(async () => {
   });
   registerHotkey(settings.data.hotkey);
   wireIpc();
+  let busyAt = 0, paused = false;
+  cnGuide = guide.setup({
+    main: () => win, userDir: USER_DIR, helper: path.join(RESOURCES, "bot", "helper.exe"), log,
+    language: () => settings.data.language || (/^zh/i.test(app.getLocale()) ? "zh" : "en"),
+    cn: cnClient, playing: () => gameUp && !NO_GAME,
+    game: () => {
+      const found = findGame();
+      return found && /silver\s*palace|白银之城/i.test(found.title) ? found : null;
+    },
+    foreground: found => game?.foreground() === found.hwnd,
+    busy: () => {
+      if (Date.now() >= busyAt) {
+        busyAt = Date.now() + 1000;
+        paused = hilbert.busy() || coffee.state().running;
+      }
+      return paused;
+    },
+  });
   createWindow();
   createTray();
   log(`Bureau ${app.getVersion()} ready (hotkey=${activeHotkey || "none"}, background=${BACKGROUND})`);
@@ -704,6 +752,7 @@ app.whenReady().then(async () => {
 
 app.on("before-quit", () => {
   quitting = true;
+  cnGuide?.shutdown();
   if (bgMute) bgMute.stop(); // the helper unmutes, even if the Bureau exits first
   globalShortcut.unregisterAll();
   if (modSession) modSession.handoffCleanupOnExit(); // restores the game folder if the game outlives the Bureau
