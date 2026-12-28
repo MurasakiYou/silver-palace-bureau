@@ -41,6 +41,7 @@ const ZH = {
   "Map legend": "地图图例",
   "Choose which markers appear in the world. Your checklist stays complete. NPCs appear only when loaded nearby.": "选择在场景中显示哪些标记。探索清单仍会完整统计。NPC 只有在附近加载后才会显示。",
   "City & sewers": "城区与下水道",
+  " (Sewer)": "（下水道）",
   "Activities": "活动",
   "Active puzzles · requires Puzzle item markers": "进行中的谜题 · 需开启谜题道具标记",
   "Inside Nightmares · requires both marker mods": "集群噩梦内 · 需同时开启两个标记模组",

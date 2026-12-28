@@ -54,7 +54,7 @@ Any screen size and window mode; Windows display scaling is handled.
 | 🧍 | **Solid characters** <sup>beta</sup> | Characters stop turning see-through when the camera comes close. |
 | 💇 | **Munin: short ponytail · no front curl** <sup>beta</sup> | Two separate switches for the female lead: the long ponytail becomes short, separate locks, and the drill curl in front of her shoulder goes away. |
 | ☕ | **Coffeehouse bot** | From anywhere in the game: travels to the Coffeehouse, plays **Peak Service** and claims the rewards until your Free Time is down to the floor you set. Optional daily run when you are away from the PC. |
-| 🗺️ | **Exploration checklist** | Chests and Lost Packages left in each district, updated while you play. |
+| 🗺️ | **Exploration checklist** | Remaining and total Chests, Lost Packages, Postboxes, Paintings and Records by district, with separate sewer counts. Once the Compendium loads, also tracks Classical Curations and Words on the Street entries with known locations. Updates while you play. |
 | 🎁 | **Gift guide** | Every character's favourite gifts with the Trust they give and their price at the Curio Exchange, in English and Chinese. |
 | 🤖 | **AI-assistant ready** | A built-in [MCP server](docs/mcp.md) lets Claude, ChatGPT, Cursor and other assistants read and switch your mods. |
 

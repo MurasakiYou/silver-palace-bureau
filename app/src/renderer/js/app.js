@@ -460,7 +460,7 @@ async function renderMarkerLegend(load = () => api.markerLegend()) {
 }
 
 // ---------- foldouts: remember which ones are open ----------
-const foldKey = (el) => `fold:${el.closest(".view").id}/${el.querySelector("summary").firstChild.textContent.trim()}`;
+const foldKey = (el) => `fold:${el.closest(".view").id}/${(el.dataset.foldName ?? el.querySelector("summary").firstChild.textContent).trim()}`;
 function restoreFold(el) {
   const saved = localStorage.getItem(foldKey(el));
   if (saved) el.open = saved === "open";
@@ -470,10 +470,12 @@ document.querySelector("main").addEventListener("toggle", (e) => {
 }, true); // toggle does not bubble
 
 /** Add a foldout titled `name` with [label, value] rows to `parent`. */
-function foldout(parent, name, rows, ...badge) {
+function foldout(parent, name, rows, badge, foldName) {
   const box = Object.assign(document.createElement("details"), { className: "character" });
+  if (foldName != null) box.dataset.foldName = foldName;
   const summary = document.createElement("summary");
-  summary.append(name, ...badge);
+  summary.append(name);
+  if (badge) summary.append(badge);
   const grid = Object.assign(document.createElement("div"), { className: "gift-row" });
   for (const [label, value] of rows) {
     grid.append(
@@ -508,7 +510,7 @@ function showChecklist(text) {
     const rows = Object.entries(kinds).sort((a, b) => rank(b[0]) - rank(a[0]))
       .map(([kind, k]) => [t(kind), k.total ? `${k.left} / ${k.total}` : String(k.left)]);
     const badge = Object.assign(document.createElement("em"), { className: left ? "pill" : "pill on", textContent: left ? `${left} ${t("left")}` : t("Done") });
-    foldout(list, name, rows, badge);
+    foldout(list, name.replace(/ \(Sewer\)$/, t(" (Sewer)")), rows, badge, name);
   }
 }
 async function refreshChecklist() {
