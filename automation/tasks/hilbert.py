@@ -55,9 +55,9 @@ from automation.tasks.combat import (
     roi_rect,
     roi_rect_local,
 )
-from automation.tasks import hilbert_zh as zh
 from automation.tasks.hilbert_vision import (
     ASSETS_DIR as HILBERT_ASSETS,
+    TEMPLATE_DIR,
     CARD_CLICK_Y,
     CARD_CONFIRM_XY,
     CARD_KEYWORDS,
@@ -74,6 +74,7 @@ from automation.tasks.hilbert_vision import (
     ShopCard,
     ShopScan,
     best_reward,
+    is_clerk_label,
     pick_card,
 )
 
@@ -263,7 +264,7 @@ class HilbertRunner:
         self._shop_prompts = 0
         self._approach_kind = None
         self._check_shop_until = 0.
-        self._shop_sweep = 0
+        self._reset_clerk()
         self.items_bought = 0
         self._sill_used = False
         self._opening_hint = None
@@ -318,6 +319,8 @@ class HilbertRunner:
         self._redeem_topup = False   # the last Claim opened the Vitality top-up (not enough Vitality)
         self._redeem_search_since = 0.0
         self._near_checkout_until = 0.
+        self._reset_final_marker()
+        self._reset_event_marker()
 
     def _release_all(self) -> None:
         if self._w_held:
@@ -789,9 +792,27 @@ class HilbertRunner:
                 time.sleep(sleep_s)
         return True
 
+    def _reset_clerk(self):
+        self._shop_sweep = self._shop_turns = self._clerk_steps = 0
+        self._clerk_seen_at, self._clerk_seen_y = 0., 1.
+        self._clerk_aligned = False
+
+    def _reset_final_marker(self) -> None:
+        self._final_seen_at = 0.
+        self._final_marker_kind = ""
+        self._final_lost_steps = 0
+
+    def _reset_event_marker(self) -> None:
+        self._event_seen_at = 0.
+        self._event_lost_steps = 0
+
     def _act_on_observation(self, obs: HilbertObservation, hwnd: int, rect: tuple[int, int, int, int]) -> str | None:
         """Execute one non-battle state action. Returns exit reason string if run finished."""
         now = time.monotonic()
+        if obs.state != "find_target" or not obs.final_room or self._bg_input:
+            self._reset_final_marker()
+        if obs.state != "find_target" or obs.final_room or self._bg_input:
+            self._reset_event_marker()
         if obs.state not in ("select_door", "approach_hourglass", "find_target"):
             self._walk_from = None  # a walk is judged on the next door-search tick only
         if obs.state != "card_select":
@@ -813,6 +834,7 @@ class HilbertRunner:
             if self._shop_visit is not None and obs.state not in ("dismiss", "unknown"):  # buy tips, fades
                 self._shop_visit = None
                 self._shop_done = True
+                self._reset_clerk()
                 self._approach_kind = None
                 self._door_aligned = False
                 self.vision._track = self.vision._route = None
@@ -822,13 +844,15 @@ class HilbertRunner:
             if int(obs.progress.split("/")[0]) < int(self._last_progress.split("/")[0]):
                 obs.progress = self._last_progress
         if obs.progress and obs.progress != self._last_progress:
+            self._reset_final_marker()
+            self._reset_event_marker()
             if self._last_progress:
                 logging.info("progress %s -> %s: new room", self._last_progress, obs.progress)
                 self._shop_done, self._shop_prompts = False, 0
+                self._reset_clerk()
                 self._check_shop_until = 0.
                 if self._approach_kind == "shop" and self.auto_shop:
-                    self._check_shop_until = now + 21.
-                    self._shop_sweep = 0
+                    self._check_shop_until = now + 32.
                     logging.info("shop room: checking for the clerk before selecting another door")
                 self._approach_kind = None
                 self._hinge_retries = 0
@@ -914,6 +938,7 @@ class HilbertRunner:
             return None
 
         if obs.state == "shop":
+            self._reset_clerk()
             self._check_shop_until = 0.
             self._release_all()
             if self.auto_shop and self._shop_step(obs, rect):
@@ -950,37 +975,53 @@ class HilbertRunner:
                 return None
             if obs.interact_label == "purchase":
                 self._shop_prompts += 1
+                self._reset_clerk()
                 self._shop_sweep = 1
-                self._check_shop_until = max(self._check_shop_until, now + 9.)
+                self._check_shop_until = max(self._check_shop_until, now + 15.)
                 self.vision._track = self.vision._route = None
             self._write_status("starting_room", f"Pressing F ({obs.interact_label})", force=True)
             if obs.interact_label == "incentives" or (obs.final_room and obs.interact_label == "claim rewards"):
                 self._write_status("starting_room", "Opening the Check-In Incentives", force=True)
-            if obs.prompt_index:
+            verify_purchase = (obs.interact_label == "purchase" and not self.no_game
+                               and not self.dry_run and not self._bg_input)
+            selected = False
+            if verify_purchase:
+                if not window.is_foreground(hwnd):
+                    return None
+                selected = self.vision.highlighted_purchase(capture.capture_screen_bgr(*rect))
+                if not window.is_foreground(hwnd) or (self.stop_file and self.stop_file.exists()):
+                    return None
+            if obs.prompt_index and not selected:
                 # The stack selects its top row when it opens: wheel up to the top, then down to the wanted row.
                 logging.info("prompt stack: wheel to row %d/%d (%s)", obs.prompt_index + 1, obs.prompt_count, obs.interact_label)
                 self._wheel(obs.prompt_count)
                 self._wheel(-obs.prompt_index)
-            if (obs.interact_label == "purchase" and not self.no_game and not self.dry_run
-                    and not self._bg_input and any(zh.has_han(b.text) for b in obs.boxes)):
-                # The player can coast past the clerk while the list is being read.
-                # Recheck after any wheel movement; never trigger the neighbouring heal.
-                fresh = capture.capture_screen_bgr(*rect) if window.is_foreground(hwnd) else None
-                if (not self.vision.highlighted_purchase(fresh) or not window.is_foreground(hwnd)
-                        or (self.stop_file and self.stop_file.exists())):
-                    logging.info("shop: purchase no longer highlighted, rechecking the clerk")
-                    time.sleep(random.uniform(.14, .21))
-                    return None
+                if verify_purchase:
+                    time.sleep(.12)
+                    fresh = capture.capture_screen_bgr(*rect) if window.is_foreground(hwnd) else None
+                    selected = self.vision.highlighted_purchase(fresh)
+            if verify_purchase and (not selected or not window.is_foreground(hwnd)
+                                    or (self.stop_file and self.stop_file.exists())):
+                logging.info("shop: purchase not highlighted%s, rechecking the clerk",
+                             " after wheel" if obs.prompt_index else "")
+                time.sleep(random.uniform(.14, .21))
+                return None
             logging.info("pressing F for %s", obs.interact_label)
             self._press("f")
-            if obs.interact_label in ("start battle", "start event"):
+            if obs.interact_label == "start battle":
                 self._battle_intro_until = time.monotonic() + 3.25
             time.sleep(random.uniform(.75, .90) if obs.interact_label == "start battle" else random.uniform(.45, .58))
             return None
 
         if obs.state == "find_target":
-            # Rest / last room: no beacon to steer by, so look around until the NPC's F prompt shows.
             self._release_all()
+            # Keep the last heading for one step if the table label disappears after a turn.
+            if (not obs.final_room and not self._bg_input and self._event_seen_at
+                    and now - self._event_seen_at < 2.5 and self._event_lost_steps < 1):
+                self._event_lost_steps += 1
+                logging.info("event table occluded: holding course for one step")
+                self._walk_burst(random.uniform(.35, .45), "w")
+                return None
             if self._redeem_pending and obs.final_room:  # Check Out is held back meanwhile (classify redeem=True)
                 if not self._redeem_search_since:
                     self._redeem_search_since = now
@@ -989,33 +1030,55 @@ class HilbertRunner:
                     self._redeem_search_since = now
                 elif now - self._redeem_search_since > REDEEM_SEARCH_S:
                     self._redeem_done = True
+                    self._reset_final_marker()
                     logging.info("Check-In Incentives not found in %.0fs: going to Check Out", REDEEM_SEARCH_S)
                     return None
             if obs.final_room and obs.beacon:
                 marker = obs.beacon
+                if not self._bg_input:
+                    self._final_seen_at = now
+                    self._final_marker_kind = marker.kind
+                    self._final_lost_steps = 0
                 if marker.kind != "lobby" and marker.height_720 >= (20 if marker.kind == "reward" else 115):
                     self._near_checkout_until = now + 3.5
                 self._door_searches = 0
                 target = {"exit": "Approaching Check Out", "reward": "Approaching Check-In Incentives"}
                 self._write_status("navigating", target.get(marker.kind, "Approaching the checkout area"), force=True)
-                goal = .445 if marker.kind == "exit" else .457
+                # Near the portal the shoulder camera puts the character farther left.
+                high = marker.ny < .18
+                goal = .40 if high else (.445 if marker.kind == "exit" else .457)
                 logging.info("final marker %s x=%.3f h=%d", marker.kind, marker.nx, marker.height_720)
-                if self._steer_x(marker.nx + .5 - goal, tol=.067):
+                if self._steer_x(marker.nx + .5 - goal, tol=.075 if high else .067):
                     if self._blocked():
                         self._walk_burst(.19, "d")
                     else:
                         close = marker.height_720 >= (54 if marker.kind == "reward" else 184)
                         if marker.kind == "lobby":
-                            self._walk_burst(random.uniform(.95, 1.12) if marker.height_720 < 78 else random.uniform(.46, .59))
+                            self._walk_burst(random.uniform(.90, 1.08) if marker.height_720 < 96 else random.uniform(.45, .58))
                         else:
                             self._walk_burst(random.uniform(.20, .28) if close else random.uniform(.58, .72))
                 return None
-            self._scan_room(obs.detail, rect)
+            # The character can hide a sign immediately after we turn toward it.
+            if (obs.final_room and not self._bg_input and self._final_marker_kind
+                    and now - self._final_seen_at < 3.5 and self._final_lost_steps < 2):
+                self._final_lost_steps += 1
+                logging.info("final marker %s occluded: approach step %d", self._final_marker_kind, self._final_lost_steps)
+                if self._final_lost_steps == 1:
+                    self._walk_burst(random.uniform(.55, .72), "w")
+                else:
+                    self._walk_burst(random.uniform(.35, .45), self._strafe)
+                    self._strafe = "d" if self._strafe == "a" else "a"
+                    self._walk_burst(random.uniform(.40, .52), "w")
+                return None
+            self._scan_room(obs.detail, rect, walk_s=2.0 if obs.final_room else 1.0)
             return None
 
         if obs.state == "approach_hourglass":
             self._release_all()
-            self._write_status("navigating", "Approaching hourglass")
+            event_table = obs.beacon is not None and obs.beacon.kind == "event"
+            if event_table and not self._bg_input:
+                self._event_seen_at = now
+            self._write_status("navigating", "Approaching event table" if event_table else "Approaching hourglass")
             if obs.beacon:
                 self._door_searches = 0
                 if self._blocked():
@@ -1041,6 +1104,7 @@ class HilbertRunner:
             self._release_all()
             if self._check_shop_until and (not self._shop_prompt or now >= self._check_shop_until):
                 self._shop_done = True
+                self._reset_clerk()
                 self._check_shop_until = 0.
                 self._approach_kind = None
                 self._door_aligned = False
@@ -1057,20 +1121,35 @@ class HilbertRunner:
                 self._write_status("navigating", "Looking for the shop clerk")
                 # Inside a confirmed shop room the scales also label the clerk.
                 # "Restore HP" on the nearby table is not a shop interaction.
-                clerk = next((b for b in obs.boxes if b.score >= .76 and .065 < b.cy < .43
-                              and zh.canonical(b.text) == "supplies shop"), None)
-                if self._shop_sweep >= 22:
+                clerk = next(filter(is_clerk_label, obs.boxes), None)
+                if self._shop_sweep > 55:
                     self._check_shop_until = now
                     return None
-                if clerk is not None:
+                if clerk is not None or (obs.door and obs.door.kind == "shop"):
+                    # Centre distant scales first. Use the shoulder offset once the label is readable.
+                    cx, cy = (clerk.cx, clerk.cy) if clerk else (obs.door.nx, obs.door.ny)
+                    # Ease off the shoulder correction near the Purchase prompt.
+                    offset = (.04 if cy < .16 else .08) if clerk else 0.
+                    self._clerk_seen_at, self._clerk_seen_y = now, cy
+                    self._clerk_steps = 0
+                    self._clerk_aligned = False
                     self._write_status("navigating", "Approaching the shop clerk")
                     if self._blocked():
-                        self._walk_burst(random.uniform(.23, .32), "d" if clerk.cx > .4 else "a")
-                    elif self._steer_x(clerk.cx + .08, tol=.064):
-                        self._walk_burst(random.uniform(.13, .20) if clerk.cy < .22 else random.uniform(.32, .43))
+                        self._walk_burst(random.uniform(.23, .32), "d" if cx > .4 else "a")
+                    elif self._steer_x(cx + offset, tol=.075 if cy < .16 else .064):
+                        self._clerk_aligned = True
+                        duration = random.uniform(.45, .58) if cy >= .26 else (
+                            random.uniform(.25, .34) if cy >= .18 else random.uniform(.15, .22))
+                        self._walk_burst(duration)
+                elif (self._clerk_aligned and self._clerk_seen_y < .26
+                      and now - self._clerk_seen_at < 2.5 and self._clerk_steps < 2):
+                    self._clerk_steps += 1
+                    self._walk_burst(random.uniform(.28, .38))
                 elif self._shop_sweep == 1:
                     self._walk_burst(random.uniform(.36, .46))
-                elif self._shop_sweep < 16:
+                elif self._shop_turns < 16:
+                    self._shop_turns += 1
+                    self._clerk_aligned = False
                     self._turn(.62)
                 else:
                     self._check_shop_until = now
@@ -1090,15 +1169,20 @@ class HilbertRunner:
                     time.sleep(random.uniform(.11, .17))
                     return None
             if obs.door:
-                self._door_searches = 0
                 self._approach_kind = obs.door.kind
                 self._door_seen_at, self._door_seen_y = now, obs.door.ny
                 self._write_status("navigating", f"Heading to {obs.door.kind} door", force=True)
                 # The third-person camera is right of the character. Aiming the camera centre
                 # at the door puts the character against the open left leaf on close approach.
                 aim = .5 if self._bg_input else .5 - min(.093, max(.025, (.336 - obs.door.ny) * .53))
-                near = obs.door.ny < .198 and abs(obs.door.nx - aim) < .068
-                self._door_aligned = self._steer_x(obs.door.nx + .5 - aim, tol=_door_tol(obs.door))
+                close = obs.door.ny < .198
+                near = close and obs.door.nx >= .405 and abs(obs.door.nx - aim) < .042
+                # The normal tolerance around aim=.407 also admits left-side frame hits.
+                correct_left = close and obs.door.nx < .405 and not self._bg_input
+                if correct_left:
+                    aim = max(aim, .435)
+                self._door_aligned = self._steer_x(obs.door.nx + .5 - aim,
+                                                   tol=0. if correct_left else _door_tol(obs.door))
                 # The label will disappear above the viewport on the last approach.
                 # Commit after the final small turn, rather than recapturing and rotating away.
                 if near and not self._bg_input:
@@ -1106,6 +1190,7 @@ class HilbertRunner:
                     logging.info("door: committing through threshold x=%.3f", obs.door.nx)
                 self._door_turn_pending = not self._door_aligned and not self._bg_input
                 if self._door_aligned:
+                    self._door_searches = 0
                     self._door_lost_turns = 0
                     # Never press F near doors (grapple hook prompt!); walk straight through
                     # A long hall can require more than 12 bursts even with no obstruction.
@@ -1117,17 +1202,23 @@ class HilbertRunner:
                   obs.objective == "door" and obs.progress and not self._bg_input):
                 # A sideways view of the doorway often loses the label immediately after
                 # a steer. Recheck at full resolution before scanning past it.
-                self._door_turn_pending = False
                 self._door_lost_turns += 1
                 self.vision._route = self.vision._track = None
                 self.vision._sweep = 2
-                if self._door_lost_turns >= 2 and self._door_seen_y < .265:
-                    self._walk_burst(random.uniform(1.35, 1.58), "s")
-                    self._walk_from = None
-                    self._door_lost_turns = 0
-                    logging.info("door at grazing angle: pulling back before re-aiming")
-                else:
+                if self._door_lost_turns == 1:
+                    # Keep the steer pending through one stationary recheck.
                     time.sleep(random.uniform(.10, .16))
+                else:
+                    self._door_turn_pending = False
+                    self._door_lost_turns = 0
+                    if self._door_seen_y < .265:
+                        self._unstick(at_door=True)
+                    else:
+                        logging.info("door occluded after steer: stepping %s and forward", self._strafe)
+                        self._walk_burst(random.uniform(.45, .58), self._strafe)
+                        self._strafe = "d" if self._strafe == "a" else "a"
+                        self._walk_burst(random.uniform(.55, .70), "w")
+                        self._door_searches = 0
             elif self._door_aligned and now - self._door_seen_at < self._door_momentum:
                 self._write_status("navigating", "Walking through the door")
                 self._walk_burst(random.uniform(.62, .75), "w")
@@ -1140,6 +1231,7 @@ class HilbertRunner:
                 logging.info("threshold missed in %s: backed up for a fresh alignment", obs.progress)
             else:
                 self._door_aligned = False
+                self._door_turn_pending = False
                 self._scan_room("Scanning room for next door", rect)
             return None
 
@@ -1474,7 +1566,7 @@ class HilbertRunner:
                 # Change the approach angle instead of repeating a failed straight line.
                 # The first swing is toward the open side of a left-hinged leaf.
                 side = self._opening_hint or ("d" if self._hinge_retries % 2 else "a")
-                self._walk_burst(random.uniform(.48, .62), side)
+                self._walk_burst(random.uniform(.80, .98) if self._hinge_retries >= 3 else random.uniform(.48, .62), side)
                 self._recheck_door = True
                 self.vision._route = None
                 logging.info("door re-approach #%d: sidestep %s", self._hinge_retries, side)
@@ -1485,7 +1577,7 @@ class HilbertRunner:
             self.vision._track = None
         else:
             logging.info("stall recovery: side-step %s", self._strafe)
-            self._walk_burst(0.3, self._strafe)
+            self._walk_burst(.42, self._strafe)
         self._strafe = "d" if self._strafe == "a" else "a"
         self._hourglass_steps = 0
 
@@ -1506,7 +1598,8 @@ class HilbertRunner:
         logging.info("%s: clicking the view centre to give the mouse back to the game", why)
         self._click_norm(rect, 0.50, 0.60)
 
-    def _scan_room(self, detail: str, rect: tuple[int, int, int, int] | None = None) -> None:
+    def _scan_room(self, detail: str, rect: tuple[int, int, int, int] | None = None,
+                   walk_s: float = 1.0) -> None:
         """Look around in steps of SCAN_STEP view widths (about 40 degrees: consecutive views overlap, so no label is
         skipped); after a full turn with nothing found, walk on into the room. A step that turned nothing (see
         _check_turn) first clicks the view to give the mouse back to the game."""
@@ -1522,7 +1615,7 @@ class HilbertRunner:
         else:
             logging.info("look-around: full turn, walking on")
             self._door_searches = 0
-            self._walk_burst(1.0, "w")
+            self._walk_burst(walk_s, "w")
 
     @property
     def _door_momentum(self) -> float:
@@ -1716,6 +1809,8 @@ class HilbertRunner:
 
 def run_self_test() -> None:
     """Offline synthetic test: doorway marker detection + English OCR menu classification."""
+    from unittest.mock import patch
+
     vis = HilbertVision(use_ocr=True)
     rng = np.random.default_rng(7)
     base = rng.integers(25, 95, size=(720, 1280, 3), dtype=np.uint8)
@@ -1849,6 +1944,19 @@ def run_self_test() -> None:
                                    ("Boss Battle", 950, 215, 0.6)], bg=base), cursor_visible=False)
     assert multi.state == "select_door" and multi.door and multi.door.kind == "boss", f"Multi-door: {multi}"
     assert abs(multi.door.nx * 1280 - 1000) < 60, f"Boss label position: {multi.door}"
+    shop_room = ui(hud + [("Battle", 900, 225, .6)], bg=base)
+    scales = cv2.resize(cv2.imread(str(TEMPLATE_DIR / "h-shop.png")), None, fx=.5, fy=.5,
+                        interpolation=cv2.INTER_AREA)
+    h, w = scales.shape[:2]
+    shop_room[200:200+h, 650:650+w] = scales
+    shop_room[202+h:204+h, 650:650+w] = 255
+    assert vis.find_door_labels(shop_room)[0][0].kind == "battle"
+    vis.search_shop = True
+    found = vis.classify(shop_room)
+    assert found.door and found.door.kind == "shop" and not any(map(is_clerk_label, found.boxes)), found
+    vis.leaving_shop = "10/12"
+    assert vis.classify(shop_room).door.kind == "battle"
+    vis.search_shop, vis.leaving_shop = False, ""
     elite = ui(hud + [("Elite Battle", 330, 240, 0.6), ("Supplies Shop", 900, 240, 0.6)], bg=base)
     assert vis.classify(elite).door.kind == "shop", "Elite door taken while avoiding elites"
     assert vis.classify(elite, prefer_safe_doors=False).door.kind == "elite", "Elite door not taken when allowed"
@@ -1856,6 +1964,23 @@ def run_self_test() -> None:
     target = vis.classify(ui([("Interact with the target to start battling.", 20, 205, 0.4),
                               ("Battle", 620, 225, 0.6)], bg=base))
     assert target.state != "select_door", f"Door chosen before the room's battle: {target}"
+    event_room = ui([("Progress 7/12", 20, 150, .65),
+                     ("Interact with the target to start a random event.", 20, 205, .45)])
+    table = vis.classify(ui([("andom event", 240, 30, .8)], bg=event_room))
+    assert table.state == "approach_hourglass" and table.beacon and table.beacon.kind == "event", table
+    assert table.beacon.ny < .04, table
+    # After walking past the boss hourglass, only the party portrait and blue hair may be visible.
+    room = ui([("Progress 12/12", 20, 150, .65),
+               ("Interact with the target to start battling.", 20, 205, .55)])
+    room[480:540, 145:185] = (0, 0, 255)
+    assert vis.find_hourglass_beacon(room) is None, "Party portrait mistaken for a beacon"
+    room[280:370, 400:445] = (255, 190, 40)
+    lost = vis.classify(room)
+    assert lost.progress == "12/12" and lost.state == "find_target" and lost.beacon is None, lost
+    boss = vis.classify(ui([("Boss Battle", 780, 220, .8)], bg=room))
+    assert boss.progress == "12/12" and boss.state == "approach_hourglass", boss
+    assert boss.beacon and boss.beacon.kind == "boss" and near((boss.beacon.nx, boss.beacon.ny), 850, 210), boss
+
     # The shop clerk's F prompt "Purchase" is a start prompt only while the runner wants that room's shop.
     clerk = ui([("Select a room door to enter.", 30, 205, 0.5), ("Purchase", 700, 400, 0.7)], bg=base)
     assert vis.classify(clerk, shop_prompt=True).interact_label == "purchase", "Clerk prompt missed"
@@ -1866,6 +1991,12 @@ def run_self_test() -> None:
                bg=base)
     o = vis.classify(stack, shop_prompt=True)
     assert (o.state, o.interact_label, o.prompt_index, o.prompt_count) == ("start_prompt", "purchase", 1, 2), f"Stack: {o}"
+    stacked_purchase = o
+    floating = ui([("Select a room door to enter.", 30, 205, 0.5), ("Restore HP", 600, 320, 0.7),
+                   ("Purchase", 720, 420, 0.7)], bg=base)
+    single = vis.classify(floating, shop_prompt=True)
+    assert (single.state, single.interact_label, single.prompt_index, single.prompt_count) == (
+        "start_prompt", "purchase", 0, 1), f"Floating table label: {single}"
     assert vis.classify(stack).state != "start_prompt", "Restore HP taken outside a rest room"
     # Rest and last rooms: the NPC's prompt when it shows, else look for the NPC; never a door or the hourglass.
     heal = [("Progress 9/12", 30, 150, 0.5), ("Interact to heal.", 30, 205, 0.5)]
@@ -1876,6 +2007,31 @@ def run_self_test() -> None:
     o = vis.classify(ui(fin + [("Check Out", 700, 450, 0.7)], bg=base))
     assert (o.state, o.interact_label) == ("start_prompt", "check out"), f"Check Out prompt: {o}"
     assert vis.classify(ui(fin, bg=base)).state == "find_target", "Last room without its prompt"
+    # Across the boss hall even tiny pictograms need a luminous caption.
+    for kind, h in (("exit", 8), ("gift", 9)):
+        ref = cv2.imread(str(TEMPLATE_DIR / f"h-{kind}.png"), cv2.IMREAD_GRAYSCALE)
+        w = round(ref.shape[1] * h / ref.shape[0])
+        tiny = np.zeros_like(base)
+        tiny[200:200+h, 500:500+w] = cv2.resize(ref, (w, h), interpolation=cv2.INTER_AREA)[:, :, None]
+        assert vis.final_beacon(tiny, kind == "gift", fast=True) is None
+        tiny[202+h:204+h, 500:512] = 255
+        marker = vis.final_beacon(tiny, kind == "gift", fast=True)
+        assert marker and marker.height_720 == round(3.65 * h) and abs(marker.nx - .395) < .01, marker
+    # Distant text on either side of a 4K frame, outside the tiles' overlap.
+    for x in (1210, 2810):
+        distant = np.zeros((2160, 3840, 3), np.uint8)
+        cv2.putText(distant, "Check Out", (x, 540), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 3, cv2.LINE_AA)
+        marker = vis.final_beacon(distant, False)
+        assert marker and marker.kind == "lobby" and abs(marker.nx - (x + 100) / 3840) < .01, marker
+    # Grayscale room with a floating nameplate only, no template or blue hologram.
+    for label, redeem in (("Check Out", False), ("Check-In Incentives", True)):
+        plate = ui([("Progress 12/12", 25, 100, .6), (label, 760, 180, .8)])
+        plate = cv2.cvtColor(cv2.cvtColor(plate, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+        assert vis.final_beacon(plate, redeem, fast=True) is None
+        marker = vis.final_beacon(plate, redeem)
+        width = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, .8, 2)[0][0]
+        assert marker and marker.kind in (("reward",) if redeem else ("lobby", "exit")), marker
+        assert abs(marker.nx - (760 + width / 2) / 1280) < .02 and abs(marker.ny - .24) < .02, marker
     # Room 12/12: its optional bonus-challenge door is no next door, in a door search too (the lock from room 11).
     bonus = ui(fin + [("(Optional) Select a room door to enter,", 20, 266, 0.4), ("and take on a bonus challenge.", 20, 286, 0.4),
                       ("Battle", 620, 225, 0.6)], bg=base)
@@ -1885,6 +2041,15 @@ def run_self_test() -> None:
     o = vis.classify(ui([("(Optional) Select a room door to enter,", 20, 205, 0.4), ("and take on a bonus challenge.", 20, 225, 0.4),
                          ("Battle", 620, 225, 0.6)], bg=base))
     assert o.state == "find_target" and o.final_room, f"Bonus line alone: {o}"
+    # Mid-run Elite room (e.g. 5/12): optional Vitality chest alongside "Select a room door to enter." must stay in
+    # door selection (never final_room or target_mode), and must not claim the mid-route chest.
+    mid_elite = ui([("Progress", 30, 120, 0.5), ("5/12", 30, 150, 0.5), ("Select a room door to enter.", 20, 205, 0.45),
+                    ("(Optional) Use Vitality to receive", 20, 228, 0.42), ("rewards.", 20, 248, 0.42),
+                    ("Combat", 620, 225, 0.6)], bg=base)
+    for ds in (False, True):
+        o = vis.classify(mid_elite, door_search=ds, redeem=True)
+        assert (o.state == "select_door" and not o.final_room and o.objective == "door"
+                and o.door and o.door.kind == "battle"), f"Mid-run elite Vitality line (ds={ds}): {o}"
     # The Check-In Incentives prompt: taken first while the runner wants it (Check Out held back), else never; in a
     # stack with Check Out the wanted row's index.
     inc = ui(fin + [("Check-In Incentives", 700, 420, 0.7), ("Check Out", 700, 470, 0.7)], bg=base)
@@ -2037,6 +2202,7 @@ def run_self_test() -> None:
         runner.auto_shop = True
         runner._act_on_observation(HilbertObservation("start_prompt", interact_label="start battle"), 0, rect)
         assert not runner._shop_done and keys == ["f"], "New room did not re-arm the shop"
+        assert runner._battle_intro_until > time.monotonic()
         keys.clear()
 
         # Shopping against a simulated Store: best quality first, card then Purchase once the game enables it, never
@@ -2101,7 +2267,9 @@ def run_self_test() -> None:
         assert keys == ["esc"], f"Doubled Chips shop exit: {keys}"
         # Catalyst Shop: catalysts only (one grey quality), dearer first, then the higher level; Esc when broke.
         keys.clear()
+        runner._battle_intro_until = 0.
         runner._act_on_observation(HilbertObservation("start_prompt", interact_label="start event"), 0, rect)
+        assert keys == ["f"] and runner._battle_intro_until <= time.monotonic()
         keys.clear()
         cat = [ShopCard("Iron Core", 180, 1, 2, False, 0.10, 0.40), ShopCard("Raw Mercury", 126, 1, 3, False, 0.26, 0.40),
                ShopCard("Fire Quartz", 126, 1, 1, False, 0.42, 0.40)]
@@ -2235,8 +2403,29 @@ def run_self_test() -> None:
         wheels: list[int] = []
         runner._wheel = wheels.append
         runner._shop_done = False
-        runner._act_on_observation(vis.classify(stack, shop_prompt=True), 0, rect)
+        before_purchase = time.monotonic()
+        runner._act_on_observation(stacked_purchase, 0, rect)
         assert wheels == [2, -1] and keys == ["f"], f"Prompt stack: {wheels} {keys}"
+        assert runner._check_shop_until >= before_purchase + 15.
+        # Simulate foreground checks with all captures and actions intercepted.
+        shop = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
+        actions = []
+        shop._press = shop._wheel = actions.append
+        with (patch.object(shop, "no_game", False), patch.object(shop, "dry_run", False),
+              patch.object(window, "is_foreground", return_value=True),
+              patch.object(capture, "capture_screen_bgr", return_value=stack) as grab):
+            for prompt, highlights, expected in (
+                (stacked_purchase, [True], ["f"]),
+                (stacked_purchase, [False, True], [2, -1, "f"]),
+                (stacked_purchase, [False, False], [2, -1]),
+                (single, [False], []),
+            ):
+                actions.clear()
+                grab.reset_mock()
+                with patch.object(shop.vision, "highlighted_purchase", side_effect=highlights):
+                    shop._act_on_observation(prompt, 0, rect)
+                assert actions == expected and grab.call_count == len(highlights), (highlights, actions)
+        shop._win_cap.close()
         runner._act_on_observation(HilbertObservation("find_target", "Rest room: find the healer"), 0, rect)
         assert keys == ["f"], f"Keys while looking for the healer: {keys}"
         # Doors: walk when lined up, keep walking once the label scrolls off the top; stuck at a door: back off (S),
@@ -2244,6 +2433,135 @@ def run_self_test() -> None:
         assert DOOR_Y0 == 0.0, "Door tiles must start at the top edge (close doors)"
         walks.clear(), keys.clear(), clicks.clear()
         assert runner._check_shop_until > time.monotonic(), "Failed purchase prompt must re-arm the clerk"
+        # Room 7: a clipped table sign steers left, one missed frame continues, then scan again.
+        event = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
+        turns, bursts = [], []
+        event._turn = turns.append
+        event._walk_burst = lambda duration, key="w": bursts.append((key, duration))
+        missing = HilbertObservation("find_target", "Scanning for event table", progress="7/12")
+        event._act_on_observation(table, 0, rect)
+        assert len(turns) == 1 and turns[0] < 0 and not bursts
+        event._act_on_observation(missing, 0, rect)
+        assert len(turns) == 1 and [k for k, _ in bursts] == ["w"] and .35 <= bursts[0][1] <= .45
+        event._act_on_observation(missing, 0, rect)
+        assert len(turns) == 2 and len(bursts) == 1
+        event._act_on_observation(table, 0, rect)
+        event._act_on_observation(HilbertObservation("find_target", progress="8/12"), 0, rect)
+        assert len(turns) == 4 and len(bursts) == 1
+        event._unstick()
+        assert bursts[-1][0] in ("a", "d") and bursts[-1][1] == .42
+
+        # Room 12: keep the heading through two missing frames, then resume scanning.
+        final = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
+        turns, bursts = [], []
+        final._turn = turns.append
+        final._walk_burst = lambda duration, key="w": bursts.append((key, duration))
+
+        def room12(marker=None):
+            final._act_on_observation(HilbertObservation("find_target", progress="12/12", final_room=True,
+                                                        beacon=marker), 0, rect)
+
+        room12(BeaconTarget(.38, .05, 99, "lobby"))
+        assert not turns and [key for key, _ in bursts] == ["w"]
+        bursts.clear()
+        room12(BeaconTarget(.22, .24, 88, "lobby"))
+        assert len(turns) == 1 and turns[0] < 0 and not bursts
+        room12()
+        assert len(turns) == 1 and [k for k, _ in bursts] == ["w"] and .55 <= bursts[0][1] <= .72
+        side = final._strafe
+        room12()
+        assert len(turns) == 1 and [k for k, _ in bursts] == ["w", side, "w"] and final._strafe != side
+        assert .35 <= bursts[1][1] <= .45 and .40 <= bursts[2][1] <= .52
+        room12()
+        assert len(turns) == 2 and len(bursts) == 3
+        room12(BeaconTarget(.46, .24, 88, "lobby"))
+        assert len(bursts) == 4 and bursts[-1][0] == "w" and .90 <= bursts[-1][1] <= 1.08
+        room12(BeaconTarget(.46, .24, 96, "lobby"))
+        assert len(bursts) == 5 and .45 <= bursts[-1][1] <= .58
+        final._final_seen_at -= 3.5
+        room12()
+        assert len(turns) == 3 and len(bursts) == 5
+
+        for last, duration in ((True, 2.0), (False, 1.0)):
+            scan = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
+            turns, bursts = [], []
+            scan._turn = turns.append
+            scan._walk_burst = lambda seconds, key="w": bursts.append((key, seconds))
+            for _ in range(SCAN_STEPS + 1):
+                scan._act_on_observation(HilbertObservation("find_target", final_room=last), 0, rect)
+            assert turns == [SCAN_STEP] * SCAN_STEPS and bursts == [("w", duration)], (turns, bursts)
+
+        # Room 10: eight search turns, a long approach, then the label clips and disappears.
+        nav = HilbertRunner(no_game=True, dry_run=True, live_dir=live)
+        nav._last_progress, nav._approach_kind = "9/12", "shop"
+        turns, bursts = [], []
+        nav._turn = turns.append
+        nav._walk_burst = lambda duration, key="w": bursts.append((key, duration))
+
+        def room10(boxes=(), door=None):
+            nav._act_on_observation(HilbertObservation("select_door", progress="10/12", objective="door",
+                                                      boxes=list(boxes), door=door), 0, rect)
+
+        close_clerk = OcrBox("Supplies Shop", .95, .49, .08, .42, .06, .56, .10)
+        started = time.monotonic()
+        room10([close_clerk])
+        assert not turns and [k for k, _ in bursts] == ["w"], "Walk straight to the close clerk"
+        assert nav._check_shop_until >= started + 32.
+        for _ in range(39):
+            room10([close_clerk])
+        assert nav._shop_sweep == 40 and nav._check_shop_until > time.monotonic()
+        assert not turns and [k for k, _ in bursts] == ["w"] * 40
+
+        nav._last_progress, nav._approach_kind = "9/12", "shop"
+        bursts.clear()
+        edge = OcrBox("upplies Shop", .91, .42, .02, .35, 0., .49, .04)
+        assert is_clerk_label(dataclasses.replace(edge, cx=.19, text="supphes shop"))
+        assert not is_clerk_label(dataclasses.replace(edge, cx=.19, cy=.15))
+        assert not is_clerk_label(dataclasses.replace(edge, text="Restore HP"))
+        room10(door=DoorTarget("shop", .52, .33, .9, 20))
+        assert nav._shop_turns == 0 and not turns and [k for k, _ in bursts] == ["w"] and nav._clerk_aligned
+        for _ in range(8):
+            room10()
+        bursts.clear()
+        for _ in range(10):
+            room10([dataclasses.replace(edge, text="Supplies Shop", cy=.32)])
+        room10([edge])
+        room10()
+        room10()
+        assert nav._check_shop_until > time.monotonic() and nav._shop_turns == len(turns) == 8
+        assert [k for k, _ in bursts] == ["w"] * 13 and all(.45 <= t <= .58 for _, t in bursts[:10])
+        assert .15 <= bursts[10][1] <= .22 and all(.28 <= t <= .38 for _, t in bursts[-2:])
+        room10()
+        assert len(turns) == 9 and len(bursts) == 13, "Clerk momentum must stop after two steps"
+
+        # A corrected heading hides the sign. Recheck once, then move without scanning.
+        nav._check_shop_until = 0.
+        for y, expected in ((.33, ["d", "w"]), (.33, ["a", "w"]), (.24, ["s", "d"])):
+            turns.clear(), bursts.clear()
+            nav._door_searches = 4
+            room10(door=DoorTarget("battle", .58, y, .99, 0))
+            room10()
+            assert len(turns) == 1 and not bursts and nav._door_searches == 4 and nav.vision._sweep == 2
+            room10()
+            assert len(turns) == 1 and [k for k, _ in bursts] == expected, (turns, bursts)
+        for nx, ny in ((.343, .12), (.395, .14), (.400, .14), (.460, .16), (.448, .16)):
+            turns.clear()
+            bursts.clear()
+            room10(door=DoorTarget("battle", nx, ny, .99, 0))
+            if nx == .448:
+                assert [k for k, _ in bursts] == ["w"] and nav._door_aligned, (nx, turns, bursts)
+            else:
+                assert not bursts and turns and not nav._door_aligned, (nx, turns, bursts)
+                assert (turns[0] < 0) == (nx < .405), (nx, turns)
+                if nx == .400:
+                    assert len(turns) == 1 and turns[0] <= -.03, turns
+        nav._hinge_retries = 1
+        for low, high in ((.48, .62), (.80, .98), (.80, .98)):
+            bursts.clear()
+            nav._unstick(at_door=True)
+            assert len(bursts) == 2 and bursts[0][0] == "s" and bursts[1][0] in ("a", "d"), bursts
+            assert low <= bursts[1][1] <= high, (nav._hinge_retries, bursts)
+        nav._win_cap.close()
         runner._check_shop_until = 0.
         runner._shop_done = False
         at_door = HilbertObservation("select_door", door=DoorTarget("battle", 0.48, 0.30, 0.99, 0))

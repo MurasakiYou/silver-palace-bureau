@@ -11,6 +11,7 @@ const DEFAULTS = Object.freeze({
   checkUpdates: true,
   closeWithGame: true,
   muteInBackground: false,
+  kitIndex: 0,
   activeTab: "interface",
   coffeeDaily: false,
   coffeeTime: "12:00",

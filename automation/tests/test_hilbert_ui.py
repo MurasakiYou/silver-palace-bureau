@@ -73,7 +73,9 @@ class HotelScreens(unittest.TestCase):
             self.assertIsNone(obs.claim_2x_pos)
 
     def test_mid_run_chest_does_not_trigger_final_rewards(self):
+        doors = self.vision.find_door_labels = Mock(return_value=([], []))
         obs = self.world("进度 6/12 消耗精力换取奖励", box("领取奖励"), redeem=True)
+        doors.assert_called_once()
         self.assertFalse(obs.final_room)
         self.assertNotEqual(obs.state, "start_prompt")
         obs = self.world("进度 12/12 交互后结算本局", box("住宿激励"), box("退房离店", y=0.56), redeem=True)

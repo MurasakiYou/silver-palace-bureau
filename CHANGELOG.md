@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 · 2026-12-29
+
+- Added Daily rewards and a separate City Property Assistance run with Quick Assist.
+- Added Training, Craft and Curio purchases for selected panels in the English game at 16:9. Check costs before starting. F10 stops the helper.
+- Added a bilingual character guide with 20 kits and skill values for levels 1–20.
+- Improved Hilbert's Hotel door tracking, shop purchases, event prompts and checkout. Optional mid-run Vitality rewards no longer interrupt door selection.
+
 ## 1.5.6 · 2026-12-25
 
 - **Scarlet Gambit stability** skips locked decks, verifies Wax Seal purchases and slots, and skips seals that won’t open. Targeted OCR recovers dimmed Play buttons. The bot now recognizes narrow J cards, resyncs glass cards, retries missed selections, identifies shop editions from unambiguous prices, and handles interrupted travel and active races cleanly.

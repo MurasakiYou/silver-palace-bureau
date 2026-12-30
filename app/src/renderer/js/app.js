@@ -277,7 +277,7 @@ coffeeBtn.addEventListener("click", async () => {
   coffeeState = coffeeState.running ? await api.stopCoffee() : await api.startCoffee(floor);
   syncCoffee();
 });
-setInterval(() => { if (activeView === "automation") { refreshCoffee(); refreshCombat(); refreshHilbert(); refreshGambit(); } }, 1500);
+setInterval(() => { if (activeView === "automation") { refreshCoffee(); refreshCombat(); refreshHilbert(); refreshGambit(); refreshRoutine(); } }, 1500);
 $("coffeeDaily").addEventListener("change", (e) => { if (api) api.saveSettings({ coffeeDaily: e.target.checked }); });
 $("coffeeTime").addEventListener("change", (e) => { if (api && e.target.value) api.saveSettings({ coffeeTime: e.target.value }); });
 
@@ -764,9 +764,82 @@ function updateGameStatus(status) {
   syncSession();
 }
 
+const routineHelp = {
+  "rewards": "Start in the open world to collect Stocks, repeat completed Assistance teams, then claim Agenda and Warrant rewards.",
+  "property": "Start in the open world to collect Stocks and completed Assistance rewards. Quick Assist repeats the same teams.",
+  "training": "Check costs and materials first. Enter the selected character or Motive level change (1>20), new Potential Break cap (50/60), or Method name. Submits once.",
+  "craft": "Select a recipe at quantity 1 in Craft Materials. Enter the output name and desired quantity. The helper adjusts the amount and crafts once.",
+  "curio": "Show the material in Curio Exchange or open its offer at quantity 1. Choose the same material and desired quantity to buy once with Antique Coins."
+};
+let routineState = {}, offers = {};
+function showCost() {
+  const amount = offers[$("routineOffer").value] * Number($("routineQuantity").value);
+  $("routineCost").textContent = amount > 0 ? amount + " " + t("Antique Coins") : "";
+}
+$("routineOffer").onchange = $("routineQuantity").oninput = showCost;
+function selectRoutine() {
+  const mode = $("routineMode").value;
+  $("routineHelp").textContent = t(routineHelp[mode]);
+  $("routineTargetRow").hidden = !["training", "craft"].includes(mode);
+  $("routineOfferRow").hidden = mode !== "curio";
+  $("routineQuantityRow").hidden = !["craft", "curio"].includes(mode);
+  $("routineNote").textContent = "";
+  $("routineTarget").value = "";
+  $("routineQuantity").value = "1";
+  showCost();
+}
+function showRoutine(state) {
+  routineState = state;
+  const busy = state.running || state.starting;
+  $("btnRoutine").textContent = t(busy ? "Stop" : "Start");
+  $("btnRoutine").disabled = state.available === false || state.starting || (state.running && state.stopping);
+  for (const id of ["routineMode", "routineTarget", "routineQuantity", "routineOffer"]) $(id).disabled = !!busy;
+  if (state.detail || busy) $("routineNote").textContent = t(state.detail || "");
+}
+async function refreshRoutine() {
+  if (api && !routineState.starting) showRoutine(await api.getRoutine());
+}
+$("routineMode").onchange = selectRoutine;
+$("btnRoutine").onclick = async () => {
+  if (!api) return;
+  if (routineState.running) return showRoutine(await api.stopRoutine());
+  showRoutine({ starting: true });
+  const mode = $("routineMode").value;
+  showRoutine(await api.startRoutine({ mode, target: mode === "curio" ? $("routineOffer").value : $("routineTarget").value,
+    quantity: Number($("routineQuantity").value) }));
+};
+
+function renderKit() {
+  const kit = KITS[$("kitIndex").selectedIndex];
+  $("kitTip").textContent = kit[LANG];
+  const values = $("kitValues");
+  values.replaceChildren();
+  for (const [en, zh, levels] of kit.rows) {
+    const move = document.createElement("dt"), value = document.createElement("dd");
+    move.textContent = LANG === "zh" ? zh : en;
+    value.textContent = levels[$("kitLevel").selectedIndex].replace(/Max HP|DEF/g, t);
+    values.append(move, value);
+  }
+}
+function setupKits() {
+  const index = $("kitIndex"), level = $("kitLevel");
+  index.replaceChildren(...KITS.map(k => new Option(LANG === "zh" ? k.cn : GIFTS.find(g => g.name_zh === k.cn)?.name || k.name)));
+  level.replaceChildren(...Array.from({ length: 20 }, (_, i) => new Option(String(i + 1))));
+  if (KITS[hostSettings.kitIndex]) index.selectedIndex = hostSettings.kitIndex;
+  level.onchange = renderKit;
+  index.onchange = () => {
+    renderKit();
+    if (api) api.saveSettings({ kitIndex: index.selectedIndex });
+  };
+  renderKit();
+}
+
 // ---------- boot ----------
 function start(language, locale) {
   setLanguage(language, locale);
+  setupKits();
+  $("routineOffer").replaceChildren(...Object.keys(offers).map(name => new Option(t(name), name)));
+  selectRoutine();
   document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
   renderGifts();
   document.querySelectorAll("main details").forEach(restoreFold);
@@ -796,7 +869,7 @@ if (api) {
     refreshCoffee();
     refreshCombat();
     refreshHilbert();
-    refreshGambit();
+    refreshGambit(); refreshRoutine();
     refreshChecklist();
     api.getAutoStart().then((a) => { if (a) { autoStartState = a; syncAutoStart(); } });
   });
@@ -814,6 +887,7 @@ if (api) {
   api.getSession().then((st) => { if (st) { sessionState = st; syncSession(); } });
 
   api.getMeta().then((meta) => {
+    offers = meta.offers;
     hostSettings = meta.settings;
     appVersion = meta.version;
     updateState = meta.update || updateState;
@@ -834,7 +908,7 @@ if (api) {
     refreshCoffee();
     refreshCombat();
     refreshHilbert();
-    refreshGambit();
+    refreshGambit(); refreshRoutine();
     api.ready();
   });
 }

@@ -1,0 +1,19 @@
+{
+  "stem": "pakchunk0-HideUID-WindowsClient_99_P",
+  "asset": "/Game/StartUpDev/UI/UIBP_P/CommonUI/UMG_Common_BottomPlayerInfo",
+  "package_id": "8e390fec636b1900",
+  "files": {
+    "pakchunk0-HideUID-WindowsClient_99_P.pak": {
+      "size": 609,
+      "sha256": "a6004180d5b34d448317f2d13af477f75f8dde92e6e616f4535f46766f82f435"
+    },
+    "pakchunk0-HideUID-WindowsClient_99_P.utoc": {
+      "size": 542,
+      "sha256": "be0e4a41ab225c26440643268724cd733f479be0e359bf5b28f38e14d637f441"
+    },
+    "pakchunk0-HideUID-WindowsClient_99_P.ucas": {
+      "size": 36818,
+      "sha256": "4e93f4848305b984f61c8969b80b225a6de98ff1a779ec5b50a48cf71f90666b"
+    }
+  }
+}

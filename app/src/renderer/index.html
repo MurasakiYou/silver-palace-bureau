@@ -264,6 +264,25 @@
         <button id="btnHilbertLog" class="flat">Open log folder</button>
       </details>
       <details class="section" open>
+        <summary>Daily rewards and upgrades</summary>
+        <div class="routine-fields">
+          <p class="native-desc">English game, 16:9. Start brings the game forward. F10 stops the helper.</p>
+          <label><span>Action</span><select id="routineMode">
+            <option value="rewards">Daily rewards</option>
+            <option value="property">City Property Assistance</option>
+            <option value="training">Training</option>
+            <option value="craft">Craft</option>
+            <option value="curio">Curio purchases</option>
+          </select></label>
+          <p class="native-desc" id="routineHelp"></p>
+          <label id="routineTargetRow"><span>Exact English target</span><input id="routineTarget" maxlength="100" autocomplete="off"></label>
+          <label id="routineOfferRow"><span>Material</span><select id="routineOffer"></select><output id="routineCost"></output></label>
+          <label id="routineQuantityRow"><span>Desired quantity</span><input type="number" id="routineQuantity" min="1" max="99" value="1"></label>
+          <button class="flat" id="btnRoutine">Start</button>
+          <p class="native-note" role="status" id="routineNote"></p>
+        </div>
+      </details>
+      <details class="section" open>
         <summary>Scarlet Gambit</summary>
         <div class="native-row">
           <span class="native-copy">
@@ -306,6 +325,16 @@
         <summary>Left to find</summary>
         <p id="checklistNote" class="native-desc">Appears once you have been in the city with Exploration markers on.</p>
         <div id="checklist"></div>
+      </details>
+      <details class="section">
+        <summary>Character kits</summary>
+        <div class="routine-fields">
+          <label><span>Character</span><select id="kitIndex"></select></label>
+          <p class="native-desc">A = Basic Attack · E = Skill · Q = Ultimate · TA = Tactical Assault on entry. Numbers mark strikes.</p>
+          <p id="kitTip"></p>
+          <label><span>Skill level</span><select id="kitLevel"></select></label>
+          <dl id="kitValues"></dl>
+        </div>
       </details>
       <details class="section">
         <summary>Favourite gifts</summary>
@@ -398,6 +427,7 @@
 </aside>
 </div>
 <script src="js/i18n.js"></script>
+<script src="js/kits.js"></script>
 <script src="js/gifts.js"></script>
 <script src="js/app.js"></script>
 </body>

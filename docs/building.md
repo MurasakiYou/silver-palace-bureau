@@ -31,11 +31,11 @@ How it plays: [coffeehouse-notes.md](coffeehouse-notes.md).
 ## The mods
 
 The builders read the installed game, patch one thing and write `build\mods\<mod>\build` with a `SHA256SUMS.json`.
-They need the game's AES pak keys, which this repository does not contain.
+They need the game's pak encryption keys, which this repository does not contain.
 
 ```powershell
 .venv\Scripts\pip install lupa cityhash numpy
-$env:SP_KEYS = "C:\path\to\keys.json"         # {"mainKey": "0x…", "dynamicKeys": [{"guid": "…", "key": "0x…"}]}
+$env:SP_KEYS = "C:\path\to\credentials.json"         # {"mainKey": "0x…", "dynamicKeys": [{"guid": "…", "key": "0x…"}]}
 $env:SP_TOOLS = "C:\path\to\tools"            # holds repak.exe (and retoc.exe for the UI mods)
 $env:UNREAL_PAK = "C:\UE_5.x\Engine\Binaries\Win64\UnrealPak.exe"   # optional: tests each pak
 # $env:SP_GAME_DIR = "D:\SilverPalaceLauncherGlobal\Silver Palace"  # only if the launcher's registry entry is missing
@@ -62,6 +62,10 @@ public yet.
 | `UNREAL_PAK` | `UnrealPak.exe`, used for `-Test` (skipped when unset) |
 | `SP_OODLE` | `oo2core_9_win64.dll` (default: from the engine next to `UNREAL_PAK`) |
 | `SP_WORK` | UI mods only: decrypted `tocs\` and `containers\` |
+
+## Daily rewards, upgrades and the character guide
+
+The helper uses the existing OCR models and combat HUD assets. The release script includes the price list in `app/src/main/curio.json` and the app ships `app/src/renderer/js/kits.js`. No additional game files are needed. Run `helper.exe <command> --self-test` with `training`, `craft`, `curio`, `rewards` or `property`. Set `SP_REWARDS` to a directory of labeled replay images for the optional full visit test.
 
 ## A release
 

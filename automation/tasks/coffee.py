@@ -957,12 +957,19 @@ def refuse(why):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="coffee", description=__doc__.split("\n\n")[0])
     p.add_argument("--build-templates", nargs="+", metavar="VIDEO", help="game capture, then optionally the route capture")
+    p.add_argument("--self-test", action="store_true", help="verify the bundled templates offline")
     p.add_argument("--replay", metavar="VIDEO")
     p.add_argument("--floor", type=int, default=0, help="claim run after run until Free Time is down to this (default 0)")
     p.add_argument("--lead", type=float, default=0.02, help="tamping release lead in seconds (input lag)")
     p.add_argument("--pace", type=float, default=1.0, help="human pauses and mouse glides; 1 = like a person (default), lower = faster, 0 = fastest")
     p.add_argument("--log-dir", type=Path, help="where bot.log and snapshots go (default ./coffee-logs)")
     args = runner.add_common_args(p).parse_args(argv)
+    if args.self_test:
+        load_templates()
+        if any(image is None for image in T.values()):
+            raise SystemExit("Unreadable Coffeehouse template")
+        print("PASS Coffeehouse templates", len(T))
+        return
     global LOG_DIR
     LOG_DIR = args.log_dir or LOG_DIR
     LOG_DIR.mkdir(parents=True, exist_ok=True)

@@ -282,3 +282,15 @@ h2 {
 .marker-row:has(:not(:checked)[type=checkbox]) span { opacity:.58 }
 .marker-row:focus-within { outline:1px solid var(--gold); outline-offset:-1px }
 #markerError { color:var(--gold); font-size:12px }
+
+.routine-fields { display: grid; gap: 10px; padding: 8px 0; font-size: 13px; line-height: 1.55; }
+.routine-fields label { display: grid; gap: 5px; min-width: 0; }
+.routine-fields [hidden] { display: none; }
+.routine-fields input, .routine-fields select {
+  width: 100%; min-width: 0; padding: 8px; font: inherit; color: inherit;
+  background: #20232b; border: 1px solid #797361; border-radius: 5px;
+}
+#kitTip { white-space: pre-line; }
+#kitValues { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#kitValues dd { margin: 0; text-align: right; }
+#kitValues > *, #kitTip { overflow-wrap: anywhere; }

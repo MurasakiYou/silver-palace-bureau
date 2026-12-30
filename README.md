@@ -38,6 +38,12 @@ Any screen size and window mode; Windows display scaling is handled.
 
 ## Features
 
+- **Daily rewards** visits City Property, Agenda and Truthfinder's Warrant from the open world. **City Property Assistance** runs just the property visit, collects Stocks and repeats completed teams with Quick Assist.
+- **Training & Craft** works on the panel you open. Enter the selected character or Motive level change (`1>20`), new Potential Break cap (`50/60`) or Method name. Check the costs before starting. For Craft, select the recipe at quantity 1 and enter its English name and desired quantity.
+- **Curio purchases** supports 19 materials. Show the item in Curio Exchange or open its panel at quantity 1, then choose the material and quantity in Bureau. Check the Antique Coin total before starting. The helper checks each quantity and price before confirming once.
+- The new helpers require the **English game in 16:9**. Start brings the game forward. F10 stops the helper. A sent action still needs an in-game result check. Hilbert's Hotel improves door selection, shop approaches and checkout.
+- **Compendium → Character kits** covers 20 characters, opening moves, loops and skill values by level. This offline reference works in both Bureau languages. Rotations are suggestions.
+
 | | Feature | What it does |
 |---|---|---|
 | ▶️ | **Play with mods** <sup>new</sup> | Pick your mods, press **Play Silver Palace**. The Bureau copies them and Everlight into the game folder, opens the official launcher, and cleans up after the game closes (even if the Bureau was closed first). Nothing stays in the game folder between sessions. |
@@ -192,7 +198,7 @@ See [docs/building.md](docs/building.md). `cd app && npm install && npm test` ru
 
 ## Contributing
 
-Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). AI coding agents: start with [AGENTS.md](AGENTS.md).
+Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Legal
 
