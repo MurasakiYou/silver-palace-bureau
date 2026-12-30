@@ -86,6 +86,7 @@ let gameUp = false;
 let update = { latest: "", url: `https://github.com/${REPO}/releases/latest`, available: false };
 
 const alive = () => !!win && !win.isDestroyed();
+const effectiveLanguage = () => settings.data.language || (/^zh/i.test(app.getLocale()) ? "zh" : "en");
 const sameRect = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 function loadGameWindow() {
@@ -266,7 +267,7 @@ async function watchGame() {
 
 // ---------- play ----------
 async function chooseLauncher() {
-  const zh = settings.data.language === "zh" || (!settings.data.language && /^zh/i.test(app.getLocale()));
+  const zh = effectiveLanguage() === "zh";
   const selected = await dialog.showOpenDialog(win, {
     title: zh ? "选择白银之城官方启动器 Launcher.exe" : "Choose the official Silver Palace launcher (Launcher.exe)",
     properties: ["openFile"], filters: [{ name: "Launcher.exe / SilverPalaceLauncherCN.exe / SilverPalaceLauncherGlobal.exe", extensions: ["exe"] }],
@@ -314,7 +315,7 @@ async function applyUpdate() {
   try {
     if (await busy()) return showUpdate({ phase:"busy" });
     showUpdate({ phase:"download", percent:0, bytes:0 });
-    const language = settings.data.language || (/^zh/i.test(app.getLocale()) ? "zh" : "en");
+    const language = effectiveLanguage();
     const started = await updater.prepare(update.file, {
       exe:process.execPath, latest:update.latest, language, logFile:LOG_FILE
     }, (percent, bytes) => {
@@ -526,8 +527,10 @@ function mcpConfig() {
 // ---------- IPC ----------
 function wireIpc() {
   ipcMain.on("bureau:ready", () => {
+    const firstReady = !rendererReady;
     rendererReady = true;
-    if (pendingShow || OPEN_ON_START) show("startup");
+    if (state === "shown" && alive()) win.webContents.send("bureau:show", status);
+    else if (pendingShow || (firstReady && OPEN_ON_START)) show("startup");
   });
   ipcMain.on("bureau:hide", () => hideNow("renderer"));
   ipcMain.on("bureau:minimize", () => { if (alive() && status.mode === "launcher") win.minimize(); });
@@ -554,7 +557,9 @@ function wireIpc() {
       if (tray) tray.setToolTip(`Silver Palace Bureau (${activeHotkey})`);
     }
     const { gameDir: _ignored, launcherExe: _launcher, ...rest } = patch || {}; // the folder only changes through choose-game-dir
+    const language = effectiveLanguage();
     settings.save(rest);
+    if (effectiveLanguage() !== language && alive()) win.webContents.reload();
     if ("auroraMode" in rest) {
       nativeMods.auroraMode = settings.data.auroraMode;
       nativeMods.onChange(await nativeMods.getState());
