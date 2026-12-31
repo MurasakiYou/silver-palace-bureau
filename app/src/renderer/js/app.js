@@ -794,7 +794,14 @@ function showRoutine(state) {
   $("btnRoutine").textContent = t(busy ? "Stop" : "Start");
   $("btnRoutine").disabled = state.available === false || state.starting || (state.running && state.stopping);
   for (const id of ["routineMode", "routineTarget", "routineQuantity", "routineOffer"]) $(id).disabled = !!busy;
-  if (state.detail || busy) $("routineNote").textContent = t(state.detail || "");
+  const result = state.outcome;
+  const option = result && Array.from($("routineMode").options).find(o => o.value === result.mode);
+  if (!busy && option && state.detail === result.detail) {
+    const note = [new Date(result.at).toLocaleString(), option.textContent, t(result.detail)].join(" · ");
+    if ($("routineNote").textContent !== note) $("routineNote").textContent = note;
+  } else if (state.detail || busy) {
+    $("routineNote").textContent = t(state.detail || "");
+  }
 }
 async function refreshRoutine() {
   if (api && !routineState.starting) showRoutine(await api.getRoutine());

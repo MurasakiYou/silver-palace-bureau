@@ -20,6 +20,12 @@ from automation.tasks.gambit import game_window, Stop
 
 OFFERS = json.loads((Path(__file__).resolve().parents[2] / "app/src/main/curio.json").read_text("utf8"))
 MODES = ("training", "craft", "curio", "rewards", "property")
+BATTLE_NOTICE = "Leave the current battle first"
+
+
+def battle_paused(boxes):
+    labels = {rewards.norm(b.text) for b in boxes if 0 <= b.x <= 400 and 700 <= b.y <= H}
+    return {"continue", "exitbattle"} <= labels
 
 
 def control(mode, boxes, target, quantity):
@@ -111,6 +117,8 @@ def self_test(mode):
     def label(text, x, y):
         return Box(text, 1, x-5, y-5, x+5, y+5)
 
+    pause = [label("Continue", 135, 745), label("Exit Battle", 135, 815)]
+    assert battle_paused(pause) and not battle_paused(pause[:1])
     if mode in ("rewards", "property"):
         if os.environ.get("SP_REWARDS"):
             rewards.self_test()
@@ -192,11 +200,16 @@ def visit(args, mode, stopped):
             raise Stop("Use a 16:9 game window")
         frame = capture_screen_bgr(*rect)
         if collecting:
-            action = bot.decide(bot.look(reader, hud, frame))
+            screen = bot.look(reader, hud, frame)
+            if battle_paused(screen.boxes):
+                return BATTLE_NOTICE
+            action = bot.decide(screen)
             if bot.done:
                 return "Some pages skipped" if bot.missed else "Visit complete"
         else:
             boxes = reader.read(frame)
+            if battle_paused(boxes):
+                return BATTLE_NOTICE
             button = next_button(mode, frame, boxes, args.target, args.quantity, current)
             if not button and mode == "curio" and not opened and current == 1:
                 button = offer_tile(boxes, args.target)
@@ -259,4 +272,4 @@ def main(mode):
         detail = "Routine failed"
         raise
     finally:
-        (args.live_dir / "status.json").write_text(json.dumps({"detail": detail}), encoding="utf8")
+        (args.live_dir / "status.json").write_text(json.dumps({"mode": mode, "detail": detail}), encoding="utf8")

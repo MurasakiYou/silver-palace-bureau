@@ -18,6 +18,25 @@ class RoutineTests(unittest.TestCase):
                 with self.subTest(mode=mode):
                     r.self_test(mode)
 
+    def test_pause_preempts_actions(self):
+        frame = np.zeros((900, 1600, 3), np.uint8)
+        boxes = [r.Box("Continue", 1, 50, 730, 220, 760),
+                 r.Box("Exit Battle", 1, 50, 800, 220, 830)]
+        self.assertFalse(r.battle_paused(boxes[:1] + [r.Box("Exit Battle", 1, 900, 800, 1100, 830)]))
+        with (tempfile.TemporaryDirectory() as folder, patch.object(r, "window") as window,
+              patch.object(r, "game_window"), patch.object(r, "Reader") as reader,
+              patch.object(r, "CombatHud") as hud, patch.object(r, "inputs") as inputs,
+              patch.object(r, "capture_screen_bgr", return_value=frame)):
+            window.client_rect.return_value = (0, 0, 1600, 900)
+            reader.return_value.read.return_value = boxes
+            hud.return_value.frame_score.return_value = 0
+            args = SimpleNamespace(live_dir=Path(folder), quantity=1, target="1>20")
+            for mode in r.MODES:
+                with self.subTest(mode=mode):
+                    self.assertEqual(r.visit(args, mode, threading.Event()), r.BATTLE_NOTICE)
+            inputs.click.assert_not_called()
+            inputs.tap.assert_not_called()
+
     def test_stopped_before_focus(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(r, "game_window") as find:
             args = SimpleNamespace(live_dir=Path(folder))

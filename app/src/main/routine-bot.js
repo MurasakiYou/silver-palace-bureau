@@ -12,9 +12,13 @@ module.exports = function routineBot(botDir, stateDir, log, elevate = startEleva
   let starting = false;
 
   function state() {
-    let detail = "";
-    try { detail = JSON.parse(fs.readFileSync(status, "utf8")).detail; } catch {}
-    return { available: fs.existsSync(exe), running: running(), starting, stopping: fs.existsSync(stopFile), detail };
+    let detail = "", outcome = null;
+    try {
+      const result = JSON.parse(fs.readFileSync(status, "utf8"));
+      detail = result.detail;
+      if (result.mode && detail) outcome = { mode: result.mode, at: fs.statSync(status).mtimeMs, detail };
+    } catch {}
+    return { available: fs.existsSync(exe), running: running(), starting, stopping: fs.existsSync(stopFile), detail, outcome };
   }
 
   async function start({ mode, target = "", quantity = 1 } = {}) {

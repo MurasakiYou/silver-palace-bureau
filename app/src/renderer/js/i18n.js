@@ -45,6 +45,7 @@ const ZH = {
   "Use a 16:9 game window": "请将游戏窗口设为 16:9",
   "Check the game window": "请检查游戏窗口",
   "Routine failed": "操作失败",
+  "Leave the current battle first": "请先退出当前战斗",
   "Screen not verified": "无法核对画面，已停止",
   "Action sent": "已执行操作，请在游戏内查看结果",
   "Visit complete": "领取流程已完成",

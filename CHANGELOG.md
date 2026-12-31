@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 · 2026-12-30
+
+- Training, Craft, Curio purchases, Daily rewards and City Property Assistance now stop when they detect the battle pause menu and ask you to leave the battle first.
+- The latest routine result now shows which routine ran and when it finished, even after you reopen Bureau.
+- All Mods and Combat Assist are out of Beta. Daily rewards, City Property Assistance, Training, Craft and Curio purchases are marked Beta.
+
 ## 1.6.0 · 2026-12-29
 
 - Added Daily rewards and a separate City Property Assistance run with Quick Assist.

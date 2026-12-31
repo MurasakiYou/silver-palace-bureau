@@ -7,6 +7,20 @@ const os = require("node:os");
 const vm = require("node:vm");
 const routine = require("../src/main/routine-bot");
 
+test("a paused Training result keeps its routine and timestamp across restarts", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "routine result "));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, "routine"));
+  const file = path.join(dir, "routine", "status.json");
+  const detail = "Leave the current battle first";
+  fs.writeFileSync(file, JSON.stringify({ detail }));
+  assert.equal(routine(dir, dir, () => {}).state().outcome, null);
+  fs.writeFileSync(file, JSON.stringify({ mode: "training", detail }));
+  const expected = { mode: "training", detail, at: fs.statSync(file).mtimeMs };
+  assert.deepEqual(routine(dir, dir, () => {}).state().outcome, expected);
+  assert.deepEqual(routine(dir, dir, () => {}).state().outcome, expected);
+});
+
 test("shared routine launch, pending stop and PID tracking", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "routine test "));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
