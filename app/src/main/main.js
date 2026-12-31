@@ -220,6 +220,14 @@ function syncMute() {
   bgMute.sync({ enabled, gameRunning: gameUp, focused });
 }
 
+function nonCombat() {
+  if (hilbert.busy()) return "Hilbert's Hotel";
+  if (coffee.state().running) return "Coffeehouse";
+  if (gambit.busy()) return "Scarlet Gambit";
+  if (routine.busy()) return "Routine";
+  return combat.blocked() ? "foreground automation" : "";
+}
+
 // Every second while Silver Palace runs, every 3 s otherwise.
 async function watchGame() {
   if (quitting) return;
@@ -232,8 +240,8 @@ async function watchGame() {
     if (procAlive) {
       gameSeen = true;
       gameGoneAt = 0;
-      await combat.keep(settings.data, settings.save, { game: true, hilbert: hilbert.busy() || routine.busy() });
-      if (!routine.busy()) await coffee.daily(settings.data, settings.save, powerMonitor.getSystemIdleTime());
+      if (!routine.busy() && await coffee.daily(settings.data, settings.save, powerMonitor.getSystemIdleTime())) return;
+      if (!quitting) await combat.keep(settings.data, settings.save, { game: true, automation: nonCombat() });
       return;
     }
     coffee.stop(); // nothing left to play
@@ -621,46 +629,45 @@ function wireIpc() {
     return fs.promises.readFile(file, "utf8").catch(() => "");
   });
   ipcMain.handle("coffee:get", () => coffee.state());
-  ipcMain.handle("coffee:start", (_e, floor) => routine.busy() ? coffee.state() : coffee.start(floor));
+  ipcMain.handle("coffee:start", (_e, floor) => routine.busy() ? coffee.state() : combat.foreground("Coffeehouse", () => coffee.start(floor)));
   ipcMain.handle("coffee:stop", () => coffee.stop());
-  const combatView = (st = combat.state()) => ({ ...st, desired: settings.data.combatEnabled, hilbertRunning: hilbert.busy(), gameRunning: gameUp });
+  const combatView = (st = combat.state()) => ({ ...st, desired: settings.data.combatEnabled, automationRunning: !!nonCombat(), gameRunning: gameUp });
   ipcMain.handle("combat:get", () => combatView());
   // The ON/OFF switch. A running Combat Assist stays alive either way (desired.txt), so F9 keeps working.
   ipcMain.handle("combat:set", async (_e, on) => {
     on = !!on;
     settings.save({ combatEnabled: on });
+    if (!on) combat.cancelStart();
+    if (nonCombat()) return combatView();
     const st = combat.state();
     if (st.running && !st.stopping) {
       combat.setDesired(on);
       return combatView();
     }
-    if (!on || !gameUp || routine.busy()) return combatView(); // watchGame starts it with the game
-    if (hilbert.state().running) hilbert.stop();
+    if (!on || !gameUp) return combatView(); // watchGame starts it with the game
     return combatView(await combat.start(combat.optsFrom(settings.data)));
   });
   ipcMain.handle("hilbert:get", () => hilbert.state());
   ipcMain.handle("hilbert:diagnostics", (_e, enabled) => hilbert.diagnostics(enabled));
   ipcMain.handle("hilbert:start", (_e, resumeCurrent) => {
     if (routine.busy()) return hilbert.state();
-    combat.stop(); // yields without touching combatEnabled; watchGame brings it back after the run
     const s = settings.data;
-    return hilbert.start({
+    return combat.foreground("Hilbert's Hotel", () => hilbert.start({
       resumeCurrent: resumeCurrent === true, avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout,
       autoShop: s.hilbertAutoShop, spendVitality: s.hilbertSpendVitality === true,
-    });
+    }));
   });
   ipcMain.handle("hilbert:stop", () => hilbert.stop());
   ipcMain.handle("routine:get", () => routine.state());
   ipcMain.handle("routine:start", (_e, request) => {
-    if (coffee.state().running || hilbert.busy() || gambit.busy()) {
+    if (combat.blocked() || coffee.state().running || hilbert.busy() || gambit.busy()) {
       return { ...routine.state(), detail: "Stop other helpers first" };
     }
-    combat.stop();
-    return routine.start(request);
+    return combat.foreground("Routine", () => routine.start(request));
   });
   ipcMain.handle("routine:stop", () => routine.stop());
   ipcMain.handle("gambit:get", () => gambit.state());
-  ipcMain.handle("gambit:start", () => routine.busy() ? gambit.state() : gambit.start());
+  ipcMain.handle("gambit:start", () => routine.busy() ? gambit.state() : combat.foreground("Scarlet Gambit", () => gambit.start()));
   ipcMain.handle("gambit:stop", () => gambit.stop());
   ipcMain.handle("bureau:open-log", (_e, which) => {
     const dirs = { coffee: coffee.state().logDir, combat: combat.state().logDir, hilbert: hilbert.state().logDir, gambit: gambit.state().logDir };
@@ -678,7 +685,7 @@ app.on("second-instance", (_e, argv) => {
 app.whenReady().then(async () => {
   game = loadGameWindow();
   settings = Settings.open(SETTINGS_FILE, log);
-  coffee = coffeeBot(path.join(RESOURCES, "bot"), USER_DIR, log);
+  coffee = coffeeBot(path.join(RESOURCES, "bot"), USER_DIR, log, run => combat.foreground("Coffeehouse", run));
   combat = combatBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   hilbert = hilbertBot(path.join(RESOURCES, "bot"), USER_DIR, log);
   routine = require("./routine-bot")(path.join(RESOURCES, "bot"), USER_DIR, log);

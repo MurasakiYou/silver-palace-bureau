@@ -75,5 +75,43 @@ app.whenReady().then(async () => {
     assert.ok(Math.abs(await run("drawer.getBoundingClientRect().top")) <= 1);
     console.log("PASS", id);
   }
+  // Use the real preload and language buttons with an offline host.
+  const { ipcMain } = require("electron");
+  const live = new BrowserWindow({ show: false, webPreferences: {
+    preload: path.join(__dirname, "../app/src/preload/preload.js"), backgroundThrottling: false,
+  } });
+  live.webContents.on("console-message", event => console.log(event.message, event.lineNumber));
+  const evaluate = source => live.webContents.executeJavaScript(source);
+  const ready = () => new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Language test timed out")), 10000);
+    ipcMain.once("bureau:ready", () => { clearTimeout(timeout); resolve(); });
+  });
+  const settings = { language: "en" };
+  ipcMain.handle("bureau:get-meta", () => ({ settings, offers: require("../app/src/main/curio.json") }));
+  ipcMain.handle("bureau:save-settings", (_, patch) => {
+    Object.assign(settings, patch);
+    if (patch.language) live.webContents.reload();
+  });
+  ipcMain.handle("markers:legend", () => []);
+  ipcMain.handle("session:get", () => null);
+  ipcMain.handle("native-mods:get-state", () => null);
+  for (const channel of ["coffee:get",
+    "combat:get", "hilbert:get", "gambit:get", "routine:get"]) ipcMain.handle(channel, () => ({}));
+  await Promise.all([ready(), live.loadFile(path.join(__dirname, "../app/src/renderer/index.html"))]);
+  const selection = `[$("routineMode").value, $("routineTarget").value, $("routineOffer").value,
+    $("routineQuantity").value, $("kitIndex").selectedIndex, $("kitLevel").value]`;
+  for (const [mode, language] of [["craft", "zh"], ["curio", "en"]]) {
+    const expected = await evaluate(`
+      $("routineMode").value = "${mode}"; selectRoutine();
+      $("routineTarget").value = "Test material"; $("routineOffer").selectedIndex = 3;
+      $("routineQuantity").value = "7"; $("kitIndex").selectedIndex = 4; $("kitLevel").value = "10";
+      ${selection}`);
+    await Promise.all([ready(), evaluate(`document.querySelector('[data-lang="${language}"]').click()`)]);
+    assert.equal(await evaluate("LANG"), language);
+    assert.deepEqual(await evaluate(selection), expected);
+    console.log("PASS language reload", mode, "quantity 7, kit level 10");
+  }
+  await Promise.all([ready(), live.loadFile(path.join(__dirname, "../app/src/renderer/index.html"))]);
+  assert.deepEqual(await evaluate('[$("routineMode").value, $("routineQuantity").value, $("kitLevel").value]'), ["rewards", "1", "1"]);
   app.quit();
 }).catch(error => { console.error(error); app.exit(1); });

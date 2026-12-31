@@ -64,7 +64,16 @@ module.exports = function combatBot(botDir, stateDir, log = () => {}) {
     }
   }
 
+  let pending, cancelled = false;
   function start(opts = {}) {
+    if (pending) return pending;
+    cancelled = false;
+    pending = launch(opts).then(result => cancelled ? stop() : result)
+      .finally(() => { pending = null; });
+    return pending;
+  }
+
+  function launch(opts) {
     if (running()) return Promise.resolve(state());
     fs.mkdirSync(dir, { recursive: true });
     fs.rmSync(stopFile, { force: true });
@@ -82,7 +91,10 @@ module.exports = function combatBot(botDir, stateDir, log = () => {}) {
     });
   }
 
+  function cancelStart() { if (pending) cancelled = true; }
+
   function stop() {
+    cancelStart();
     if (running() && !fs.existsSync(stopFile)) {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(stopFile, "stop");
@@ -93,23 +105,51 @@ module.exports = function combatBot(botDir, stateDir, log = () => {}) {
 
   const optsFrom = (s) => ({ parry: s.combatParry, dodge: s.combatDodge, lock: s.combatLock, background: s.combatBg });
 
-  // Every second while the game runs (main.js): adopt an in-game F9 toggle into settings, stay out of
-  // Hilbert's Hotel's way, and start Combat Assist when it should be ON but is not running (the game just
-  // started, Hilbert's Hotel finished, an option restart). A declined start waits 10 minutes.
-  const auto = { toggledAt: 0, nextTry: 0 };
-  async function keep(s, save, { game, hilbert }, now = Date.now(), bot = { state, start }) {
+  // Keep the saved switch intact across launches, including the gap before a PID exists.
+  let launching = 0, suspended = false;
+  function suspend(reason, bot = { state, stop }) {
     const st = bot.state();
-    if (st.running && st.toggledAt > auto.toggledAt) {
+    if (!pending && !st.running) return;
+    if (!suspended) log(`combat assist: suspended for ${reason}`);
+    suspended = true;
+    auto.nextTry = 0;
+    if (!st.stopping) bot.stop();
+  }
+
+  async function foreground(reason, run) {
+    launching++;
+    try {
+      suspend(reason);
+      return await run();
+    } finally { launching--; }
+  }
+
+  const blocked = () => launching > 0;
+  // Adopt F9 and restore only from the current preference. A declined start waits 10 minutes.
+  const auto = { toggledAt: 0, nextTry: 0 };
+  async function keep(s, save, { game, hilbert, automation }, now = Date.now(), bot = { state, start, stop }) {
+    const st = bot.state();
+    if (st.running && !st.stopping && st.toggledAt > auto.toggledAt) {
       auto.toggledAt = st.toggledAt;
       if (st.enabled !== s.combatEnabled) {
         save({ combatEnabled: st.enabled });
         log(`combat assist: F9 turned it ${st.enabled ? "ON" : "OFF"}`);
       }
     }
-    if (!game || hilbert || !s.combatEnabled || st.running || !st.available || now < auto.nextTry) return;
+    if (!game || !s.combatEnabled) suspended = false;
+    if (!game) return;
+    if (automation || hilbert || blocked()) {
+      suspend(automation || "foreground automation", bot);
+      return;
+    }
+    if (!s.combatEnabled || st.running || pending || !st.available || now < auto.nextTry) return;
     auto.nextTry = now + 15e3;
     const r = await bot.start(optsFrom(s));
     if (r && r.error) auto.nextTry = now + 10 * 60e3;
+    else if (suspended && r?.running && !r.stopping) {
+      suspended = false;
+      log("combat assist: restored after automation");
+    }
   }
 
   // Option change: stop now, keep() starts it again with the new options once it has exited.
@@ -118,5 +158,5 @@ module.exports = function combatBot(botDir, stateDir, log = () => {}) {
     return stop();
   }
 
-  return { state, start, stop, restart, setDesired, keep, optsFrom };
+  return { state, start, stop, restart, cancelStart, foreground, blocked, suspend, setDesired, keep, optsFrom };
 };

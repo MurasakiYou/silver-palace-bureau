@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { startElevated } = require("./elevated");
 
-module.exports = function coffeeBot(botDir, stateDir, log = () => {}) {
+module.exports = function coffeeBot(botDir, stateDir, log = () => {}, dailyLaunch = run => run()) {
   const dir = path.join(stateDir, "coffee");
   const exe = path.join(botDir, "helper.exe");
   const pidFile = path.join(dir, "pid.txt");
@@ -67,7 +67,8 @@ module.exports = function coffeeBot(botDir, stateDir, log = () => {}) {
     if (auto.tries >= 3 || now - auto.at < 30 * 60e3) return;
     Object.assign(auto, { tries: auto.tries + 1, at: +now, on: true });
     log(`coffee bot: daily run, try ${auto.tries}`);
-    await bot.start(0);
+    await dailyLaunch(() => bot.start(0));
+    return true; // Recheck game liveness next tick after a possibly slow permission prompt.
   }
 
   return { state, start, stop, daily };

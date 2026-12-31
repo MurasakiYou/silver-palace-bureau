@@ -295,7 +295,7 @@ const ZH = {
   "Switch mods off": "关闭模组",
   "Silver Palace 1.0.1.9 and later unload every mod at startup, so in-game mods are paused.": "白银之城 1.0.1.9 及以后的版本会在启动时卸载所有模组，游戏内模组已暂停。",
   "Turn on Casual Mode in the game: Settings → Battle.": "请在游戏中开启简化模式：设置 → 战斗。",
-  "Paused for Hilbert's Hotel; back on when the run ends.": "希尔伯特旅馆运行中，暂停；结束后自动恢复。",
+  "Paused during automation. Resumes when all runs finish.": "自动化运行期间暂停，全部结束后自动恢复。",
   "Off. F9 in game turns it back on.": "已关闭。游戏中按 F9 重新开启。",
   "Starts with the game.": "随游戏启动。",
   "Starting…": "正在启动…",

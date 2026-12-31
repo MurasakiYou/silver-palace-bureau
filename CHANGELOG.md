@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2 · 2026-12-31
+
+- **Combat Assist & automations (#15)** — Combat Assist now suspends automatically during Coffeehouse (including scheduled daily runs), Scarlet Gambit, Hilbert's Hotel and non-combat routines. It resumes afterward unless you turned it off manually. Thanks to @FuzionMuzion.
+- **Exploration checklist (#17)** — Exploration markers v18 separates postboxes from chests and shows district counts for paintings, records and mapped Compendium unlocks in the Compendium. Thanks to @hfjohn123.
+- **Live language switching (#18)** — Switching between English and 简体中文 in Settings now takes effect immediately, keeping your routine, target or offer, quantity, character and skill level. Thanks to @hfjohn123.
+
 ## 1.6.1 · 2026-12-30
 
 - Training, Craft, Curio purchases, Daily rewards and City Property Assistance now stop when they detect the battle pause menu and ask you to leave the battle first.

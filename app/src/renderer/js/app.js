@@ -284,20 +284,20 @@ $("coffeeTime").addEventListener("change", (e) => { if (api && e.target.value) a
 // ---------- automation: Combat Assist ----------
 const combatOn = $("combatOn");
 const COMBAT_OPTIONS = ["combatParry", "combatDodge", "combatLock", "combatBg"];
-let combatState = { available: true, running: false, stopping: false, phase: "off", desired: false, hilbertRunning: false, gameRunning: false, parries: 0, dodges: 0, pauseReason: "" };
+let combatState = { available: true, running: false, stopping: false, phase: "off", desired: false, automationRunning: false, gameRunning: false, parries: 0, dodges: 0, pauseReason: "" };
 
 function syncCombat() {
   const s = combatState;
   const live = s.running && !s.stopping;
   let badge = "Off", cls = "pill", hint = t("Turn on Casual Mode in the game: Settings → Battle.");
   if (!s.available) badge = "Not set up";
-  else if (s.hilbertRunning && s.desired) { badge = "Paused"; cls = "pill pending"; hint = t("Paused for Hilbert's Hotel; back on when the run ends."); }
+  else if (s.automationRunning && s.desired) { badge = "Paused"; cls = "pill pending"; hint = t("Paused during automation. Resumes when all runs finish."); }
   else if (!s.desired) hint = live ? t("Off. F9 in game turns it back on.") : hint;
   else if (!live) { badge = "On"; cls = "pill pending"; hint = t(s.gameRunning ? "Starting…" : "Starts with the game."); }
   else if (s.phase === "fighting" || s.phase === "fighting_bg") { badge = "Fighting"; cls = "pill on"; }
   else if (s.phase === "paused") { badge = "Paused"; cls = "pill pending"; hint = `${t("Paused:")} ${s.pauseReason || "menu"}`; }
   else { badge = "Watching"; cls = "pill on"; }
-  if (live && s.desired && s.phase !== "paused" && !(s.hilbertRunning && s.desired)) {
+  if (live && s.desired && s.phase !== "paused" && !(s.automationRunning && s.desired)) {
     hint = `${s.parries || 0} ${t("parries")} · ${s.dodges || 0} ${t("dodges")} · ${t("F9 turns it off")}`;
   }
   $("pillCombat").textContent = t(badge);
@@ -553,6 +553,7 @@ function syncAbout() {
 
 document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
   if (!api || b.dataset.lang === LANG) return;
+  saveLanguageSelection();
   api.saveSettings({ language: b.dataset.lang });
 }));
 $("btnMcp").addEventListener("click", async () => {
@@ -842,12 +843,38 @@ function setupKits() {
   renderKit();
 }
 
+// The language switch reloads this window. Consume the draft once on the next boot.
+function saveLanguageSelection() {
+  sessionStorage.setItem("languageSelection", JSON.stringify({
+    mode: $("routineMode").value, target: $("routineTarget").value,
+    offer: $("routineOffer").value, quantity: $("routineQuantity").value,
+    kit: $("kitIndex").selectedIndex, level: $("kitLevel").value,
+  }));
+}
+
+function restoreLanguageSelection() {
+  const draft = sessionStorage.getItem("languageSelection");
+  sessionStorage.removeItem("languageSelection");
+  if (!draft) return;
+  const { mode, target, offer, quantity, kit, level } = JSON.parse(draft);
+  $("routineMode").value = mode;
+  selectRoutine();
+  $("routineTarget").value = target;
+  $("routineOffer").value = offer;
+  $("routineQuantity").value = quantity;
+  showCost();
+  $("kitIndex").selectedIndex = kit;
+  $("kitLevel").value = level;
+  renderKit();
+}
+
 // ---------- boot ----------
 function start(language, locale) {
   setLanguage(language, locale);
   setupKits();
   $("routineOffer").replaceChildren(...Object.keys(offers).map(name => new Option(t(name), name)));
   selectRoutine();
+  restoreLanguageSelection();
   document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
   renderGifts();
   document.querySelectorAll("main details").forEach(restoreFold);
