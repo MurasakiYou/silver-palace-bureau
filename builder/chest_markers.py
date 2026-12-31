@@ -189,6 +189,7 @@ ADDED = """
       end
 
       local Collect = Main:GetSubModule("CollectionObjectSystem")
+      local Curations = Left and {}
       local Items = Collect and Collect.SubSystems.WorldCollectionSystem
       if Items and Items.WorldCollectObjTable and Items.CollectionObjectTable then
         if self.FindItems ~= Items then
@@ -197,13 +198,21 @@ ADDED = """
           for Template = 2010304, 2010328 do Icons[Template] = 120 end -- paintings
           for Template = 2010204, 2010223 do Icons[Template] = 120 end -- records
           -- Placed objects whose fixed drop grants a Classical Curation (Compendium type 102).
-          for _, Template in ipairs({
-            40000, 40001, 40002, 40003, 40011, 40013, 40018, 40022, 40023, 40058, 40059, 40060,
-            40061, 40062, 40073, 40074, 40075, 40077, 40078, 40082, 40083, 40084, 40090, 40091,
-            40092, 40093, 40094, 40095, 40096, 40097, 40099, 40100, 40104, 40108, 40109, 40113,
-            40115, 40118, 40127, 40128, 40131, 40132, 40133, 40134, 40135, 40136, 40140, 40141,
-          }) do Icons[Template] = 101037 end
+          local Entries = {
+            [40000] = 1020001, [40001] = 1020002, [40002] = 1020003, [40003] = 1020004, [40011] = 1020005,
+            [40013] = 1020009, [40018] = 1020006, [40022] = 1020007, [40023] = 1020008, [40058] = 1020011,
+            [40059] = 1020012, [40060] = 1020013, [40061] = 1020014, [40062] = 1020015, [40073] = 1020016,
+            [40074] = 1020017, [40075] = 1020018, [40077] = 1020034, [40078] = 1020035, [40082] = 1020040,
+            [40083] = 1020041, [40084] = 1020019, [40090] = 1020024, [40091] = 1020025, [40092] = 1020026,
+            [40093] = 1020027, [40094] = 1020028, [40095] = 1020029, [40096] = 1020030, [40097] = 1020031,
+            [40099] = 1020033, [40100] = 1020036, [40104] = 1020039, [40108] = 1020045, [40109] = 1020046,
+            [40113] = 1020047, [40115] = 1020049, [40118] = 1020051, [40127] = 1020055, [40128] = 1020056,
+            [40131] = 1020057, [40132] = 1020058, [40133] = 1020059, [40134] = 1020060, [40135] = 1020061,
+            [40136] = 1020062, [40140] = 1020066, [40141] = 1020067,
+          }
+          for Template in pairs(Entries) do Icons[Template] = 101037 end
           local Categories = {[301] = "postboxes", [302] = "balloons"}
+          local Kinds = {postboxes = "Postboxes", paintings = "Paintings", records = "Records"}
           local Unplaced = UNPLACED -- table rows the game never spawns
           for ID, Data in pairs(Items.WorldCollectObjTable) do
             local Config = Items.CollectionObjectTable[Data.TemplateID]
@@ -214,7 +223,10 @@ ADDED = """
               local Category = Categories[Data.TemplateID] or (Icon == 72 and "packages")
                 or (Icon == 101037 and "curations")
                 or (Icon == 120 and (Data.TemplateID >= 2010304 and "paintings" or "records")) or "chests"
-              self.FindIDs[ID] = {Category = Category, Icon = Icon, Kind = Kind, World = World, Block = Data.BlockID}
+              -- Postboxes also have CollectionType 1. Count each only under its own category.
+              Kind = Kinds[Category] or Kind
+              self.FindIDs[ID] = {Category = Category, Icon = Icon, Kind = Kind, Entry = Entries[Data.TemplateID],
+                World = World, Block = Data.BlockID}
             end
           end
         end
@@ -223,8 +235,12 @@ ADDED = """
         for ID, Find in pairs(self.FindIDs) do
           local Item = Items:GetStaticItemInfo(ID)
           local Open = Item and Synced[Find.Block] and Item.status and Item.status < 2
-          if Left and Find.Kind and Synced[Find.Block] and Same[Find.World] then -- collected items may disappear
-            Count(Find.Block, Find.Kind, Open and 1 or 0, 1, Find.World ~= Host)
+          if Left and Synced[Find.Block] and Same[Find.World] then -- collected items may disappear
+            if Find.Entry then
+              Curations[Find.Entry] = Find
+            elseif Find.Kind then
+              Count(Find.Block, Find.Kind, Open and 1 or 0, 1, Find.World ~= Host)
+            end
           end
           if Open and Item.location then
             Add(Find.Category, ID, Find.Icon, Item.location.x, Item.location.y, Item.location.z, Find.World,
@@ -233,18 +249,45 @@ ADDED = """
         end
       end
 
+      self.FindNPCs = self.FindNPCs or {
+        [611305001] = 1030001, [611305003] = 1030002, [731305015] = 1030003,
+        [731305018] = 1030004, [731305020] = 1030005, [63120505701] = 1030006,
+        [741305003] = 1030007, [681305025] = 1030008, [681305028] = 1030009,
+        [741305001] = 1020048, -- grants a Classical Curation
+      }
+      -- Count unlocks, not loaded NPCs or interactable shelves.
+      if Left then
+        pcall(function()
+          local Book = Main:GetSubModule("Compendium")
+          if not (Book and Book:IsCompendiumDataReady()) then return end
+          for Entry, Find in pairs(Curations) do
+            Count(Find.Block, "Classical Curations", Book:IsCompendiumUnlocked(Entry) and 0 or 1, 1, Find.World ~= Host)
+          end
+          local NPCs = Main:GetSubModule("FunctionalNPCModule")
+          local Gossip = _SP.DataManager.DBConfig.TableType.C_GossipTable
+          for ID, Entry in pairs(self.FindNPCs) do
+            local District, Kind
+            if Entry == 1020048 then
+              local Row = NPCs and NPCs:GetNPCRowConfigByID(ID)
+              District, Kind = Row and Row.MapID, "Classical Curation · NPC"
+            else
+              local Row = Gossip and _SP.DataManager:GetTableRowByID(Gossip, Entry)
+              District, Kind = Row and Row.SubRegionID, "Words on the Street · NPC"
+            end
+            local World = District and Region:GetWorldID(District)
+            if World and Same[World] then
+              Count(District, Kind, Book:IsCompendiumUnlocked(Entry) and 0 or 1, 1, World ~= Host)
+            end
+          end
+        end)
+      end
+
       -- NPC positions can load later than the Compendium. Retry without blocking other markers.
       if not Hidden then
         pcall(function()
           local Book = Main:GetSubModule("Compendium")
           local NPCs = Main:GetSubModule("FunctionalNPCModule")
           if not (Book and NPCs and Book:IsCompendiumDataReady()) then return end
-          self.FindNPCs = self.FindNPCs or {
-            [611305001] = 1030001, [611305003] = 1030002, [731305015] = 1030003,
-            [731305018] = 1030004, [731305020] = 1030005, [63120505701] = 1030006,
-            [741305003] = 1030007, [681305025] = 1030008, [681305028] = 1030009,
-            [741305001] = 1020048, -- grants a Classical Curation
-          }
           local TalkIcon = "/Game/UI/Common/Atlas/Icon/Navigation_Hud/T_Navigation_Hud_Dialogue_Special.T_Navigation_Hud_Dialogue_Special"
           for ID, Entry in pairs(self.FindNPCs) do
             local Instances = NPCs.SubSystems.FunctionalNPC.FunctionalNPCInstances
@@ -374,6 +417,7 @@ def check(script):
     Status, Tasks, Done, Gone = {}, {}, {}, {}
     local Places = {}
     local Items = {WorldCollectObjTable = {}, CollectionObjectTable = {[200] = {IconID = 3, CollectionType = 1}, [999] = {CollectionType = 1}, [3002] = {IconID = 2, CollectionType = 0}, [9] = {CollectionType = 0}}}
+    Items.CollectionObjectTable[301] = {CollectionType = 1}
     Objects = {}
     Items.CollectionObjList = Objects
     function Items:GetStaticItemInfo(id)
@@ -411,8 +455,11 @@ def check(script):
         GetSubModule = function(_, name) return Modules[name] end}},
       DataManager = {DataEnumTypeConfig = {MapType = {BigMap = 1, MiniMap = 2}, NavType = {Default = 1},
         EGameTaskType = {POIQuest = 2}, MapTagType = {Teleport = 16}},
-        DBConfig = {TableType = {C_SubRegionData = "C_SubRegionData"}},
-        GetTableRowByID = function(_, t, id) return t == "C_SubRegionData" and (id == 100001 or id == 103001) and {NameID = 7} or nil end},
+        DBConfig = {TableType = {C_SubRegionData = "C_SubRegionData", C_GossipTable = "C_GossipTable"}},
+        GetTableRowByID = function(_, t, id)
+          if t == "C_GossipTable" and id == 1030001 then return {SubRegionID = 100001} end
+          return t == "C_SubRegionData" and (id == 100001 or id == 103001) and {NameID = 7} or nil
+        end},
       MultiLanguageManager = {GetLanguageTransData = function(_, id) return ({[7] = "Boutique", [500] = "Maze", [501] = "Grid"})[id] end},
       PathUtil = {DirectoryType = {Saved = "S"}, CombinePathByType = function(p) return p end},
       LoadManager = {EncodingOptions = {ForceUTF8WithoutBOM = 4},
@@ -454,6 +501,11 @@ def check(script):
     g.Item(29, 2010328, 20000, 0, 100001)
     g.Status[29] = 0  # locked, outside the radius
     g.Item(18, 200, 2, -500, 100001, 103001)  # sewer chest directly underfoot (World 103, Block 100001)
+    g.Item(19, 2010204, 20000, 0, 100001, 103001)  # distant sewer record
+    g.Item(41, 40000, 20, 0, 100001)  # same entry as 22
+    g.Item(42, 40141, 20, 0, 100001, 103001)
+    g.Item(43, 40001, 20, 0, 100002)  # unsynced
+    g.Gone[41] = g.Gone[42] = True
     g.Task(31, 300, 73)  # undiscovered mini-game
     g.Task(32, 400, 101040)  # nightmare
     g.Task(33, 3, 73, 103, 103001)  # sewer mini-game directly underfoot (World 103)
@@ -462,9 +514,12 @@ def check(script):
     g.Pin(52, 1, 8)  # unlocked
     assert g.Shown(0.1) == "77"  # twice a second is enough
     assert g.Shown() == "11,12,31,32,51,77"  # 77 is another system's; sewer 18 & 33 excluded on ground!
+    sewer = ("Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0\n"
+             "Boutique (Sewer)\tRecords\t1\t1")
+    missing = "Boutique\tPaintings\t1\t2\nBoutique\tPostboxes\t0\t1\nBoutique\tRecords\t0\t1\n"
     assert g.List == (
         "Boutique\tChests\t4\t4\nBoutique\tGrid\t1\t0\nBoutique\tLost packages\t1\t1\nBoutique\tMaze\t1\t0\n"
-        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
+        + missing + sewer
     )
     points = g.Nav.NavPoints[1]
     assert points[31].IconPath == "icon73"
@@ -568,7 +623,7 @@ def check(script):
         g.Shown()
     assert g.Saves == 2 and g.List == (
         "Boutique\tChests\t2\t4\nBoutique\tLost packages\t0\t1\n"
-        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
+        + missing + sewer
     )  # still saved while hidden
     g.Off = False
     assert g.Shown() == "16,77"
@@ -581,9 +636,17 @@ def check(script):
     for id in range(21, 27):
         g.Gone[id] = False
     g.NPCs[611305001] = lua.eval("{World = 100, Position = {x = 10, y = 20, z = 30}}")
-    g.NPCs[741305001] = lua.eval("{World = 100}")
+    g.NPCs[741305001] = lua.eval("{World = 100, MapID = 100001}")
     g.NPCs[63120505701] = lua.eval("{World = 101, Position = {x = 1, y = 0, z = 0}}")
     assert g.Shown() == "21,23,24,25,26,77"  # no interaction at the curation coordinates
+    g.Disabled.postboxes = g.Disabled.paintings = g.Disabled.records = True
+    g.View.ListTime = 10
+    assert g.Shown() == "25,26,77"
+    assert g.List == (
+        "Boutique\tChests\t1\t4\nBoutique\tLost packages\t0\t1\n"
+        "Boutique\tPaintings\t2\t2\nBoutique\tPostboxes\t1\t1\nBoutique\tRecords\t1\t1\n" + sewer
+    )
+    g.Disabled.postboxes = g.Disabled.paintings = g.Disabled.records = None
     book = g.Objects[22]
     book.IsServerUnlocked = True
     book.InteractingObjectHandle = lua.eval("{InteractingObjectInstanceID = 1}")
@@ -600,6 +663,17 @@ def check(script):
     assert g.Shown() == "21,22,23,24,25,77"
     assert [points[i].IconPath for i in range(21, 26)] == ["icon52", "icon101037", "icon120", "icon120", "icon101033"]
     g.Ready = True
+    g.Off = True
+    g.View.ListTime = 10
+    assert g.Shown() == "77"  # no loaded NPCs; hidden markers don't hide mapped unlocks
+    assert g.List == (
+        "Boutique\tChests\t1\t4\nBoutique\tClassical Curation · NPC\t1\t1\nBoutique\tClassical Curations\t1\t1\n"
+        "Boutique\tLost packages\t0\t1\nBoutique\tPaintings\t2\t2\nBoutique\tPostboxes\t1\t1\n"
+        "Boutique\tRecords\t1\t1\nBoutique\tWords on the Street · NPC\t1\t1\n"
+        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tClassical Curations\t1\t1\n"
+        "Boutique (Sewer)\tGrid\t1\t0\nBoutique (Sewer)\tRecords\t1\t1"
+    )
+    g.Off = False
     assert g.Shown() == "21,22,23,24,25,77"  # coordinates alone do not mean an NPC is present
     for key, target in zip(("postboxes", "curations", "paintings", "records", "balloons"), range(21, 26)):
         g.Disabled[key] = True
@@ -625,7 +699,7 @@ def check(script):
     g.Off = True
     assert g.Shown() == "77"
     g.Off = False
-    g.Unlocked[1030001] = g.Unlocked[1020048] = True
+    g.Unlocked[1030001] = g.Unlocked[1020048] = g.Unlocked[1020001] = True
     for _ in range(20):
         assert g.Shown() == "23,24,25,26,77"
     assert points[26].IconPath == "icon101033"
@@ -645,10 +719,13 @@ def check(script):
     g.Status[26] = 1
     assert g.Shown() == "23,24,26,77"
     assert g.List == (
-        "Boutique\tChests\t1\t4\nBoutique\tLost packages\t0\t1\n"
-        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tGrid\t1\t0"
+        "Boutique\tChests\t1\t4\nBoutique\tClassical Curation · NPC\t0\t1\nBoutique\tClassical Curations\t0\t1\n"
+        "Boutique\tLost packages\t0\t1\nBoutique\tPaintings\t2\t2\nBoutique\tPostboxes\t0\t1\n"
+        "Boutique\tRecords\t1\t1\nBoutique\tWords on the Street · NPC\t0\t1\n"
+        "Boutique (Sewer)\tChests\t1\t1\nBoutique (Sewer)\tClassical Curations\t1\t1\n"
+        "Boutique (Sewer)\tGrid\t1\t0\nBoutique (Sewer)\tRecords\t1\t1"
     )
 
 
 if __name__ == "__main__":
-    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v17")
+    build("ChestMarkers", "chest-markers", "lt_Common_MapUI_MapViewMgr", patch, check, "v18")

@@ -48,7 +48,7 @@ const TOOLS = [
   },
   {
     name: "exploration_left",
-    description: "Chests, Lost Packages and open mini-games still to find in each Silver Palace district, as the exploration markers mod last counted them in game.",
+    description: "Chests, Lost Packages, Postboxes, Paintings, Records and open mini-games left in each Silver Palace district, as last counted in game. Includes Classical Curations and Words on the Street entries with known locations when the Compendium is ready.",
     inputSchema: { type: "object", properties: { district: { type: "string", description: "Only this district (part of its name)" } } },
   },
   {

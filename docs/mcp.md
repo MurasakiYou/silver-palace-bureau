@@ -39,7 +39,7 @@ installed. From a source checkout you can use `node app/src/mcp/server.js` inste
 |---|---|---|
 | `get_status` | – | Game running/found, folder, game version and the version the mods were built for; every mod with `on` (chosen for the next Play), `inRunningSession`, `beta`, `live`; the Coffeehouse bot's state. |
 | `set_mod` | `mod` (id), `enabled` (bool) | Saved: the mod loads the next time the user presses Play in the Bureau. |
-| `exploration_left` | `district` (optional) | Chests, Lost Packages and open mini-games left per district, as last counted in game. |
+| `exploration_left` | `district` (optional) | Chests, Lost Packages, Postboxes, Paintings, Records and open mini-games left per district, as last counted in game. Includes Classical Curations and Words on the Street entries with known locations when the Compendium is ready. |
 | `gift_guide` | `character`, `language` (`en`/`zh`), both optional | Each character's favourite gifts with Trust and Curio Exchange price. |
 | `coffee_bot` | `action` (`start`/`stop`/`status`), `floor` | Starts or stops the Coffeehouse bot. Starting shows a Windows permission prompt on the PC. |
 
