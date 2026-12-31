@@ -551,10 +551,9 @@ function syncAbout() {
   $("aboutText").textContent = parts.join(" · ");
 }
 
-document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", async () => {
+document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
   if (!api || b.dataset.lang === LANG) return;
-  await api.saveSettings({ language: b.dataset.lang });
-  location.reload();
+  api.saveSettings({ language: b.dataset.lang });
 }));
 $("btnMcp").addEventListener("click", async () => {
   if (!api) return;
