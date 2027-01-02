@@ -265,10 +265,9 @@ tbody th { width:25%; font-weight:600 }
 
 .reactors { container-type:inline-size; font-size:clamp(16px,1.3vw,18px); line-height:1.5 }
 .rx-top,.rx-presets,.rx-items,.rx-holder { display:flex; align-items:center; gap:8px }
-.rx-top { justify-content:space-between; flex-wrap:wrap }
+.rx-top { justify-content:space-between; flex-wrap:wrap; margin-bottom:10px }
 .rx-top strong,.rx-cost { color:var(--teal); font-variant-numeric:tabular-nums }
 .rx-presets,.rx-items { flex-wrap:wrap; align-items:start; font-size:15px }
-.rx-presets { margin:12px 0 8px }
 .rx-presets button,.rx-items details {
   max-width:100%; padding:0; border:1px solid #54546a; border-radius:6px; background:var(--linen)
 }
@@ -277,8 +276,8 @@ tbody th { width:25%; font-weight:600 }
   .rx-presets button[aria-pressed=true] { text-decoration:underline double }
 }
 .rx-status,.rx-cost { font-size:14px }
-.rx-status,.rx-items p,.rx-notes { color:var(--muted) }
-.rx-status { margin-bottom:14px }
+.rx-status,.rx-items p,.rx-missing,.rx-rules { color:var(--muted) }
+.rx-status,.rx-missing { margin-bottom:14px }
 .rx-row {
   display:grid; grid-template-columns:clamp(180px,23cqw,250px) minmax(0,1fr);
   gap:10px 18px; align-items:start; padding:15px 0; border-top:1px solid var(--line)
@@ -286,6 +285,10 @@ tbody th { width:25%; font-weight:600 }
 .rx-holder { gap:12px }
 .rx-holder .avatar { width:46px; height:46px; font:22px var(--serif) }
 .rx-holder h3 { font:normal clamp(20px,2.2cqw,24px)/1.2 var(--serif) }
+.rx-personal .rx-row { border:0; padding-top:10px }
+.rx-personal .rx-row p + p { margin-top:8px }
+.rx-sources { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:8px; font-size:15px }
+.rx-teams > summary,.rx-rules > summary { padding:12px 0 }
 .rx-items { margin-bottom:6px; color:var(--muted) }
 .rx-items summary { font-size:inherit; padding:5px 10px }
 .rx-items details[open] { flex-basis:100%; border-color:#9b8a66 }
@@ -293,15 +296,12 @@ tbody th { width:25%; font-weight:600 }
 .rx-notes { border-top:1px solid var(--line); padding-top:4px }
 .rx-notes h3 { font-size:1em; color:var(--teal); margin:12px 0 4px }
 .rx-notes p { color:var(--ink); white-space:pre-line }
-.rx-notes details:first-of-type { margin-top:16px }
-.rx-notes summary { padding:12px 0 }
-.rx-notes ul { margin:0; padding-left:1.3em }
-.rx-notes li + li { margin-top:4px }
-.rx-notes a { display:inline-block; max-width:100%; margin:0 16px 6px 0; font-size:15px }
+.rx-rules ul { margin:0; padding-left:1.3em }
+.rx-rules li + li { margin-top:4px }
 @container (max-width:620px) {
   .rx-row { grid-template-columns:minmax(0,1fr) }
   .rx-holder .avatar { width:40px; height:40px }
-  .rx-top h2 { font-size:22px }
+  .rx-personal h2 { font-size:22px }
   .rx-presets button { padding:7px 10px }
 }
 </style>
@@ -2400,7 +2400,7 @@ document.addEventListener("click", event => {
 
 
 (() => {
-  const DATA = {"plans":[{"label":"Cinderella","rows":[{"id":"cinderella","name":"Cinderella","items":[21,18,22],"why":"Main attacker. Hexogen and Tiger's Eye are the core: CRIT Rate while HP stays at 80% or higher, and Charged Attack CRIT DMG from Skill hits. Heavy Black Lead is optional, for 6 successful Parries in 20s.","power":7},{"id":"cordelia","name":"Cordelia","items":[25,26],"why":"Breaker. The team loses HP for 10s, then Cordelia leaves the field to grant team ATK for 50s. Firtho must enter first to turn that HP loss into healing.","power":3},{"id":"cynthia-ii","name":"Cynthia II","items":[37,38],"why":"Support. A Tactical Assault hit makes the target take 3% more DMG for 50s and readies Skill, which amplifies team DMG by 12% for 50s.","power":3},{"id":"firtho","name":"Firtho","items":[27],"why":"Sustain. Entering with Tactical Assault turns Cordelia's team HP loss into healing for 50s and raises the ATK buff.","power":1}],"order":"1. Firtho: enter with Tactical Assault. Use Hold Skill for team ATK only if Special Serum is at 18.\n2. Cynthia II: hit with Tactical Assault, then Skill.\n3. Cordelia: Tactical Assault, stay 10s, then swap out.\n4. Cinderella: Tactical Assault, land Skill hits, then use Ultimate and Enhanced Charged Attacks at full Overheat within 20s.\nFirtho must enter again before the 50s healing effect ends. It must cover Cordelia's full 10s.","fallback":"7 Power: Cinderella Hexogen + Tiger's Eye (3), Cordelia Wolframite + Lotus Agate (3), Cynthia II Asphaltnium (1). Enter Cordelia, then Cynthia II, then Cinderella, because Asphaltnium alone lasts 20s.\nNo Firtho: replace Green Vitriol with Lotus Agate.\nNo Lotus Agate: remove Green Vitriol.\nFirtho's healing effect has ended and there's no Reactor Energy bar to renew it: don't use Cordelia's Tactical Assault with Green Vitriol.\nCan't land 6 Parries: leave out Heavy Black Lead. The team then uses 10 Power.","power":14},{"label":"Munin / Hugin","rows":[{"id":"detective","name":"Munin / Hugin","items":[21,28,29],"why":"Main attacker. Hexogen adds CRIT Rate while HP stays at 80% or higher. Golden Topaz + Titanite add 12% Gravitas DMG after about 6s without being attacked.","power":7},{"id":"lorin","name":"Lorin","items":[25,27],"why":"Breaker. Loses HP for 10s on field, then leaves to grant team ATK for 50s. Lotus Agate turns the HP loss into healing.","power":3},{"id":"susan","name":"Susan","items":[37,38],"why":"Support. Tactical Assault pulls enemies and amplifies team DMG by 8% for 50s. Its hit also makes the target take 3% more DMG for 50s.","power":3},{"id":"feys","name":"Feys","items":[30],"why":"Sustain. One Tactical Assault enables Starbrite for the battle. Each full Golden Topaz trigger then gives the team +3% DMG for 50s.","power":1}],"order":"1. Feys: Tactical Assault first, then build the team shield.\n2. Susan: hit with Tactical Assault, then Ultimate for team Gravitas DMG.\n3. Lorin: Tactical Assault, keep breaking for 10s, then swap out.\n4. Munin / Hugin: Tactical Assault, avoid being attacked for about 6s while building Gravity Overdrive, then Hold Skill during the 10s Gravitas DMG buff.","fallback":"7 Power: Munin / Hugin Golden Topaz + Titanite (3), Lorin Wolframite + Lotus Agate (3), Susan Asphaltnium (1). Enter Lorin, then Susan, then Munin / Hugin, because Asphaltnium alone lasts 20s.\nNo Titanite: use Hexogen + Golden Topaz and avoid being attacked for 12s.\nNo Golden Topaz: remove Titanite and Starbrite.\nNo Lotus Agate: Wolframite alone costs Lorin 1% HP per second. Avoid it at low HP.","power":14},{"label":"Cinderella + Red Rose","rows":[{"id":"cinderella","name":"Cinderella","items":[21,18,22],"why":"Main attacker. Hexogen and Tiger's Eye are the core: CRIT Rate while HP stays at 80% or higher, and Charged Attack CRIT DMG from Skill hits. Heavy Black Lead is optional, for 6 successful Parries in 20s.","power":7},{"id":"cordelia","name":"Cordelia","items":[25,26],"why":"Breaker. The team loses HP for 10s, then Cordelia leaves the field to grant team ATK for 50s. Firtho must enter first to turn that HP loss into healing.","power":3},{"id":"red-rose","name":"Red Rose","items":[37,38],"why":"Ignis support. Replaces Cynthia II with the same Catalysts. A Tactical Assault hit makes the target take 3% more DMG for 50s and readies Skill.","power":3},{"id":"firtho","name":"Firtho","items":[27],"why":"Sustain. Entering with Tactical Assault turns Cordelia's team HP loss into healing for 50s and raises the ATK buff.","power":1}],"order":"1. Firtho: enter with Tactical Assault. Use Hold Skill for team ATK only if Special Serum is at 18.\n2. Red Rose: hit with Tactical Assault, use Skill, then the Charged Attack within 10s to amplify team DMG by 20% for 50s.\n3. Cordelia: Tactical Assault, stay 10s, then swap out.\n4. Cinderella: Tactical Assault, land Skill hits, then use Ultimate and Enhanced Charged Attacks at full Overheat within 20s.\nFirtho must enter again before the 50s healing effect ends. It must cover Cordelia's full 10s.","fallback":"7 Power: Cinderella Hexogen + Tiger's Eye (3), Cordelia Wolframite + Lotus Agate (3), Red Rose Asphaltnium (1). Enter Cordelia, then Red Rose, then Cinderella, because Asphaltnium alone lasts 20s.\nNo Red Rose: use Cynthia II with the same Catalysts.\nNo Firtho: replace Green Vitriol with Lotus Agate.\nNo Lotus Agate: remove Green Vitriol.\nFirtho's healing effect has ended and there's no Reactor Energy bar to renew it: don't use Cordelia's Tactical Assault with Green Vitriol.\nCan't land 6 Parries: leave out Heavy Black Lead. The team then uses 10 Power.","power":14},{"label":"Rex · Resonance","rows":[{"id":"rex","name":"Rex","items":[23,31,32],"why":"Resonance attacker. Concentrated Nitric Acid adds Resonance CRIT while HP stays at 80% or higher. Tourmaline + Refined Tourmaline add 12% Fulmen DMG for 10s after 8 counted Basic Attack hits.","power":7},{"id":"lorin","name":"Lorin","items":[25,27],"why":"Resonance breaker. Loses HP for 10s on field, then leaves to grant team ATK for 50s. Lotus Agate turns the HP loss into healing.","power":3},{"id":"morgane","name":"Morgane","items":[37,38],"why":"Resonance support. A Tactical Assault hit makes the target take 3% more DMG for 50s. A Charged Attack at 10 Torment adds 18% team Resonance CRIT for 50s.","power":3},{"id":"firtho","name":"Firtho","items":[33],"why":"Sustain. One Tactical Assault enables Aurum Sand for the battle. Each Tourmaline trigger then gives the team +3% DMG for 50s.","power":1}],"order":"1. Firtho: enter with Tactical Assault. Use Hold Skill for team ATK only if Special Serum is at 18.\n2. Morgane: hit with Tactical Assault, use Skill until the target has 10 Torment, then hit it with a Charged Attack.\n3. Lorin: Tactical Assault, keep breaking for 10s, then swap out.\n4. Rex: Tactical Assault, land 8 Basic Attack hits at 1s intervals, then prioritize Skill during the 10s Fulmen DMG buff. Use Ultimate to refill Rage for more Skills.","fallback":"7 Power: Rex Tourmaline + Refined Tourmaline (3), Lorin Wolframite + Lotus Agate (3), Morgane Asphaltnium (1). Enter Lorin, then Morgane, then Rex, because Asphaltnium alone lasts 20s.\nNo Morgane: use Grimm with the same Catalysts.\nNo Refined Tourmaline: Rex needs 16 Basic Attack hits at 1s intervals within 20s.\nNo Tourmaline: remove Refined Tourmaline and Aurum Sand.\nNo Lotus Agate: Wolframite alone costs Lorin 1% HP per second. Avoid it at low HP.","power":14}],"items":{"18":{"name":"Tiger's Eye","effect":"For 20s after Tactical Assault, each Skill hit grants 1 Predation, up to 20. Each stack gives +0.72% Charged Attack CRIT DMG, up to +14.4%."},"21":{"name":"Hexogen","effect":"After Tactical Assault, +7.2% CRIT Rate for 20s. If the holder's HP falls below 80%, this changes to -15% DEF."},"22":{"name":"Heavy Black Lead","effect":"For 20s after Tactical Assault, each successful Parry grants 1 Anticipation. The first time it reaches 6, the team gains +14.4% CRIT DMG for 50s."},"23":{"name":"Concentrated Nitric Acid","effect":"After Tactical Assault, +7.2% Resonance CRIT for 20s. If the holder's HP falls below 80%, this changes to -15% DEF."},"25":{"name":"Wolframite","effect":"After Tactical Assault, Bleed lasts 10s: the holder loses 1% HP and gains 1 Devotion per second. On leaving the field, each Devotion gives the team +0.3% ATK for 50s."},"26":{"name":"Green Vitriol","effect":"Turns the holder's Bleed into Blood Sacrifice: the whole team loses 2% HP per second. The holder gains 1 extra Devotion each time. Needs Wolframite."},"27":{"name":"Lotus Agate","effect":"After Tactical Assault, the team gains Baptism for 50s. HP loss from Bleed or Blood Sacrifice becomes healing, and each Devotion gain adds 1 extra."},"28":{"name":"Golden Topaz","effect":"After Tactical Assault, gains 1 Stardust per second for 12s. At 12 Stardust or when attacked, spends all to trigger Comet Impact: +1% Gravitas DMG per Stardust for 10s."},"29":{"name":"Titanite","effect":"With Golden Topaz on the same holder, gains 1 extra Stardust per second. Reaching 12 Stardust starts Golden Topaz again after Comet Impact."},"30":{"name":"Starbrite","effect":"After Tactical Assault, for the rest of the battle, any teammate's Comet Impact at 12 Stardust gives the team +3% DMG for 50s."},"31":{"name":"Tourmaline","effect":"For 20s after Tactical Assault, Basic Attack hits grant 1 Conductivity, at most once per second. At 16, spends all to trigger Lightning Strike: +12% Fulmen DMG for 10s."},"32":{"name":"Refined Tourmaline","effect":"With Tourmaline on the same holder, Lightning Strike needs 8 Conductivity instead of 16 and resets Tourmaline's 20s window."},"33":{"name":"Aurum Sand","effect":"After Tactical Assault, for the rest of the battle, any teammate's Lightning Strike gives the team +3% DMG for 50s."},"37":{"name":"Asphaltnium","effect":"When Tactical Assault hits, the target takes +3% DMG for 20s."},"38":{"name":"Fluorescent Uranium","effect":"With Asphaltnium on the same holder, the +3% DMG taken lasts 50s."}},"rules":["Each holder must enter with Tactical Assault, which needs at least 1 Reactor Energy bar. A normal switch triggers nothing.","Team Power cap: 1 / 3 / 7 / 14 at Crisis Level 1 / 2 / 3 / 4+.","Filling 1 / 2 / 3 slots on one character costs 1 / 3 / 7 Power in total.","Use each Catalyst only once per team. Triggering the same buff again refreshes it and doesn't stack.","At 1 Power, give Asphaltnium to the support and enter right before the main attacker. At 3 Power, add Fluorescent Uranium to the same support.","Estimated team ATK if all 10 Wolframite ticks count: Wolframite alone +3%, with Green Vitriol or Lotus Agate +6%, with both +9%. Leaving early gives less. Not tested in game.","Never use Green Vitriol without Lotus Agate's effect active. It costs the whole team about 20% HP over 10s.","Other teams, main attacker: Golden Topaz + Titanite for Gravitas, Tourmaline + Refined Tourmaline for Fulmen, Concentrated Nitric Acid for Resonance, or Hexogen + Tiger's Eye for Skill hits followed by Charged Attacks.","Other teams, breaker: Wolframite + Lotus Agate on whoever can stay on field for 10s.","Other teams, support: Asphaltnium + Fluorescent Uranium on whoever can reliably hit with Tactical Assault.","Other teams, sustain: Lotus Agate with Wolframite + Green Vitriol, Starbrite with Golden Topaz, or Aurum Sand with Tourmaline.","These teams are our suggestions from the in-game effects and the guides below. They aren't damage-tested. The guides support parts of them, not every full team."],"sources":[{"label":"大猫的奇妙星空 · 2:41 · Tiger's Eye on Cinderella","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=161"},{"label":"大猫的奇妙星空 · 4:34 · Wolframite + Lotus Agate","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=274"},{"label":"大猫的奇妙星空 · 5:24 · Asphaltnium + Fluorescent Uranium on Susan","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=324"},{"label":"冰茗洛bml · 0:40 · Splitting 14 Power 3/2/2/1","url":"https://www.bilibili.com/video/BV1xYU5zoE1K/?t=40"},{"label":"冰茗洛bml · 1:01 · 10s on field, team ATK on exit","url":"https://www.bilibili.com/video/BV1xYU5zoE1K/?t=61"},{"label":"冰茗洛bml · 2:01 · Asphaltnium + Fluorescent Uranium on support","url":"https://www.bilibili.com/video/BV1xYU5zoE1K/?t=121"},{"label":"天真珈百璃怀特Official · 0:14 · Gravitas setup","url":"https://www.bilibili.com/video/BV1cXUEz8Ezs/?t=14"},{"label":"天真珈百璃怀特Official · 0:37 · Cinderella setup","url":"https://www.bilibili.com/video/BV1cXUEz8Ezs/?t=37"}],"limit":14};
+  const DATA = {"plans":[{"label":"Cinderella","rows":[{"id":"cinderella","name":"Cinderella","items":[21,18,22],"why":"Main attacker. Hexogen and Tiger's Eye are the core: CRIT Rate while HP stays at 80% or higher, and Charged Attack CRIT DMG from Skill hits. Heavy Black Lead is optional, for 6 successful Parries in 20s.","power":7},{"id":"cordelia","name":"Cordelia","items":[25,26],"why":"Breaker. The team loses HP for 10s, then Cordelia leaves the field to grant team ATK for 50s. Firtho must enter first to turn that HP loss into healing.","power":3},{"id":"cynthia-ii","name":"Cynthia II","items":[37,38],"why":"Support. A Tactical Assault hit makes the target take 3% more DMG for 50s and readies Skill, which amplifies team DMG by 12% for 50s.","power":3},{"id":"firtho","name":"Firtho","items":[27],"why":"Sustain. Entering with Tactical Assault turns Cordelia's team HP loss into healing for 50s and raises the ATK buff.","power":1}],"order":"1. Firtho: enter with Tactical Assault. Use Hold Skill for team ATK only if Special Serum is at 18.\n2. Cynthia II: hit with Tactical Assault, then Skill.\n3. Cordelia: Tactical Assault, stay 10s, then swap out.\n4. Cinderella: Tactical Assault, land Skill hits, then use Ultimate and Enhanced Charged Attacks at full Overheat within 20s.\nFirtho must enter again before the 50s healing effect ends. It must cover Cordelia's full 10s.","fallback":"7 Power: Cinderella Hexogen + Tiger's Eye (3), Cordelia Wolframite + Lotus Agate (3), Cynthia II Asphaltnium (1). Enter Cordelia, then Cynthia II, then Cinderella, because Asphaltnium alone lasts 20s.\nNo Firtho: replace Green Vitriol with Lotus Agate.\nNo Lotus Agate: remove Green Vitriol.\nFirtho's healing effect has ended and there's no Reactor Energy bar to renew it: don't use Cordelia's Tactical Assault with Green Vitriol.\nCan't land 6 Parries: leave out Heavy Black Lead. The team then uses 10 Power.","power":14},{"label":"Munin / Hugin","rows":[{"id":"detective","name":"Munin / Hugin","items":[21,28,29],"why":"Main attacker. Hexogen adds CRIT Rate while HP stays at 80% or higher. Golden Topaz + Titanite add 12% Gravitas DMG after about 6s without being attacked.","power":7},{"id":"lorin","name":"Lorin","items":[25,27],"why":"Breaker. Loses HP for 10s on field, then leaves to grant team ATK for 50s. Lotus Agate turns the HP loss into healing.","power":3},{"id":"susan","name":"Susan","items":[37,38],"why":"Support. Tactical Assault pulls enemies and amplifies team DMG by 8% for 50s. Its hit also makes the target take 3% more DMG for 50s.","power":3},{"id":"feys","name":"Feys","items":[30],"why":"Sustain. One Tactical Assault enables Starbrite for the battle. Each full Golden Topaz trigger then gives the team +3% DMG for 50s.","power":1}],"order":"1. Feys: Tactical Assault first, then build the team shield.\n2. Susan: hit with Tactical Assault, then Ultimate for team Gravitas DMG.\n3. Lorin: Tactical Assault, keep breaking for 10s, then swap out.\n4. Munin / Hugin: Tactical Assault, avoid being attacked for about 6s while building Gravity Overdrive, then Hold Skill during the 10s Gravitas DMG buff.","fallback":"7 Power: Munin / Hugin Golden Topaz + Titanite (3), Lorin Wolframite + Lotus Agate (3), Susan Asphaltnium (1). Enter Lorin, then Susan, then Munin / Hugin, because Asphaltnium alone lasts 20s.\nNo Titanite: use Hexogen + Golden Topaz and avoid being attacked for 12s.\nNo Golden Topaz: remove Titanite and Starbrite.\nNo Lotus Agate: Wolframite alone costs Lorin 1% HP per second. Avoid it at low HP.","power":14},{"label":"Cinderella + Red Rose","rows":[{"id":"cinderella","name":"Cinderella","items":[21,18,22],"why":"Main attacker. Hexogen and Tiger's Eye are the core: CRIT Rate while HP stays at 80% or higher, and Charged Attack CRIT DMG from Skill hits. Heavy Black Lead is optional, for 6 successful Parries in 20s.","power":7},{"id":"cordelia","name":"Cordelia","items":[25,26],"why":"Breaker. The team loses HP for 10s, then Cordelia leaves the field to grant team ATK for 50s. Firtho must enter first to turn that HP loss into healing.","power":3},{"id":"red-rose","name":"Red Rose","items":[37,38],"why":"Ignis support. Replaces Cynthia II with the same Catalysts. A Tactical Assault hit makes the target take 3% more DMG for 50s and readies Skill.","power":3},{"id":"firtho","name":"Firtho","items":[27],"why":"Sustain. Entering with Tactical Assault turns Cordelia's team HP loss into healing for 50s and raises the ATK buff.","power":1}],"order":"1. Firtho: enter with Tactical Assault. Use Hold Skill for team ATK only if Special Serum is at 18.\n2. Red Rose: hit with Tactical Assault, use Skill, then the Charged Attack within 10s to amplify team DMG by 20% for 50s.\n3. Cordelia: Tactical Assault, stay 10s, then swap out.\n4. Cinderella: Tactical Assault, land Skill hits, then use Ultimate and Enhanced Charged Attacks at full Overheat within 20s.\nFirtho must enter again before the 50s healing effect ends. It must cover Cordelia's full 10s.","fallback":"7 Power: Cinderella Hexogen + Tiger's Eye (3), Cordelia Wolframite + Lotus Agate (3), Red Rose Asphaltnium (1). Enter Cordelia, then Red Rose, then Cinderella, because Asphaltnium alone lasts 20s.\nNo Red Rose: use Cynthia II with the same Catalysts.\nNo Firtho: replace Green Vitriol with Lotus Agate.\nNo Lotus Agate: remove Green Vitriol.\nFirtho's healing effect has ended and there's no Reactor Energy bar to renew it: don't use Cordelia's Tactical Assault with Green Vitriol.\nCan't land 6 Parries: leave out Heavy Black Lead. The team then uses 10 Power.","power":14},{"label":"Rex · Resonance","rows":[{"id":"rex","name":"Rex","items":[23,31,32],"why":"Resonance attacker. Concentrated Nitric Acid adds Resonance CRIT while HP stays at 80% or higher. Tourmaline + Refined Tourmaline add 12% Fulmen DMG for 10s after 8 counted Basic Attack hits.","power":7},{"id":"lorin","name":"Lorin","items":[25,27],"why":"Resonance breaker. Loses HP for 10s on field, then leaves to grant team ATK for 50s. Lotus Agate turns the HP loss into healing.","power":3},{"id":"morgane","name":"Morgane","items":[37,38],"why":"Resonance support. A Tactical Assault hit makes the target take 3% more DMG for 50s. A Charged Attack at 10 Torment adds 18% team Resonance CRIT for 50s.","power":3},{"id":"firtho","name":"Firtho","items":[33],"why":"Sustain. One Tactical Assault enables Aurum Sand for the battle. Each Tourmaline trigger then gives the team +3% DMG for 50s.","power":1}],"order":"1. Firtho: enter with Tactical Assault. Use Hold Skill for team ATK only if Special Serum is at 18.\n2. Morgane: hit with Tactical Assault, use Skill until the target has 10 Torment, then hit it with a Charged Attack.\n3. Lorin: Tactical Assault, keep breaking for 10s, then swap out.\n4. Rex: Tactical Assault, land 8 Basic Attack hits at 1s intervals, then prioritize Skill during the 10s Fulmen DMG buff. Use Ultimate to refill Rage for more Skills.","fallback":"7 Power: Rex Tourmaline + Refined Tourmaline (3), Lorin Wolframite + Lotus Agate (3), Morgane Asphaltnium (1). Enter Lorin, then Morgane, then Rex, because Asphaltnium alone lasts 20s.\nNo Morgane: use Grimm with the same Catalysts.\nNo Refined Tourmaline: Rex needs 16 Basic Attack hits at 1s intervals within 20s.\nNo Tourmaline: remove Refined Tourmaline and Aurum Sand.\nNo Lotus Agate: Wolframite alone costs Lorin 1% HP per second. Avoid it at low HP.","power":14},{"label":"Alf · Resonance","rows":[{"id":"alf","name":"Alf","items":[19,23],"why":"Resonance attacker. Concentrated Nitric Acid adds Resonance CRIT while HP stays at 80% or higher. Nightshine Pearl raises the Resonance CRIT Multiplier of one Skill, one Basic Attack and one Charged Attack, then refreshes once all three are used.","power":3},{"id":"morgane","name":"Morgane","items":[25,27],"why":"Resonance support. Each second on field, up to 10s, adds 0.6% team ATK for 50s when she leaves. Lotus Agate turns the HP loss into healing. Leave once her Resonance CRIT buff is active, there's no need to stay the full 10s.","power":3},{"id":"gucia","name":"Gucia","items":[37,38],"why":"Resonance support. A Tactical Assault hit makes the target take 3% more DMG for 50s. Ultimate amplifies team DMG by 8% for 50s. Psyche 2 also adds +10% team DMG for 50s on Tactical Assault.","power":3},{"id":"firtho","name":"Firtho","items":[],"why":"Sustain. Hold Skill heals the team, which helps Alf stay at 80% HP or higher. Psyche 2 adds +12% Resonance CRIT during the Hold Skill buff. The team uses 9 Power. There's no need to fill all 14.","power":0}],"order":"1. Firtho: use Hold Skill at 18 Special Serum for team ATK and healing.\n2. Morgane: Tactical Assault, use Skill until the target has 10 Torment, hit it with a Charged Attack, then use Ultimate to leave.\n3. Gucia: hit with Tactical Assault, then Ultimate.\n4. Alf: Tactical Assault, press Skill, fire all 6 Reserve Ammo, then hold Basic Attack at 6 Special Ammo for Artless Strike. Use Skill, Basic Attack and Charged Attack at least once each to refresh Nightshine Pearl within its 20s.\nThe four characters come from mc嗨呦vc's Alf guide at 3:45, which favors Psyche 2 on Gucia and Firtho. Only Alf's Catalysts come from that guide. The other Catalysts and this order are our suggestions.","fallback":"7 Power: Alf Nightshine Pearl + Concentrated Nitric Acid (3), Morgane Wolframite + Lotus Agate (3), Gucia Asphaltnium (1). Enter Gucia right before Alf, because Asphaltnium alone lasts 20s.\nNo Nightshine Pearl: use Concentrated Nitric Acid alone.\nCan't keep Alf at 80% HP or higher: remove Concentrated Nitric Acid, or it lowers Alf's DEF by 15%.\nNo Lotus Agate: Wolframite alone costs Morgane 1% HP per second. Avoid it at low HP.","power":9}],"guides":{"alf":{"items":[19,23],"why":"Both last 20s after Tactical Assault, which also grants 6 Reserve Ammo. Keep HP at 80% or higher for the Resonance CRIT. Use Skill, Basic Attack and Charged Attack to spend all three Nightshine Pearl charges and get a new set.\nAnother guide suggests Concentrated Nitric Acid + Blaze Salts + Galmei. That needs 4 successful Parries or Dodges within 20s for +12% Ignis DMG, which lasts 10s.","sources":[{"label":"mc嗨呦vc · 2:49 · Nightshine Pearl + Concentrated Nitric Acid","url":"https://www.bilibili.com/video/BV17W2kzSEf1/?t=169"},{"label":"mc嗨呦vc · 3:45 · Alf, Gucia, Firtho and Morgane team","url":"https://www.bilibili.com/video/BV17W2kzSEf1/?t=225"},{"label":"向晚山海乐子人 · 0:01 · Alternative with Blaze Salts + Galmei","url":"https://www.bilibili.com/video/BV19GUHzWEws/?t=1"}],"power":3},"cinderella":{"items":[18,21],"why":"The guide shows Tiger's Eye on Cinderella. Land Skill hits first, then use Charged Attacks within 20s of Tactical Assault. Hexogen is its general pick for direct DMG, not specific to Cinderella. Keep HP at 80% or higher.\nHeavy Black Lead in the suggested teams is our addition.","sources":[{"label":"大猫的奇妙星空 · 2:41 · Tiger's Eye on Cinderella","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=161"},{"label":"大猫的奇妙星空 · 2:14 · Hexogen for direct DMG","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=134"}],"power":3},"detective":{"items":[28],"why":"Avoid being attacked for 12s after Tactical Assault to get the full +12% Gravitas DMG for 10s. Being attacked triggers it early with a smaller bonus.\nHexogen and Titanite in the suggested team are our additions. Titanite cuts the 12s to about 6s.","sources":[{"label":"大猫的奇妙星空 · 4:47 · Golden Topaz on Munin / Hugin","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=287"}],"power":1},"rex":{"items":[31],"why":"Land 16 Basic Attack hits at 1s intervals within 20s of Tactical Assault to get +12% Fulmen DMG for 10s.\nConcentrated Nitric Acid and Refined Tourmaline in the suggested team are our additions. Refined Tourmaline cuts the 16 hits to 8.","sources":[{"label":"大猫的奇妙星空 · 5:02 · Tourmaline on Rex","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=302"}],"power":1},"susan":{"items":[37,38],"why":"Hit with Tactical Assault to make the target take 3% more DMG for 50s, then switch to the main attacker. The suggested team uses the same pair.","sources":[{"label":"大猫的奇妙星空 · 5:24 · Asphaltnium + Fluorescent Uranium on Susan","url":"https://www.bilibili.com/video/BV1ggSczFELf/?t=324"}],"power":3}},"items":{"18":{"name":"Tiger's Eye","effect":"For 20s after Tactical Assault, each Skill hit grants 1 Predation, up to 20. Each stack gives +0.72% Charged Attack CRIT DMG, up to +14.4%."},"19":{"name":"Nightshine Pearl","effect":"After Tactical Assault, gains 3 charges for 20s: one for Skill, one for Basic Attack and one for Charged Attack. Each attack spends its own charge to gain +7.2% Resonance CRIT Multiplier. Spending all 3 grants a new set."},"21":{"name":"Hexogen","effect":"After Tactical Assault, +7.2% CRIT Rate for 20s. If the holder's HP falls below 80%, this changes to -15% DEF."},"22":{"name":"Heavy Black Lead","effect":"For 20s after Tactical Assault, each successful Parry grants 1 Anticipation. The first time it reaches 6, the team gains +14.4% CRIT DMG for 50s."},"23":{"name":"Concentrated Nitric Acid","effect":"After Tactical Assault, +7.2% Resonance CRIT for 20s. If the holder's HP falls below 80%, this changes to -15% DEF."},"25":{"name":"Wolframite","effect":"After Tactical Assault, Bleed lasts 10s: the holder loses 1% HP and gains 1 Devotion per second. On leaving the field, each Devotion gives the team +0.3% ATK for 50s."},"26":{"name":"Green Vitriol","effect":"Turns the holder's Bleed into Blood Sacrifice: the whole team loses 2% HP per second. The holder gains 1 extra Devotion each time. Needs Wolframite."},"27":{"name":"Lotus Agate","effect":"After Tactical Assault, the team gains Baptism for 50s. HP loss from Bleed or Blood Sacrifice becomes healing, and each Devotion gain adds 1 extra."},"28":{"name":"Golden Topaz","effect":"After Tactical Assault, gains 1 Stardust per second for 12s. At 12 Stardust or when attacked, spends all to trigger Comet Impact: +1% Gravitas DMG per Stardust for 10s."},"29":{"name":"Titanite","effect":"With Golden Topaz on the same holder, gains 1 extra Stardust per second. Reaching 12 Stardust starts Golden Topaz again after Comet Impact."},"30":{"name":"Starbrite","effect":"After Tactical Assault, for the rest of the battle, any teammate's Comet Impact at 12 Stardust gives the team +3% DMG for 50s."},"31":{"name":"Tourmaline","effect":"For 20s after Tactical Assault, Basic Attack hits grant 1 Conductivity, at most once per second. At 16, spends all to trigger Lightning Strike: +12% Fulmen DMG for 10s."},"32":{"name":"Refined Tourmaline","effect":"With Tourmaline on the same holder, Lightning Strike needs 8 Conductivity instead of 16 and resets Tourmaline's 20s window."},"33":{"name":"Aurum Sand","effect":"After Tactical Assault, for the rest of the battle, any teammate's Lightning Strike gives the team +3% DMG for 50s."},"37":{"name":"Asphaltnium","effect":"When Tactical Assault hits, the target takes +3% DMG for 20s."},"38":{"name":"Fluorescent Uranium","effect":"With Asphaltnium on the same holder, the +3% DMG taken lasts 50s."}},"rules":["Each holder must enter with Tactical Assault, which needs at least 1 Reactor Energy bar. A normal switch triggers nothing.","Team Power cap: 1 / 3 / 7 / 14 at Crisis Level 1 / 2 / 3 / 4+.","Filling 1 / 2 / 3 slots on one character costs 1 / 3 / 7 Power in total.","Use each Catalyst only once per team. Triggering the same buff again refreshes it and doesn't stack.","At 1 Power, give Asphaltnium to the support and enter right before the main attacker. At 3 Power, add Fluorescent Uranium to the same support.","Estimated team ATK if all 10 Wolframite ticks count: Wolframite alone +3%, with Green Vitriol or Lotus Agate +6%, with both +9%. Leaving early gives less. Not tested in game.","Never use Green Vitriol without Lotus Agate's effect active. It costs the whole team about 20% HP over 10s.","Other teams, main attacker: Golden Topaz + Titanite for Gravitas, Tourmaline + Refined Tourmaline for Fulmen, Nightshine Pearl + Concentrated Nitric Acid for Resonance, or Hexogen + Tiger's Eye for Skill hits followed by Charged Attacks.","Other teams, breaker: Wolframite + Lotus Agate on whoever can stay on field for 10s.","Other teams, support: Asphaltnium + Fluorescent Uranium on whoever can reliably hit with Tactical Assault.","Other teams, sustain: Lotus Agate with Wolframite + Green Vitriol, Starbrite with Golden Topaz, or Aurum Sand with Tourmaline.","Suggested teams are ours, based on the in-game effects. They aren't damage-tested. Bilibili guides support parts of them, not every full team."],"limit":14};
   function el(tag, cls, text) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -2408,8 +2408,9 @@ document.addEventListener("click", event => {
     return node;
   }
 
-  function assignment(row, pinned) {
+  function assignment(row, pinned, sources) {
     const section = el("section", "rx-row");
+    section.dataset.character = row.id;
     const holder = el("div", "rx-holder");
     const avatar = el("span", "avatar", row.name[0]);
     avatar.setAttribute("aria-hidden", "true");
@@ -2429,28 +2430,77 @@ document.addEventListener("click", event => {
       details.append(el("summary", "", item.name), el("p", "", item.effect));
       items.append(details);
     }
-    copy.append(items, el("p", "", row.why));
+    copy.append(items, ...row.why.split("\n").map(line => el("p", "", line)));
+    if (sources) {
+      const links = el("div", "rx-sources");
+      for (const source of sources) {
+        const link = el("a", "", source.label);
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        links.append(link);
+      }
+      copy.append(links);
+    }
     section.append(holder, copy);
     return section;
   }
 
-  function notes(plan) {
-    const box = el("div", "rx-notes");
+  function personal(id, name) {
+    const guide = DATA.guides?.[id];
+    if (!guide) return el("p", "rx-missing", "No verified Bilibili Reactor guide found for " + name + ".");
+    const box = el("section", "rx-personal");
+    box.append(el("h2", "", "Bilibili guide"), assignment({...guide, id, name}, false, guide.sources));
+    return box;
+  }
+
+  function generalRules() {
+    const box = el("details", "rx-rules");
     const rules = el("ul");
     for (const rule of DATA.rules) rules.append(el("li", "", rule));
-    const guide = el("details"), sources = el("details");
-    guide.append(el("summary", "", "Reactor rules"), rules);
-    sources.append(el("summary", "", "Bilibili sources"));
-    box.append(el("h3", "", "Order of use"), el("p", "", plan.order),
-      el("h3", "", "7 Power & alternatives"), el("p", "", plan.fallback), guide, sources);
-    for (const source of DATA.sources) {
-      const link = el("a", "", source.label);
-      link.href = source.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      sources.append(link);
-    }
+    box.append(el("summary", "", "Reactor rules"), rules);
     return box;
+  }
+
+  function notes(plan) {
+    const box = el("div", "rx-notes");
+    box.append(el("h3", "", "Order of use"), el("p", "", plan.order),
+      el("h3", "", "7 Power & alternatives"), el("p", "", plan.fallback));
+    return box;
+  }
+
+  function renderTeams(box, plans, pins) {
+    const matches = plan => plan.rows.filter(row => pins.has(row.id)).length;
+    plans.sort((a, b) => matches(b) - matches(a));
+    const top = el("div", "rx-top");
+    const total = el("strong");
+    const group = plans.length > 1 ? el("div", "rx-presets") : null;
+    if (group) {
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", "Suggested teams");
+      for (const plan of plans) {
+        const button = el("button", "", plan.label);
+        button.type = "button";
+        button.onclick = () => show(plan);
+        group.append(button);
+      }
+    }
+    top.append(group || el("h3", "", plans[0].label), total);
+    const status = el("p", "rx-status");
+    status.setAttribute("role", "status");
+    const body = el("div");
+    box.replaceChildren(el("summary", "", "Suggested teams"), top);
+    if (pins.size) box.append(status);
+    box.append(body);
+
+    function show(plan) {
+      if (group) plans.forEach((other, i) =>
+        group.children[i].setAttribute("aria-pressed", String(plan === other)));
+      total.textContent = "Team Power " + plan.power + " / " + DATA.limit;
+      status.textContent = matches(plan) + " of " + pins.size + " pins matched.";
+      body.replaceChildren(...plan.rows.map(row => assignment(row, pins.has(row.id))), notes(plan));
+    }
+    show(plans[0]);
   }
 
   let active, lastPins;
@@ -2461,44 +2511,17 @@ document.addEventListener("click", event => {
       .map(button => button.closest("article").id));
     const key = [...pins].join(",");
     if (root === active && key === lastPins) return;
-    active?.replaceChildren();
-    active = root;
+    const id = root.dataset.character;
+    const plans = DATA.plans.filter(plan => plan.rows.some(row => row.id === id));
+    if (root !== active) {
+      active?.replaceChildren();
+      active = root;
+      root.replaceChildren(personal(id, article.querySelector("h1").textContent.trim()));
+      if (plans.length) root.append(el("details", "rx-teams"));
+      root.append(generalRules());
+    }
     lastPins = key;
-
-    const top = el("div", "rx-top");
-    const total = el("strong");
-    top.append(el("h2", "", "Team presets"), total);
-    const group = el("div", "rx-presets");
-    group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Team presets");
-    const status = el("p", "rx-status");
-    status.setAttribute("role", "status");
-    const body = el("div");
-    root.replaceChildren(top, group, status, body);
-
-    const matches = plan => plan.rows.filter(row => pins.has(row.id)).length;
-    function show(plan) {
-      DATA.plans.forEach((other, i) =>
-        group.children[i].setAttribute("aria-pressed", String(plan === other)));
-      total.textContent = "Team Power " + plan.power + " / " + DATA.limit;
-      const match = pins.size ? matches(plan) + " of " + pins.size + " pins matched. " : "";
-      status.textContent = plan.label + " preset · " + match
-        + (article.querySelector(".pin") ? "Switching presets keeps your pins. " : "")
-        + "Open a Catalyst to see its effect.";
-      body.replaceChildren(...plan.rows.map(row => assignment(row, pins.has(row.id))), notes(plan));
-    }
-
-    // Pinned matches take priority. The current character breaks ties.
-    let best, high = -1;
-    for (const plan of DATA.plans) {
-      const button = el("button", "", plan.label);
-      button.type = "button";
-      button.onclick = () => show(plan);
-      group.append(button);
-      const score = 2 * matches(plan) + Number(plan.rows.some(row => row.id === root.dataset.character));
-      if (score > high) { best = plan; high = score; }
-    }
-    show(best);
+    if (plans.length) renderTeams(root.querySelector(".rx-teams"), plans, pins);
   };
 })();
 
