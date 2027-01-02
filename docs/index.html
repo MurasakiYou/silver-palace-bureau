@@ -45,7 +45,11 @@
   header img { width:56px; height:56px }
   header .brand { font:600 13px/1.2 "Segoe UI",sans-serif; letter-spacing:3px; text-transform:uppercase; color:var(--gold) }
   header .name { font:28px/1.1 Georgia,serif }
-  header nav { margin-left:auto; display:flex; gap:22px; font-size:15px }
+  header nav { margin-left:auto; display:flex; flex-wrap:wrap; gap:8px 22px; font-size:15px }
+  @media (max-width:720px) {
+    header { flex-wrap:wrap; padding-bottom:0 }
+    header nav { width:100%; column-gap:16px }
+  }
   header nav a { color:var(--dim); text-decoration:none } header nav a:hover { color:var(--gold) }
   .hero { padding:40px 0 24px; display:grid; gap:18px }
   h1 { font:normal clamp(34px,5vw,56px)/1.08 Georgia,serif; margin:0; max-width:900px }
@@ -78,7 +82,7 @@
   <header>
     <img src="images/icon.png" alt="">
     <div><div class="brand">Silver Palace</div><div class="name">The Bureau</div></div>
-    <nav><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#zh">中文</a><a href="https://github.com/MurasakiYou/silver-palace-bureau">GitHub</a></nav>
+    <nav><a href="kits/">Character kits</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#zh">中文</a><a href="https://github.com/MurasakiYou/silver-palace-bureau">GitHub</a></nav>
   </header>
 
   <p class="alert"><strong>Looking for GameBanana mods?</strong> Use <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a> by Daturaxoxo.
@@ -108,7 +112,7 @@
     <div class="card"><h3>Background play · 1.7.0</h3><p>Coffeehouse and daily routines can run behind other windows. Keep the game open and unminimized. Combat Assist now handles controller shoulder prompts.</p></div>
     <div class="card"><h3>Daily rewards &amp; City Property Assistance <span class="beta">beta</span> <span class="beta">new</span></h3><p>Collect Stocks, repeat City Property Assistance teams and claim Agenda and Warrant rewards. English game, 16:9. F10 stops the helper.</p></div>
     <div class="card"><h3>Training, Craft and Curio purchases <span class="beta">beta</span> <span class="beta">new</span></h3><p>Open the panel, check costs and choose one upgrade, recipe or material purchase. English game, 16:9. F10 stops the helper.</p></div>
-    <div class="card"><h3>Character kits <span class="beta">new</span></h3><p>Pin up to four characters. Check opening moves, rotations and skill values for 20 characters offline, in English or Simplified Chinese.</p></div>
+    <div class="card"><h3><a href="kits/">Character kits</a> <span class="beta">new</span></h3><p>Pin up to four characters. Check opening moves, rotations and skill values for 20 characters offline, in English or Simplified Chinese.</p></div>
     <div class="card"><h3>🏨 Hilbert's Hotel <span class="beta">beta</span></h3><p>Enable Hilbert navigation for background movement. Standard Launch may ask you to bring the game forward for turns. Plays a whole stay: battles, reward cards, shops (best quality first), doors and check-out. F10 stops it.</p></div>
     <div class="card"><h3>🃏 Scarlet Gambit <span class="beta">beta</span></h3><p>Clears the card game's levels for you, deck by deck, and tries again after a loss. F10 stops it and it picks up where it was. Supports English and Simplified Chinese in 16:9.</p></div>
     <div class="card"><h3>🔐 Safe passcodes</h3><p>A Challenger's Lockbox objective shows the safe's code right in the objective line. Loads with Play.</p></div>
@@ -143,6 +147,7 @@
     <div class="cta">
       <a class="btn primary" href="https://github.com/MurasakiYou/silver-palace-bureau/releases/latest/download/Silver-Palace-Bureau-Setup.exe">下载 Windows 版</a>
       <a class="btn" href="https://github.com/MurasakiYou/silver-palace-bureau/blob/main/README.zh-CN.md">中文说明</a>
+      <a class="btn" href="kits/">角色技能指南（英文）</a>
     </div>
     <details><summary>使用 Aurora Launcher？</summary><p>在设置 → 模组加载器中开启我使用 Aurora Launcher。在事务局选择模组，再从 Daturaxoxo 开发的 <a href="https://github.com/Daturaxoxo/Aurora">Aurora Launcher</a> 启动游戏。事务局在游戏关闭时同步 AuroraMods 中的自有文件，游戏中仍可使用即时开关。关闭此设置即可移除事务局的模组文件。</p></details>
   </section>
