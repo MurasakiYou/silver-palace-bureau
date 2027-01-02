@@ -9,7 +9,7 @@ Completes a Hilbert's Hotel run end-to-end once you are inside the Hotel lobby/f
      spends the Hospitality Vouchers best quality first (gold > purple > blue > catalyst, then the dearer item,
      scrolling down for Mementos), then leaves for the doors (--skip-shop: leave without buying).
   5. Next-room navigation: locates official doorway markers (Boss > Battle > Event > Shop > Elite),
-     steers camera to center the chosen door, and walks straight through (never presses F near doors).
+     walks through using camera-relative WASD, with visual steering as a foreground fallback.
   6. Last room: with --spend-vitality, claims the Check-In Incentives once (2x if the Vitality allows, else 1x; the
      Vitality top-up is only ever closed), then Check Out. Without it, Give Up on that popup.
   7. Results screen ("Check Out" / "Cancel Room"): clicks Exit (never Try Again) and pops a desktop toast.
@@ -20,14 +20,15 @@ Controls:
   - Insert: Save a diagnostic full-frame snapshot to <log dir>/snaps/
 
 Offline verification:
-  companion\\subtitles\\.venv\\Scripts\\python.exe -m automation.tasks.hilbert --self-test
-  companion\\subtitles\\.venv\\Scripts\\python.exe -m automation.tasks.hilbert --dry-run --no-game --start-enabled --max-steps 3
+  python -m automation.tasks.hilbert --self-test
+  python -m automation.tasks.hilbert --dry-run --no-game --start-enabled --max-steps 3
 """
 from __future__ import annotations
 
 import argparse
 import ctypes
 from ctypes import wintypes
+import math
 import dataclasses
 import json
 import logging
@@ -41,11 +42,13 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Literal
 
 import cv2
 import numpy as np
 
 from automation.core import capture, inputs, window
+from automation.core.inputs import ClickAborted
 from automation.tasks.combat import (
     KeyEdge,
     PromptDetector,
@@ -63,6 +66,8 @@ from automation.tasks.hilbert_vision import (
     CARD_KEYWORDS,
     CARD_SLOTS_X,
     DOOR_Y0,
+    DOOR_PRIORITY_ALL,
+    DOOR_PRIORITY_SAFE,
     EVENT_DIALOGUE_XY,
     TIER_NAMES,
     BeaconTarget,
@@ -82,7 +87,7 @@ REPO = Path(__file__).resolve().parents[2]
 BASE = Path(getattr(sys, "_MEIPASS", REPO))  # helper.exe (PyInstaller) unpacks its data here
 LIVE_DIR = Path.cwd() / "hilbert-logs"  # the log file's folder (--log-file)
 FRAMES = Path(os.environ.get("SP_FRAMES", REPO / "work"))  # real captures for --self-test, if present
-SNAP_STATES = ("shop", "settlement", "event", "card_select", "entrance", "pause_menu", "tally_confirm")
+SNAP_STATES = ("shop", "settlement", "event", "card_select", "entrance", "pause_menu", "tally_confirm", "redeem_popup")
 UNKNOWN_SNAP_S = 2.5   # snapshot + log when nothing is recognised for this long
 BATTLE_GRACE_S = 2.5   # battle cues may vanish this long (OCR dropout, camera shake) before the battle ends
 MIN_BATTLE_S = 5.0     # shorter "battles" are not counted as cleared rooms
@@ -98,10 +103,14 @@ SHOP_SCROLL_NOTCHES = 10      # wheel notches to reach the list's top or bottom
 # Unfocused game: menus are driven with PostMessageW to its window only (never SendInput, the user is in another app).
 BG_MENU_STATES = ("card_select", "shop", "event", "dismiss", "settlement", "pause_menu", "tally_confirm", "start_prompt",
                   "redeem_popup", "stamina_topup")
-BG_STALL_TICKS = 2  # background actions in a row that changed nothing: Slate may ignore unfocused clicks
-FOCUS_NEEDED = "Menu needs focus — refocus Silver Palace to continue"
-# The game turns its camera by raw mouse input only (no keyboard camera keys: docs/GAME.md, "Camera keys"), so an
-# unfocused game can walk straight at a lined-up door but not turn.
+BG_STALL_TICKS = 6  # back off for one interval, then re-read and try again
+NAV_EXPORT = None
+NAV_GRACE_S = 4.5
+NAV_SEARCH_S = 60.0  # per room and objective, including stalls, prompt selection and sidesteps
+DOOR_KINDS = {1: "battle", 2: "elite", 3: "boss", 4: "shop", 6: "event"}
+BATTLE_NPCS = (7, 8, 10, 13)
+NPC_LABELS = {1: "incentives", 2: "purchase", 3: "start event", 4: "restore hp", 6: "check out",
+              **dict.fromkeys(BATTLE_NPCS, "start battle")}
 FOCUS_TURN = "Turning the camera needs focus — refocus Silver Palace to go on"
 # Camera turns, in view widths. shortcut: fixed from coffee.py's ~0.85 px per count at 2560 and the 19:00 run's circles;
 # re-measuring it from two steers read 0.01..0.02 OCR jitter as turn rate (5346, 2.2x overshoots in the 23:00 run).
@@ -122,6 +131,240 @@ CARD_BLIND_TRIES = 4        # picks that never lit Confirm (brightness misread?)
 DISMISS_SETTLE_S = 1.0      # reward tips / the Catalyst bonus "Click anywhere to close.": let the animation end first
 REDEEM_SEARCH_S = 60.0      # last room: look this long for the Check-In Incentives before checking out
 REDEEM_WAIT_S = 4.0         # after a Claim click: wait this long for the game (reward tip or Vitality top-up)
+REDEEM_EMPTY_TICKS = 3      # let the popup finish opening before accepting a Give Up-only read
+
+
+@dataclasses.dataclass(frozen=True)
+class NavDoor:
+    npc_id: int
+    target_event_id: int
+    event_type: int
+    portal_created: bool
+    enabled: bool
+    consumed: bool
+    selected: bool
+    pos: tuple[float, float, float]
+    yaw: float
+    ext_x: float
+    ext_y: float
+
+
+@dataclasses.dataclass(frozen=True)
+class NavNPC:
+    instance_id: int
+    npc_table_id: int
+    npc_type: int
+    interact_id: int
+    has_appearance: bool
+    pos: tuple[float, float, float]
+
+
+@dataclasses.dataclass(frozen=True)
+class HilbertNav:
+    seq: int
+    step: int
+    status: int
+    event_id: int
+    in_battle: bool
+    in_fight_state: bool
+    in_transmit: bool
+    rooms_ready: bool
+    player: tuple[float, float, float]
+    fwd: tuple[float, float]
+    doors: tuple[NavDoor, ...]
+    npcs: tuple[NavNPC, ...]
+    selected_interact_id: int
+    row_interact_ids: tuple[int, ...]
+
+    @property
+    def loading(self):
+        return self.in_transmit or not self.rooms_ready
+
+
+def _parse_nav(lines: list[str]) -> HilbertNav | None:
+    def flag(s):
+        if s not in ("0", "1"):
+            raise ValueError("bad flag")
+        return s == "1"
+
+    def coords(fields):
+        values = tuple(map(float, fields))
+        if not all(map(math.isfinite, values)):
+            raise ValueError("bad coordinates")
+        return values
+
+    if len(lines) < 2 or lines[-1] != f"End\t{len(lines) - 1}":
+        raise ValueError("incomplete snapshot")
+    h = lines[0].split("\t")
+    if h[:2] != ["BureauHilbertNav", "1"] or len(h) not in (4, 15) or int(h[2]) < 1:
+        raise ValueError("bad header")
+    if len(h) == 4 and h[3] == "none" and len(lines) == 2:
+        return None
+    if len(h) != 15 or len(lines) < 3:
+        raise ValueError("missing room data")
+    fwd = coords(h[13:])
+    if math.hypot(*fwd) <= .001:
+        raise ValueError("no horizontal heading")
+    doors, npcs = [], []
+    for line in lines[1:-2]:
+        p = line.split("\t")
+        if p[0] == "D" and len(p) == 14:
+            doors.append(NavDoor(*map(int, p[1:4]), *map(flag, p[4:8]), coords(p[8:11]), *coords(p[11:])))
+        elif p[0] == "N" and len(p) == 9:
+            npcs.append(NavNPC(*map(int, p[1:5]), flag(p[5]), coords(p[6:])))
+        else:
+            raise ValueError("bad room row")
+    tag, selected, count, csv = lines[-2].split("\t")
+    ids = tuple(map(int, csv.split(","))) if csv else ()
+    chosen = int(selected)
+    if (tag != "U" or len(ids) != int(count) or any(i <= 0 for i in ids)
+            or len(set(ids)) != len(ids) or (chosen and chosen not in ids)):
+        raise ValueError("bad prompt list")
+    return HilbertNav(*map(int, h[2:6]), *map(flag, h[6:10]), coords(h[10:13]), fwd,
+                      tuple(doors), tuple(npcs), chosen, ids)
+
+
+def read_nav(path=None, max_age=1.5, *, reset_after_ns=None) -> HilbertNav | Literal["none"] | None:
+    """Only an explicit, complete reset written after Exit can confirm leaving the hotel."""
+    path = path or NAV_EXPORT
+    if path is None:
+        return None
+    for attempt in range(3):
+        try:
+            stamp = path.stat().st_mtime_ns
+            lines = path.read_text(encoding="utf8").splitlines()
+            if stamp == path.stat().st_mtime_ns:
+                if not 0 <= time.time() - stamp / 1e9 < max_age:
+                    return None
+                nav = _parse_nav(lines)
+                if nav is None and reset_after_ns is not None and stamp > reset_after_ns:
+                    return "none"
+                return nav
+        except FileNotFoundError:
+            return None
+        except (ValueError, OSError):
+            pass
+        if attempt < 2:
+            time.sleep(.02)
+    return None
+
+
+def nav_target(nav: HilbertNav, *, avoid_elite=True, shop=True, checkout=True,
+               redeem=False, cleared=False) -> NavNPC | NavDoor | None:
+    if nav.loading or nav.in_battle or nav.in_fight_state:
+        return None
+    visible = [n for n in nav.npcs if n.has_appearance]
+
+    def nearest(types):
+        return min((n for n in visible if n.npc_type in types),
+                   key=lambda n: (n.interact_id not in nav.row_interact_ids, math.dist(nav.player, n.pos)),
+                   default=None)
+
+    if final := nearest((6,)):
+        # Elite rooms may also have a chest. Only a Settlement marks the last room.
+        if redeem and (chest := nearest((1,))):
+            return chest
+        return final if checkout else None
+    if shop and (clerk := nearest((2,))):
+        return clerk
+    # EnmWantedStepStatus START=0, FINISHED=1. Starters may outlive their objective.
+    if not cleared and nav.status == 0:
+        starter = nearest(BATTLE_NPCS) or nearest((3,))
+        if starter:
+            return starter
+        if not any(n.npc_type == 2 for n in visible) and (healer := nearest((4,))):
+            return healer
+    priority = DOOR_PRIORITY_SAFE if avoid_elite else DOOR_PRIORITY_ALL
+    doors = [d for d in nav.doors if d.portal_created and d.enabled and not d.consumed]
+    if avoid_elite and any(d.event_type != 2 for d in doors):
+        doors = [d for d in doors if d.event_type != 2]
+    return min(doors, key=lambda d: (priority.index(DOOR_KINDS[d.event_type])
+                                    if d.event_type in DOOR_KINDS else len(priority),
+                                    not d.selected, d.npc_id), default=None)
+
+
+def nav_walk_action(fwd, dx, dy, offset=0, attempt=0):
+    """UE left-handed Z-up. Offset is measured in eighth-turns from the target heading."""
+    fx, fy = fwd
+    forward, right = dx * fx + dy * fy, -dx * fy + dy * fx
+    heading = round(math.atan2(right, forward) / (math.pi / 4))
+    keys = ("w", "wd", "d", "sd", "s", "sa", "a", "wa")[(heading + offset) % 8]
+    dist = math.hypot(dx, dy)
+    duration = .55 if dist > 1200 else .40 if dist > 600 else .28 if dist > 260 else .18
+    if dist < 125:
+        duration = max(.06, dist / 750)
+    if offset:
+        duration = min(.65, .36 + .06 * attempt)
+    return tuple(keys), duration
+
+
+@dataclasses.dataclass
+class NavWalk:
+    target: NavNPC | NavDoor
+    normal: tuple[float, float] | None = None
+    crossing: bool = False
+    distance: float | None = None
+    stalls: int = 0
+    attempts: int = 0
+    diagonal: int = 0
+    seq: int = -1
+    last_log: float | None = None
+
+    def waypoint(self, player):
+        t = self.target
+        if isinstance(t, NavNPC):
+            return t.pos
+        x, y, z = t.pos
+        dx, dy = player[0] - x, player[1] - y
+        if self.normal is None:
+            # Lock the room side for this crossing, including samples just past the plane.
+            yaw = math.radians(t.yaw)
+            nx, ny = math.cos(yaw), math.sin(yaw)
+            self.normal = (nx, ny) if dx * nx + dy * ny >= 0 else (-nx, -ny)
+        nx, ny = self.normal
+        lateral = abs(dx * ny - dy * nx)
+        width = min(t.ext_x or 60, t.ext_y or 60)
+        aligned = lateral <= max(12, min(32, width * .45))
+        depth = dx * nx + dy * ny
+        if self.crossing and lateral > width and depth > 0:
+            self.crossing = False
+            self.distance = None
+        if not self.crossing and aligned and depth < 200:
+            self.crossing = True
+            self.distance = None
+        if not self.crossing:
+            return x + nx * 145, y + ny * 145, z
+        if depth > 40:
+            return t.pos
+        beyond = max(135, 70 - depth)
+        return x - nx * beyond, y - ny * beyond, z
+
+    def burst(self, nav):
+        point = self.waypoint(nav.player)
+        distance = math.dist(nav.player, point)
+        dx, dy = point[0] - nav.player[0], point[1] - nav.player[1]
+        offset = self.diagonal
+        if offset:
+            self.diagonal = 0
+            self.attempts += 1
+        elif self.distance is not None and distance >= self.distance - 15:
+            self.stalls += 1
+            if self.stalls >= 2:
+                self.diagonal = 1 if self.attempts % 2 == 0 else -1
+                offset = 2 * self.diagonal
+                self.stalls = 0
+        else:
+            self.stalls = 0
+        self.distance, self.seq = distance, nav.seq
+        keys, duration = nav_walk_action(nav.fwd, dx, dy, offset, self.attempts)
+        if self.crossing and not offset:
+            # A full burst at a 22-degree heading error can graze a 60 cm jamb.
+            duration = min(.12, duration)
+        return keys, duration
+
+
+class _RetryHover(Exception):
+    """Re-read the menu before attempting another background click."""
 
 
 def _door_sill(frame):
@@ -285,6 +528,17 @@ class HilbertRunner:
         self._bg_stalls = 0
         self._bg_sends = 0         # PostMessageW actions sent; a tick that sent none is no stall
         self._bg_acted = False
+        self._black_frames = 0
+        self._bg_hud = ()
+        self._stop_reason = None
+        self._nav: HilbertNav | None = None
+        self._nav_room = None
+        self._nav_missing_since = None
+        self._nav_walk: NavWalk | None = None
+        self._nav_search_since: dict[str, float] = {}
+        self._prompt_seq = -1
+        self._exit_clicked_ns = None
+        self._exit_frames = 0
         self._cleared = ""         # "Progress N/M" of a room that showed "Select a room door to enter." ("?": unread)
         self._card_waited = False
         self._thumb: np.ndarray | None = None      # view above the character, this tick
@@ -313,11 +567,12 @@ class HilbertRunner:
         self._dismiss_clicked = 0.0
         # Check-In Incentives (last room): one claim per run at most.
         self._redeem_done = False
+        self._redeem_empty_ticks = 0
         self._redeem_step = ""       # "2x" / "1x": the last Claim clicked
         self._redeem_clicks = 0
         self._redeem_clicked_at = 0.0
         self._redeem_topup = False   # the last Claim opened the Vitality top-up (not enough Vitality)
-        self._redeem_search_since = 0.0
+        self._redeem_search_since = None
         self._near_checkout_until = 0.
         self._reset_final_marker()
         self._reset_event_marker()
@@ -408,11 +663,11 @@ class HilbertRunner:
             "autoCheckout": self.auto_checkout,
             "autoShop": self.auto_shop,
             "spendVitality": self.spend_vitality,
+            "claimAttempted": self._redeem_done or bool(self._redeem_step),
             "updatedAt": time.strftime("%H:%M:%S"),
         }
         if phase == "stopped" and resumable:
-            payload.update(resumable=True, shopDone=self._shop_done,
-                           claimAttempted=self._redeem_done or bool(self._redeem_step))
+            payload.update(resumable=True, shopDone=self._shop_done)
         if phase in ("fighting", "fighting_bg"):
             payload.update(enemies=self._enemy_count, bossHealth=self._boss_hp, stalled=self._enemy_warned)
         tmp = self.status_file.with_suffix(".tmp")
@@ -435,7 +690,7 @@ class HilbertRunner:
                 lines = [f"state={obs.state} menu={obs.menu} detail={obs.detail}"]
                 lines += [f"{b.cx:.3f},{b.cy:.3f} {b.score:.2f} {b.text}" for b in obs.boxes]
                 out.with_suffix(".txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-            for old in sorted(self.snaps_dir.glob("*.jpg"))[:-30]:
+            for old in sorted(self.snaps_dir.glob("*.jpg"), key=lambda p: p.stat().st_mtime)[:-30]:
                 old.unlink(missing_ok=True)
                 old.with_suffix(".txt").unlink(missing_ok=True)
             logging.info("snapshot %s", out.name)
@@ -497,6 +752,7 @@ class HilbertRunner:
             self._battle_detail(obs, frame, now)
         self._diagnostic_tick(obs, now)
         if obs.state != self._last_state:
+            self._redeem_empty_ticks = 0
             if self._capture_at:
                 logging.info("recognition %s %.3fs", obs.state, now - self._capture_at)
             logging.info("state %s -> %s (%s) | %s", self._last_state or "-", obs.state, obs.detail, obs.ocr[:240])
@@ -587,6 +843,14 @@ class HilbertRunner:
                 logging.info("room cleared after %.0fs (total=%d, next=%s)", duration, self.rooms_cleared, obs.state)
         return obs
 
+    def _keep_going(self) -> bool:
+        # F10 is edge-triggered. Retain a stop observed inside a hover or key hold.
+        if self.stop_file and self.stop_file.exists():
+            self._stop_reason = "stop-file"
+        elif VK_F10 in self.keys.poll():
+            self._stop_reason = "hotkey-f10"
+        return self._stop_reason is None
+
     def _press(self, key: str) -> None:
         if self.dry_run:
             return
@@ -597,17 +861,18 @@ class HilbertRunner:
         else:
             inputs.tap(key, hold=random.uniform(.049, .071))
 
-    def _click_norm(self, rect: tuple[int, int, int, int], nx: float, ny: float) -> None:
+    def _click_norm(self, rect: tuple[int, int, int, int], nx: float, ny: float, *, spending=False) -> None:
         x, y, w, h = rect
         if self.dry_run:
             return
-        if self._bg_input:  # client coordinates; hover first so the widget under the point takes the click
-            self._bg_sends += 1
+        if self._bg_input:
             lx, ly = int(round(w * nx)), int(round(h * ny))
-            inputs.post_activate(self._bg_input)
-            inputs.post_mouse_move(self._bg_input, lx, ly)
-            time.sleep(random.uniform(.022, .043))
-            inputs.post_mouse_tap(self._bg_input, "left", lx, ly)
+            if not inputs.post_hover_click(
+                self._bg_input, lx, ly, client_origin=(x, y), wait_buttons_s=.12,
+                keep_going=self._keep_going, raise_on_uncertain=spending,
+            ):
+                raise _RetryHover(inputs.last_hover_abort())
+            self._bg_sends += 1
         else:
             inputs.click(x + int(round(w * nx)), y + int(round(h * ny)), restore_cursor=False, glide_to=True)
 
@@ -626,10 +891,7 @@ class HilbertRunner:
             return
         if self._bg_input:  # unfocused: the key goes to the game window only
             self._bg_sends += 1
-            inputs.post_activate(self._bg_input)
-            inputs.post_key_down(self._bg_input, key)
-            time.sleep(duration)
-            inputs.post_key_up(self._bg_input, key)
+            inputs.post_keys_hold(self._bg_input, (key,), duration, keep_going=self._keep_going)
             return
         self._walk_from = self._thumb
         if key == "w":
@@ -709,6 +971,7 @@ class HilbertRunner:
         # The cursor can already show in the world (focus came back without the mouse, 19:04:45): only a cursor that
         # appears during the slice means a menu opened.
         shown = window.is_foreground(hwnd) and is_cursor_visible()
+        next_nav_check = time.monotonic() + .10
         deadline = time.monotonic() + duration_s
         while time.monotonic() < deadline:
             if self.stop_file and self.stop_file.exists():
@@ -718,6 +981,12 @@ class HilbertRunner:
             if window.is_minimized(hwnd):
                 self._release_all()
                 return True
+            if self._nav and self._nav.in_battle and time.monotonic() >= next_nav_check:
+                fresh = read_nav()
+                if fresh and (fresh.loading or not fresh.in_battle or fresh.step != self._nav.step):
+                    self._release_all()
+                    return True
+                next_nav_check = time.monotonic() + .10
 
             fg = window.is_foreground(hwnd)
             now_shown = fg and is_cursor_visible()
@@ -806,6 +1075,170 @@ class HilbertRunner:
         self._event_seen_at = 0.
         self._event_lost_steps = 0
 
+    def _observe(self, obs: HilbertObservation) -> HilbertObservation:
+        # Read after OCR, which can outlast several export heartbeats.
+        if self._exit_clicked_ns is not None:
+            # While confirming Exit, a stray HUD read must not restart movement or combat.
+            self._nav = None
+            if not self.no_game and read_nav(reset_after_ns=self._exit_clicked_ns) == "none":
+                return HilbertObservation("exited", menu=True)
+            return obs if obs.state == "settlement" else HilbertObservation("exiting", menu=True)
+        nav = self._nav = None if self.no_game else read_nav()
+        if nav is not None:
+            self._nav_missing_since = None
+            room = nav.step, nav.event_id
+            if room != self._nav_room and not nav.loading:
+                if self._nav_room is not None:
+                    self._shop_done, self._shop_prompts, self._shop_visit = False, 0, None
+                    self._redeem_search_since = None
+                    self._cleared = ""
+                    self._battle_intro_until = 0.
+                    self._door_aligned = False
+                    self.vision._route = self.vision._track = None
+                self._nav_room, self._nav_walk, self._prompt_seq = room, None, -1
+                self._nav_search_since.clear()
+            if nav.loading and (not obs.menu or nav.in_transmit):
+                self._release_all()
+                self._in_battle = False
+                self._nav_walk = None
+                return HilbertObservation("loading", "Waiting for the next room")
+            if nav.in_battle and (not obs.menu or (obs.state == "unknown" and not obs.wait_for_read)):
+                if obs.state != "battle":
+                    obs = dataclasses.replace(obs, state="battle", menu=False, detail="Battle in progress")
+            if obs.menu or obs.state == "battle":
+                self._nav_walk = None
+            if obs.state == "battle":
+                self._nav_search_since.clear()
+        else:
+            self._nav_walk = None
+        return self._door_lock(self._battle_hysteresis(obs))
+
+    def _walk_hud(self, corner):
+        small = cv2.resize(corner, (224, 224), interpolation=cv2.INTER_AREA)
+        return self.vision._door_hud(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
+
+    def _hud_still_visible(self, hwnd, w, h):
+        """A modal can hide the progress HUD without changing the exported interaction list."""
+        corner = self._win_cap.capture_roi_bgr(hwnd, w, h, 0, 0, round(w * 224 / 1280), round(h * 224 / 720))
+        if corner is None or not corner.any():
+            return False
+        anchors = [(a, b) for a, b in zip(self._bg_hud, self._walk_hud(corner)) if a.std() >= 8]
+        return not anchors or any(
+            b[5:-5, 5:-5].std() >= 4 and cv2.matchTemplate(a, b[5:-5, 5:-5], cv2.TM_CCOEFF_NORMED).max() > .45
+            for a, b in anchors)
+
+    def _nav_step(self, nav: HilbertNav, obs: HilbertObservation, hwnd: int, rect) -> None:
+        self._release_all()
+        now = time.monotonic()
+        if (obs.menu or obs.wait_for_read or now < self._battle_intro_until
+                or nav.loading or nav.in_battle or nav.in_fight_state):
+            self._write_status("waiting", "Waiting for the room or interaction to update")
+            time.sleep(.12)
+            return
+        final = obs.final_room or any(n.npc_type == 6 and n.has_appearance for n in nav.npcs)
+        if self._redeem_pending and final:
+            if self._redeem_search_since is None:
+                self._redeem_search_since = now
+            elif now - self._redeem_search_since >= REDEEM_SEARCH_S:
+                self._redeem_done = True
+                self._nav_walk = None
+                logging.info("Check-In Incentives unreachable after %.0fs: going to Check Out", REDEEM_SEARCH_S)
+        target = nav_target(nav, avoid_elite=self.avoid_elite, shop=self._shop_prompt,
+                            checkout=self.auto_checkout, redeem=self._redeem_pending,
+                            cleared=bool(self._cleared) or obs.objective == "door")
+        # Keep the deadline across changing positions, prompt stacks and re-created NavWalk instances.
+        if self._redeem_pending and final and not (isinstance(target, NavNPC) and target.npc_type == 1):
+            self._write_status("waiting", "Looking for Check-In Incentives")
+            time.sleep(.12)
+            return
+        goal = (NPC_LABELS[target.npc_type] if isinstance(target, NavNPC) else
+                "door" if isinstance(target, NavDoor) else "room interaction")
+        if goal != "incentives" and now - self._nav_search_since.setdefault(goal, now) >= NAV_SEARCH_S:
+            self._nav_walk = None
+            if goal == "purchase":
+                self._shop_done = True
+                logging.info("Shop clerk unreachable after %.0fs: skipping the shop", NAV_SEARCH_S)
+            else:
+                self._write_status("paused", f"Could not reach {goal}. Continue manually to resume.")
+            time.sleep(.25)
+            return
+        if target is None or nav.seq == self._prompt_seq:
+            self._write_status("waiting", "Waiting for the room or interaction to update")
+            time.sleep(.12)
+            return
+        if isinstance(target, NavNPC):
+            label = NPC_LABELS[target.npc_type]
+            rows, selected = nav.row_interact_ids, nav.selected_interact_id
+            interact = target.interact_id
+            simple_prompt = target.npc_type in (*BATTLE_NPCS, 3, 6)
+            sole_row = simple_prompt and rows == (interact,)
+            if interact in rows and selected != interact and not sole_row:
+                # A single wheel notch, then verify the new selection on a later heartbeat.
+                self._prompt_seq = nav.seq
+                current = rows.index(selected) if selected else 0
+                self._wheel(1 if rows.index(interact) <= current else -1)
+                time.sleep(.12)
+                return
+            # OCR covers a late U row, but never overrides a conflicting selection,
+            # a stack, or the required positive identification of the shop clerk.
+            ocr = (not rows and simple_prompt
+                   and obs.state == "start_prompt" and obs.interact_label == label and obs.prompt_count <= 1)
+            if (interact and selected == interact and interact in rows) or sole_row or ocr:
+                self._prompt_seq, self._nav_walk = nav.seq, None
+                self._write_status("starting_room", f"Pressing F ({label})", force=True)
+                self._press("f")
+                if label == "purchase":
+                    self._shop_prompts += 1
+                if label == "start battle":
+                    self._battle_intro_until = time.monotonic() + 3.25
+                time.sleep(.65)
+                return
+        else:
+            label = DOOR_KINDS.get(target.event_type, "room") + " door"
+
+        if self._nav_walk is None or self._nav_walk.target != target:
+            self._nav_walk = NavWalk(target)
+        walk = self._nav_walk
+        if nav.seq == walk.seq:
+            time.sleep(.08)
+            return
+        keys, duration = walk.burst(nav)
+        if walk.last_log is None or now - walk.last_log >= 4 or walk.stalls or walk.diagonal:
+            walk.last_log = now
+            ident = f"D {target.npc_id}" if isinstance(target, NavDoor) else f"N {target.instance_id}"
+            motion = "sidestep" if walk.diagonal else "stall" if walk.stalls else "walk"
+            logging.info("nav %s target=%s (%s) distance=%.0fcm keys=%s duration=%.2fs player=(%.0f,%.0f,%.0f)",
+                         motion, ident, label, walk.distance, "".join(keys), duration, *nav.player)
+        self._write_status("navigating", f"Approaching {label} ({walk.distance:.0f} cm)")
+
+        next_hud_check = time.monotonic() + .08
+
+        def continuing():
+            nonlocal next_hud_check
+            if not self._keep_going() or window.is_minimized(hwnd):
+                return False
+            if not self._bg_input and (not window.is_foreground(hwnd) or (not cursor and is_cursor_visible())):
+                return False
+            if self._bg_input and time.monotonic() >= next_hud_check:
+                if not self._hud_still_visible(hwnd, *rect[2:]):
+                    return False
+                next_hud_check = time.monotonic() + .08
+            fresh = read_nav()
+            return (fresh is not None and not fresh.loading and not fresh.in_battle and not fresh.in_fight_state
+                    and (fresh.step, fresh.event_id, fresh.status) == (nav.step, nav.event_id, nav.status)
+                    and fresh.row_interact_ids == nav.row_interact_ids
+                    and fresh.selected_interact_id == nav.selected_interact_id
+                    and (target in fresh.doors if isinstance(target, NavDoor) else target in fresh.npcs))
+
+        if not self.dry_run:
+            cursor = not self._bg_input and is_cursor_visible()
+            if continuing():
+                if self._bg_input:
+                    inputs.post_keys_hold(hwnd, keys, duration, keep_going=continuing)
+                else:
+                    inputs.keys_hold(keys, duration, keep_going=continuing)
+        time.sleep(.08)
+
     def _act_on_observation(self, obs: HilbertObservation, hwnd: int, rect: tuple[int, int, int, int]) -> str | None:
         """Execute one non-battle state action. Returns exit reason string if run finished."""
         now = time.monotonic()
@@ -848,7 +1281,8 @@ class HilbertRunner:
             self._reset_event_marker()
             if self._last_progress:
                 logging.info("progress %s -> %s: new room", self._last_progress, obs.progress)
-                self._shop_done, self._shop_prompts = False, 0
+                if self._nav is None:
+                    self._shop_done, self._shop_prompts = False, 0
                 self._reset_clerk()
                 self._check_shop_until = 0.
                 if self._approach_kind == "shop" and self.auto_shop:
@@ -863,16 +1297,32 @@ class HilbertRunner:
                 self._door_searches = 0
                 self._walk_from = None
             self._last_progress = obs.progress
-        if obs.state in ("card_select", "event") or (obs.state == "start_prompt" and obs.interact_label not in ("purchase", "restore hp")):
+        if self._nav is None and (obs.state in ("card_select", "event") or (
+                obs.state == "start_prompt" and obs.interact_label not in ("purchase", "restore hp"))):
             self._shop_done, self._shop_prompts = False, 0
 
-        if obs.state == "settlement":
+        if obs.state == "settlement" or self._exit_clicked_ns is not None:
             self._release_all()
-            self._write_status("complete", obs.detail, force=True)
-            logging.info("Hilbert results screen (%s, exit button=%s)", obs.detail, obs.confirm_pos)
-            if self.auto_checkout and obs.confirm_pos and not self.dry_run:
-                self._click_norm(rect, *obs.confirm_pos)  # "Exit" only; "Try Again" is never a target
-                time.sleep(1.0)
+            if obs.state == "settlement" and self.auto_checkout and not self.dry_run:
+                self._exit_frames = 0
+                if obs.confirm_pos:
+                    logging.info("settlement: clicking Exit at (%.2f, %.2f)", *obs.confirm_pos)
+                    started = time.time_ns()
+                    self._click_norm(rect, *obs.confirm_pos)  # Exit only
+                    if self._bg_input and self._exit_clicked_ns is None:
+                        self._exit_clicked_ns = started
+                    time.sleep(1.0)
+                elif self._bg_input or self._exit_clicked_ns is not None:
+                    time.sleep(.12)
+                    return None
+                if self._exit_clicked_ns is not None:
+                    return None
+            elif self._exit_clicked_ns is not None and obs.state != "exited":
+                self._exit_frames += 1
+                if self._exit_frames < 2:
+                    time.sleep(.12)
+                    return None
+            self._write_status("complete", "Hilbert's Hotel complete", force=True)
             _notify_toast(
                 "Silver Palace — Hilbert's Hotel",
                 f"Run complete! Rooms cleared: {self.rooms_cleared} · Parries: {self.parries} · Dodges: {self.dodges}.",
@@ -905,9 +1355,9 @@ class HilbertRunner:
             # The Chinese completion hint only appears once the animation has settled.
             ready = now - self._dismiss_since >= DISMISS_SETTLE_S or obs.reward_ready
             if ready and now - self._dismiss_clicked >= 1.5:
-                self._dismiss_clicked = now
                 logging.info("dismiss: click to close (%s)", obs.detail)
                 self._click_norm(rect, *(obs.click_pos or (0.50, 0.86)))
+                self._dismiss_clicked = now
             time.sleep(0.4)
             return None
 
@@ -966,15 +1416,24 @@ class HilbertRunner:
             time.sleep(random.uniform(.46, .60))
             return None
 
+        if obs.state == "loading":
+            self._write_status("waiting", obs.detail)
+            time.sleep(.12)
+            return None
+        if self._nav is not None:
+            self._nav_step(self._nav, obs, hwnd, rect)
+            return None
+
         if obs.state == "start_prompt":
             self._release_all()
             self._hourglass_steps = 0
+            if (obs.interact_label in ("incentives", "claim rewards") and not self._redeem_pending):
+                return None
             if obs.interact_label == "check out" and not self.auto_checkout:
                 self._write_status("waiting", "At Check Out: press F yourself (auto check-out is off)")
                 time.sleep(0.5)
                 return None
             if obs.interact_label == "purchase":
-                self._shop_prompts += 1
                 self._reset_clerk()
                 self._shop_sweep = 1
                 self._check_shop_until = max(self._check_shop_until, now + 15.)
@@ -982,14 +1441,18 @@ class HilbertRunner:
             self._write_status("starting_room", f"Pressing F ({obs.interact_label})", force=True)
             if obs.interact_label == "incentives" or (obs.final_room and obs.interact_label == "claim rewards"):
                 self._write_status("starting_room", "Opening the Check-In Incentives", force=True)
-            verify_purchase = (obs.interact_label == "purchase" and not self.no_game
-                               and not self.dry_run and not self._bg_input)
+            verify_purchase = obs.interact_label == "purchase" and not self.no_game and not self.dry_run
             selected = False
+
+            def purchase_frame():
+                if self._bg_input:
+                    w, h = rect[2:]
+                    return self._win_cap.capture_roi_bgr(hwnd, w, h, 0, 0, w, h)
+                return capture.capture_screen_bgr(*rect) if window.is_foreground(hwnd) else None
+
             if verify_purchase:
-                if not window.is_foreground(hwnd):
-                    return None
-                selected = self.vision.highlighted_purchase(capture.capture_screen_bgr(*rect))
-                if not window.is_foreground(hwnd) or (self.stop_file and self.stop_file.exists()):
+                selected = self.vision.highlighted_purchase(purchase_frame())
+                if (not self._bg_input and not window.is_foreground(hwnd)) or (self.stop_file and self.stop_file.exists()):
                     return None
             if obs.prompt_index and not selected:
                 # The stack selects its top row when it opens: wheel up to the top, then down to the wanted row.
@@ -998,9 +1461,8 @@ class HilbertRunner:
                 self._wheel(-obs.prompt_index)
                 if verify_purchase:
                     time.sleep(.12)
-                    fresh = capture.capture_screen_bgr(*rect) if window.is_foreground(hwnd) else None
-                    selected = self.vision.highlighted_purchase(fresh)
-            if verify_purchase and (not selected or not window.is_foreground(hwnd)
+                    selected = self.vision.highlighted_purchase(purchase_frame())
+            if verify_purchase and (not selected or (not self._bg_input and not window.is_foreground(hwnd))
                                     or (self.stop_file and self.stop_file.exists())):
                 logging.info("shop: purchase not highlighted%s, rechecking the clerk",
                              " after wheel" if obs.prompt_index else "")
@@ -1008,6 +1470,8 @@ class HilbertRunner:
                 return None
             logging.info("pressing F for %s", obs.interact_label)
             self._press("f")
+            if obs.interact_label == "purchase":
+                self._shop_prompts += 1
             if obs.interact_label == "start battle":
                 self._battle_intro_until = time.monotonic() + 3.25
             time.sleep(random.uniform(.75, .90) if obs.interact_label == "start battle" else random.uniform(.45, .58))
@@ -1023,7 +1487,7 @@ class HilbertRunner:
                 self._walk_burst(random.uniform(.35, .45), "w")
                 return None
             if self._redeem_pending and obs.final_room:  # Check Out is held back meanwhile (classify redeem=True)
-                if not self._redeem_search_since:
+                if self._redeem_search_since is None:
                     self._redeem_search_since = now
                     logging.info("last room: looking for the Check-In Incentives before Check Out")
                 elif obs.beacon is not None and obs.beacon.kind == "reward":
@@ -1336,6 +1800,14 @@ class HilbertRunner:
     def _redeem_step_on(self, obs: HilbertObservation, rect: tuple[int, int, int, int], now: float) -> None:
         """Check-In Incentives popup: Claim (2x), else Claim (1x) once 2x opened the Vitality top-up; Give Up when
         Vitality is off, used, short for both, or nothing is claimable. Never two claims in a run."""
+        if self._redeem_pending and not (obs.claim_1x_pos or obs.claim_2x_pos):
+            self._redeem_empty_ticks += 1
+        else:
+            self._redeem_empty_ticks = 0
+        if not obs.has_redeem_controls or 0 < self._redeem_empty_ticks < REDEEM_EMPTY_TICKS:
+            self._write_status("waiting", "Reading Check-In Incentives buttons")
+            time.sleep(.4)
+            return
         if not self._redeem_pending:
             self._write_status("menu", "Check-In Incentives: Give Up", force=True)
             if obs.give_up_pos:
@@ -1349,7 +1821,6 @@ class HilbertRunner:
             time.sleep(0.8)
             return
         if self._redeem_topup:  # the last Claim needed more Vitality than there is
-            self._redeem_topup = False
             step = "1x" if self._redeem_step == "2x" else ""
         elif self._redeem_step:  # clicked; no reward tip and no top-up yet
             if now - self._redeem_clicked_at < REDEEM_WAIT_S:
@@ -1365,13 +1836,36 @@ class HilbertRunner:
             logging.info("Check-In Incentives: nothing more to claim (%s)", obs.detail)
             self._redeem_step_on(obs, rect, now)  # Give Up
             return
+        # A stop during the click must persist claimAttempted, even if mouse-up is uncertain.
+        previous = self._redeem_step, self._redeem_clicks, self._redeem_clicked_at, self._redeem_topup
         self._redeem_clicks = self._redeem_clicks + 1 if step == self._redeem_step else 1
         self._redeem_step, self._redeem_clicked_at = step, now
+        self._redeem_topup = False
+        self._write_status("menu", f"Check-In Incentives: Claim ({step})", force=True)
+        try:
+            self._click_norm(rect, *pos, spending=True)
+        except (_RetryHover, ClickAborted):
+            self._redeem_step, self._redeem_clicks, self._redeem_clicked_at, self._redeem_topup = previous
+            self._write_status("menu", "Check-In Incentives: waiting to retry Claim", force=True)
+            raise
+        except OSError as exc:
+            logging.warning("Claim (%s) release uncertain, waiting for outcome: %s", step, exc)
         logging.info("Check-In Incentives: Claim (%s) at (%.2f, %.2f), click %d (%s)", step, *pos, self._redeem_clicks,
                      obs.detail)
-        self._write_status("menu", f"Check-In Incentives: Claim ({step})", force=True)
-        self._click_norm(rect, *pos)
         time.sleep(1.0)
+
+    @staticmethod
+    def _list_moved(before, after, down):
+        # Ignore hover/selection colour changes and minor OCR jitter. Look for
+        # a shared card displaced vertically, or a whole new set of rows.
+        if not before or not after:
+            return False
+        shifts = [a.ny - b.ny for a in before for b in after
+                  if abs(a.nx - b.nx) < .04 and a.price == b.price and a.name == b.name]
+        if shifts:
+            return (1 if down else -1) * float(np.median(shifts)) > .025
+        return not any(a.price == b.price and abs(a.nx - b.nx) < .04 and abs(a.ny - b.ny) < .025
+                       for a in before for b in after)
 
     def _shop_step(self, obs: HilbertObservation, rect: tuple[int, int, int, int]) -> bool:
         """One step of spending the vouchers, best quality first. An item takes two ticks: click its card, then click
@@ -1406,6 +1900,18 @@ class HilbertRunner:
         if bal is None and not why:
             time.sleep(0.4)
             return True
+        if not why and "scroll" in v:
+            target, before, retries = v.pop("scroll")
+            if self._list_moved(before, scan.cards, target):
+                v.update(view=target, scrolls=v["scrolls"] + 1)
+            elif retries < 2:
+                v["scroll"] = target, before, retries + 1
+                self._scroll(rect, -SHOP_SCROLL_NOTCHES if target else SHOP_SCROLL_NOTCHES)
+                time.sleep(.32)
+                return True
+            else:
+                logging.info("shop: list stationary after retries, using visible cards")
+                v["stationary"] = True
         card = None if why else pick_card(scan.cards, bal, v["skip"])
         if not why:
             if v["view"] is not None:
@@ -1413,8 +1919,12 @@ class HilbertRunner:
             best = {k: pick_card(cards, bal, v["skip"]) for k, cards in v["seen"].items()}
             unseen = [k for k in (1, 0) if k not in v["seen"]]  # the Mementos (and "Doubled Chips") are below the fold
             target = unseen[0] if unseen else max((0, 1), key=lambda k: (best[k].rank if best[k] else (), k == v["view"]))
-            if target != v["view"] and v["scrolls"] < SHOP_MAX_SCROLLS:
-                v.update(view=target, selected=None, scrolls=v["scrolls"] + 1)
+            if target != v["view"] and v["scrolls"] < SHOP_MAX_SCROLLS and not v.get("stationary"):
+                v["selected"] = None
+                if self._bg_input:
+                    v["scroll"] = target, scan.cards, 0
+                else:
+                    v.update(view=target, scrolls=v["scrolls"] + 1)
                 logging.info("shop: scrolling the list %s", "down" if target else "up")
                 self._write_status("shop", f"Looking through the shop ({bal} vouchers)", force=True)
                 self._scroll(rect, -SHOP_SCROLL_NOTCHES if target else SHOP_SCROLL_NOTCHES)
@@ -1431,9 +1941,16 @@ class HilbertRunner:
         if same and scan.buy_pos and scan.buy_enabled and scan.selected_price == card.price:
             logging.info("shop: Purchase %s (%s, %d of %d vouchers)", card.name, TIER_NAMES[card.tier], card.price, bal)
             self._write_status("shop", f"Buying {card.name} ({card.price})", force=True)
-            self._click_norm(rect, *scan.buy_pos)
+            v["pending"] = bal, card
+            try:
+                self._click_norm(rect, *scan.buy_pos, spending=True)
+            except (_RetryHover, ClickAborted):
+                v["pending"] = None
+                raise
+            except OSError as exc:
+                logging.warning("Purchase release uncertain, checking vouchers: %s", exc)
             # The list may rebuild after a buy, so the scroll position is unknown until the next scroll.
-            v.update(pending=(bal, card), selected=None, view=None, tries=0, scrolls=0)
+            v.update(selected=None, view=None, tries=0, scrolls=0, stationary=False)
             time.sleep(random.uniform(.40, .50))
             return True
         v["tries"] = v["tries"] + 1 if same else 1
@@ -1452,12 +1969,10 @@ class HilbertRunner:
         return True
 
     def _bg_step(self, obs: HilbertObservation, hwnd: int, rect: tuple[int, int, int, int]) -> str | None:
-        """One action while the game is unfocused, sent only to its window (PostMessageW). Pauses once
-        BG_STALL_TICKS actions in a row left the screen unchanged (UE may ignore some unfocused clicks); a tick that
-        sent nothing (the card settle wait) is no such action."""
+        """Back off after repeated ignored messages. Reclassify after every attempt."""
         scan = obs.shop
         if obs.state == "card_select":  # its OCR flickers between frames; the cards and Confirm do not
-            sig = (obs.state, obs.confirm_enabled, tuple((c.slot, c.tier, c.level) for c in obs.cards))
+            sig = (obs.state, obs.confirm_enabled, obs.confirm_visible, tuple((c.slot, c.tier, c.level) for c in obs.cards))
         else:
             sig = (obs.state, obs.ocr, scan and (scan.balance, scan.selected_price, scan.buy_enabled))
         if sig != self._bg_sig:
@@ -1466,16 +1981,29 @@ class HilbertRunner:
             self._bg_stalls += 1
         self._bg_sig = sig
         if self._bg_stalls >= BG_STALL_TICKS:
-            if self._bg_stalls == BG_STALL_TICKS:
-                logging.info("background %s: %d actions changed nothing - waiting for focus", obs.state, BG_STALL_TICKS)
-            self._write_status("paused", FOCUS_NEEDED, force=True)
-            time.sleep(0.5)
+            self._bg_acted, self._bg_stalls = False, 0
+            self._write_status("waiting", f"Retrying {obs.state} after unchanged screen", force=True)
+            time.sleep(1.)
             return None
         x, y, w, h = rect
         self._bg_input, self._bg_center = hwnd, (x + w // 2, y + h // 2)
         sends = self._bg_sends
+        card_tries = self._card_tries
         try:
             return self._act_on_observation(obs, hwnd, rect)
+        except (_RetryHover, ClickAborted) as exc:
+            # No click was delivered on mouse contention. Don't skip a card or
+            # exhaust a store visit just because the user is holding a button.
+            self._card_tries = card_tries
+            if isinstance(exc, ClickAborted) or str(exc) in ("mouse", "cancelled"):
+                sends = self._bg_sends
+                if obs.state == "shop" and self._shop_visit:
+                    self._shop_visit["ticks"] -= 1
+                    self._shop_visit["tries"] = max(0, self._shop_visit["tries"] - 1)
+            else:
+                self._bg_sends += 1
+            time.sleep(.12)
+            return self._stop_reason
         finally:
             self._bg_input = 0
             self._bg_acted = self._bg_sends != sends
@@ -1506,21 +2034,31 @@ class HilbertRunner:
                 return True
         return False
 
-    def _bg_tick(self, hwnd: int, rect: tuple[int, int, int, int], frame: np.ndarray) -> str | None:
+    def _bg_tick(self, hwnd: int, rect: tuple[int, int, int, int], frame: np.ndarray | None) -> str | None:
         """One tick while the game is unfocused but not minimised: the frame comes from PrintWindow and every input
         goes to the game window by PostMessageW (zero SendInput). GetCursorInfo then describes the user's app, so the
         frame alone tells menus from the world (menus first, then the in-world HUD check), except mid-battle, where
         the cheap world read keeps the fight going."""
+        if frame is None or not frame[::16, ::16].any():
+            self._release_all()
+            self._black_frames += 1
+            if self._black_frames >= 15:
+                self._write_status("paused", "Waiting for background capture")
+            time.sleep(.13)
+            return None
+        self._black_frames = 0
         self._capture_at = time.monotonic()
         self._thumb = _view_thumb(frame)
         fighting = self._in_battle
-        obs = self._door_lock(self._battle_hysteresis(self.vision.classify(
+        obs = self._observe(self.vision.classify(
             frame, cursor_visible=not fighting, prefer_safe_doors=self.avoid_elite,
-            shop_prompt=self._shop_prompt, door_search=bool(self._cleared), redeem=self._redeem_pending)))
+            shop_prompt=self._shop_prompt, door_search=bool(self._cleared), redeem=self._redeem_pending))
         if self.stop_file and self.stop_file.exists():
             return "stop-file"
         if VK_F10 in self.keys.poll():
             return "hotkey-f10"
+        if not self.no_game and (window.is_minimized(hwnd) or window.client_rect(hwnd) != rect):
+            return None
         if obs.state == "shop" and self._shop_changed(hwnd, rect, frame, True):
             return None
         self._note_state(obs, frame)
@@ -1529,15 +2067,22 @@ class HilbertRunner:
         if obs.state == "battle":  # also a battle that started while unfocused (19:03:29 waited 30 s for focus)
             self._write_status("fighting_bg", obs.detail)
             return None if self._run_battle_slice(hwnd, rect, duration_s=1.2) else "stopped-in-battle"
-        if obs.state in BG_MENU_STATES or self._bg_can_walk(obs):
+        if (self._nav is not None or self._exit_clicked_ns is not None or obs.state in BG_MENU_STATES
+                or obs.state == "entrance" or self._bg_can_walk(obs)):
+            self._nav_missing_since = None
+            if self._nav is not None and not obs.menu:
+                h, w = frame.shape[:2]
+                self._bg_hud = self._walk_hud(frame[:round(h * 224 / 720), :round(w * 224 / 1280)])
             return self._bg_step(obs, hwnd, rect)
         self._release_all()
-        world = obs.state in ("select_door", "approach_hourglass", "find_target") or (obs.state == "unknown" and not obs.menu)
-        msg = FOCUS_TURN if world else "Refocus Silver Palace to navigate"
-        if self.detail != msg:
-            logging.info("background %s: %s", obs.state, msg)
-        self._write_status("paused", msg)
-        time.sleep(1.0)  # OCR is not free while the user plays something else
+        now = time.monotonic()
+        if self._nav_missing_since is None:
+            self._nav_missing_since = now
+        if now - self._nav_missing_since >= NAV_GRACE_S and not obs.menu:
+            self._write_status("paused", FOCUS_TURN)
+        else:
+            self._write_status("waiting", "Waiting for room navigation")
+        time.sleep(.25)
         return None
 
     def _scroll(self, rect: tuple[int, int, int, int], notches: int) -> None:
@@ -1546,6 +2091,8 @@ class HilbertRunner:
         if self.dry_run:
             return
         if self._bg_input:
+            self._bg_sends += 1
+            inputs.post_activate(self._bg_input)
             inputs.post_mouse_move(self._bg_input, sx - x, sy - y)
             inputs.post_mouse_wheel(self._bg_input, notches, sx, sy)
         else:
@@ -1698,7 +2245,8 @@ class HilbertRunner:
 
                 if focus_pending:
                     focus_pending = False
-                    window.focus(hwnd)
+                    if window.is_foreground(hwnd):
+                        window.focus(hwnd)
                 if window.is_minimized(hwnd):
                     self._release_all()
                     self._write_status("paused", "Window minimized — keep open behind other apps")
@@ -1726,20 +2274,23 @@ class HilbertRunner:
                         and self.vision.approaching_door and not self.vision.leaving_shop else None)
                 fg = window.is_foreground(hwnd)
                 if not fg:
-                    frame = None
-                    if self.allow_background_combat:
-                        frame = self._win_cap.capture_roi_bgr(hwnd, rect[2], rect[3], 0, 0, rect[2], rect[3])
-                    if frame is None:
+                    if not self.allow_background_combat:
                         self._release_all()
                         self._write_status("paused", "Refocus Silver Palace to navigate")
                         time.sleep(0.3)
                         continue
-                    done = self._bg_tick(hwnd, rect, frame)
+                    frame = self._win_cap.capture_roi_bgr(hwnd, rect[2], rect[3], 0, 0, rect[2], rect[3])
+                    done = self._bg_tick(hwnd, rect, frame) or self._stop_reason
                     if done:
                         exit_reason = done
                         break
+                    steps += 1
+                    if self.max_steps and steps >= self.max_steps:
+                        exit_reason = "max-steps"
+                        break
                     continue
                 self._bg_sig, self._bg_stalls = None, 0
+                self._nav_missing_since, self._black_frames = None, 0
 
                 # Foreground full-frame capture & classification
                 frame = capture.capture_screen_bgr(*rect)
@@ -1750,12 +2301,12 @@ class HilbertRunner:
                 self._capture_at = time.monotonic()
                 self._thumb = _view_thumb(frame)
                 cursor_vis = is_cursor_visible()
-                obs = self._door_lock(self._battle_hysteresis(
+                obs = self._observe(
                     self.vision.classify(
                         frame, cursor_visible=cursor_vis, prefer_safe_doors=self.avoid_elite,
                         shop_prompt=self._shop_prompt, door_search=bool(self._cleared), redeem=self._redeem_pending,
                     )
-                ))
+                )
                 # OCR may take long enough for the user to stop the task or switch windows.
                 if self.stop_file and self.stop_file.exists():
                     exit_reason = "stop-file"
@@ -1769,7 +2320,7 @@ class HilbertRunner:
                 if obs.state == "shop" and self._shop_changed(hwnd, rect, frame):
                     continue
                 self._note_state(obs, frame)
-                if cursor_vis and not obs.menu and obs.state != "battle":  # no clicks mid-fight (19:04:46..52)
+                if self._nav is None and cursor_vis and not obs.menu and obs.state != "battle":
                     self._recapture_cursor(rect)
                 if VK_INSERT in pressed:
                     self._save_snap(f"manual_{obs.state}", frame, obs)
@@ -1781,7 +2332,7 @@ class HilbertRunner:
                         exit_reason = "stopped-in-battle"
                         break
                 else:
-                    done = self._act_on_observation(obs, hwnd, rect)
+                    done = self._act_on_observation(obs, hwnd, rect) or self._stop_reason
                     if done:
                         exit_reason = done
                         break
@@ -2220,7 +2771,8 @@ def run_self_test() -> None:
                 return HilbertObservation("shop", menu=True,
                                           shop=ShopScan(game["vouchers"], cards, sel.price if ok else None, buy_xy, ok))
 
-            def shop_click(rect, nx, ny) -> None:
+            def shop_click(rect, nx, ny, *, spending=False) -> None:
+                assert spending == ((nx, ny) == buy_xy)
                 if (nx, ny) == buy_xy:
                     sel = game["sel"]
                     assert sel and not sel.sold_out and sel.price <= game["vouchers"], f"Purchase while not for sale: {sel}"
@@ -2276,7 +2828,7 @@ def run_self_test() -> None:
         cgame = shop_run({0: cat, 1: cat}, 320)
         assert cgame["bought"] == ["Iron Core", "Raw Mercury"] and keys == ["esc"], f"Catalyst Shop: {cgame} {keys}"
         assert runner.vouchers == 14, f"Voucher status: {runner.vouchers}"
-        runner._click_norm = lambda rect, nx, ny: clicks.append((round(nx, 3), round(ny, 3)))
+        runner._click_norm = lambda rect, nx, ny, **kw: clicks.append((round(nx, 3), round(ny, 3)))
         keys.clear()
         # Card picks, keyboard first: the first frame waits for the cards to settle; then the best card's key (no click:
         # the OS cursor stays put); F once Confirm is lit; nothing at all while the screen closes (Confirm hidden).
@@ -2356,7 +2908,7 @@ def run_self_test() -> None:
         rr = HilbertRunner(no_game=True, dry_run=True, live_dir=live, spend_vitality=True)
         rc: list[tuple[float, float]] = []
         rk: list[str] = []
-        rr._click_norm, rr._press = (lambda rect, nx, ny: rc.append((round(nx, 3), round(ny, 3)))), rk.append
+        rr._click_norm, rr._press = (lambda rect, nx, ny, **kw: rc.append((round(nx, 3), round(ny, 3)))), rk.append
         rr._act_on_observation(rp1, 0, rect)  # no 2x button (rate 1): 1x
         assert rc == [at(rp1.claim_1x_pos)], f"Claim (1x) only: {rc}"
         rr._act_on_observation(rp1, 0, rect)  # the game is still working on it: no second click
@@ -2652,11 +3204,11 @@ def run_self_test() -> None:
         finally:
             inputs.move_rel = move_rel
 
-        # 9. Unfocused game: menus go only by PostMessageW to its window; zero SendInput; pause after 2 dead actions.
+        # 9. Unfocused game: hover clicks and keys to its own window, retry ignored actions.
         posts: list[tuple] = []
         saved = {n: getattr(inputs, n) for n in ("tap", "key_down", "key_up", "click", "scroll", "wheel", "move_rel",
                                                  "mouse_down", "mouse_up", "mouse_tap", "glide", "post_activate",
-                                                 "post_key_tap", "post_mouse_tap", "post_mouse_move", "post_mouse_wheel",
+                                                 "post_key_tap", "post_mouse_tap", "post_mouse_move", "post_mouse_wheel", "post_hover_click",
                                                  "post_key_down", "post_key_up", "post_mouse_down", "post_mouse_up")}
 
         def forbidden(*a, **k):
@@ -2665,6 +3217,7 @@ def run_self_test() -> None:
         try:
             for n in saved:
                 setattr(inputs, n, (lambda n: lambda *a, **k: posts.append((n, *a)))(n) if n.startswith("post_") else forbidden)
+            inputs.post_hover_click = lambda *a, **k: posts.append(("hover", *a, k["client_origin"])) or True
             bg = HilbertRunner(no_game=True, dry_run=False, live_dir=live)
             bg_rect = (100, 50, 1280, 720)
             gold3 = HilbertObservation("card_select", "Card selection", menu=True, ocr="select privilege cards",
@@ -2677,11 +3230,10 @@ def run_self_test() -> None:
                     and {p[1] for p in posts} == {4242}), f"Background card pick (key only): {posts}"
             # OCR flicker with the same cards is no new screen: a stall, one more try (key + card click)
             bg._bg_step(dataclasses.replace(gold3, ocr="select privilege cards | 1"), 4242, bg_rect)
-            assert ("post_mouse_tap", 4242, "left", *card3) in posts, f"Background card click: {posts}"
+            assert ("hover", 4242, *card3, (100, 50)) in posts, f"Background card click: {posts}"
             n_posts = len(posts)
-            bg._bg_step(gold3, 4242, bg_rect)  # still unchanged: pause, send nothing
-            st = json.loads((live / "status.json").read_text(encoding="utf-8"))
-            assert len(posts) == n_posts and st["phase"] == "paused" and st["detail"] == FOCUS_NEEDED, f"Stall: {st} {posts}"
+            bg._bg_step(gold3, 4242, bg_rect)
+            assert len(posts) > n_posts and bg.phase != "paused", f"Missing menu retry: {posts}"
             posts.clear()
             bg._bg_step(dataclasses.replace(gold3, confirm_enabled=True, confirm_visible=True), 4242, bg_rect)  # Confirm lit
             assert [p[2] for p in posts if p[0] == "post_key_tap"] == ["f"], f"Background Confirm: {posts}"
@@ -2692,13 +3244,13 @@ def run_self_test() -> None:
             bg._dismiss_since = time.monotonic() - 5.0  # the tip has settled
             bg._bg_step(HilbertObservation("dismiss", "Reward tip", menu=True, ocr="click anywhere to close",
                                            click_pos=(0.50, 0.86)), 4242, bg_rect)
-            assert ("post_mouse_move", 4242, 640, 619) in posts and ("post_mouse_tap", 4242, "left", 640, 619) in posts, \
+            assert ("hover", 4242, 640, 619, (100, 50)) in posts, \
                 f"Background click (client coordinates): {posts}"
             bg._win_cap.close()
 
             # Real frames read unfocused (PrintWindow stand-ins): GetCursorInfo would describe the user's app, so it
             # must not be read. A battle starts from outside a battle (19:03:29 waited 30 s for focus), F works on a
-            # start prompt, W only at a lined-up door; anything else pauses with the focus message, sending nothing.
+            # start prompt, W at a lined-up door without nav, grace period at an off-axis door.
             def no_cursor() -> bool:
                 raise AssertionError("GetCursorInfo read while the game is unfocused")
 
@@ -2730,8 +3282,8 @@ def run_self_test() -> None:
                 bg_seen.append("battle")
                 if (img := real_img("door_combat.jpg")) is not None:  # door at x 0.045: turning needs focus
                     seen, b = bg_tick(img)
-                    assert seen == ["select_door"] and posts == [] and b.detail == FOCUS_TURN, f"Background door: {seen} {posts}"
-                    bg_seen.append("door far left: paused")
+                    assert seen == ["select_door"] and posts == [] and b.phase == "waiting", f"Background door: {seen} {posts}"
+                    bg_seen.append("door far left: waiting for nav")
                 b = HilbertRunner(no_game=True, dry_run=False, live_dir=live)
                 posts.clear()
                 b._bg_step(HilbertObservation("start_prompt", "Interact: start battle", interact_label="start battle",
@@ -2766,7 +3318,7 @@ def run_self_test() -> None:
         f"F-prompt stack (Purchase row 2 -> wheel up 2, down 1); rest/last room NPC prompts; event option column; "
         f"reward cards gold slot 3 / Lv. 3 slot 2 / tie key 1; Catalyst Shop scan + buys {cgame['bought']}; "
         f"Doubled Chips first {dgame['bought']}; Progress 9/12 -> 10/12 re-arms the shop; "
-        f"background menus by PostMessageW only, paused after {BG_STALL_TICKS} dead actions; "
+        f"background menus by PostMessageW only, automatic retries; "
         f"19:00/23:00 runs: {', '.join(regress) or 'no real frames'}; door lock; stepped turns, scan, blocked walk, "
         f"fixed-rate steers, dead-turn recapture; card key -> F when lit -> closing hold -> new set; dead-centre door "
         f"tolerance, close-door momentum, back-off-then-strafe at doors; last room: bonus door ignored, Check-In "
@@ -2784,15 +3336,21 @@ def main() -> None:
     ap.add_argument("--max-steps", type=int, default=0, help="Stop after N ticks (0 = unlimited)")
     ap.add_argument("--allow-elite", action="store_true", help="Allow Elite Battle doors ahead of Event/Shop")
     ap.add_argument("--no-checkout", action="store_true", help="Stop on Check Out screen without clicking Check Out")
-    ap.add_argument("--no-background", action="store_true", help="Do not keep fighting when unfocused")
+    ap.add_argument("--auto-checkout", dest="no_checkout", action="store_false", help="Check Out automatically (default)")
+    ap.add_argument("--no-background", action="store_true", help="Pause when unfocused")
     ap.add_argument("--skip-shop", action="store_true", help="Leave shops without buying (default: spend the vouchers)")
+    ap.add_argument("--auto-shop", dest="skip_shop", action="store_false", help="Spend Hospitality Vouchers (default)")
     ap.add_argument("--spend-vitality", action="store_true",
                     help="Last room: claim the Check-In Incentives with Vitality (2x if enough, else 1x; never top-up items)")
     ap.add_argument("--resume-current", action="store_true", help="Continue the same stay after Stop or F10")
     ap.add_argument("--stop-file", type=Path, default=None, help="Exit cleanly when this file appears")
+    ap.add_argument("--nav-file", type=Path)
+    ap.add_argument("--status-file", type=Path)
     ap.add_argument("--log-file", type=Path, default=LIVE_DIR / "hilbert.log")
     ap.add_argument("--self-test", action="store_true", help="Run offline door + OCR + real-battle verification")
     args = ap.parse_args()
+    global NAV_EXPORT
+    NAV_EXPORT = args.nav_file
 
     if args.self_test:
         run_self_test()
@@ -2819,6 +3377,8 @@ def main() -> None:
         stop_file=args.stop_file,
         live_dir=args.log_file.parent,
     )
+    if args.status_file:
+        runner.status_file = args.status_file
     if args.resume_current and not runner.resume_current():
         logging.error("No valid stopped stay to resume")
         raise SystemExit(1)

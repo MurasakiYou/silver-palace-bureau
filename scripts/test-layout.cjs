@@ -38,13 +38,23 @@ app.whenReady().then(async () => {
           if ($("routineOffer").length !== 19 || !$("routineCost").textContent) problems.push("offers");
         }
         if (activeView === "compendium") {
+          kitPins = [];
           for (let i = 0; i < 20; i++) {
             $("kitIndex").selectedIndex = i;
             $("kitLevel").selectedIndex = 19;
             renderKit();
+            if (i < 4) $("kitPin").click();
+            if (i === 4 && !$("kitPin").disabled) problems.push("team limit");
             if (!$("kitTip").textContent || !$("kitValues").children.length) problems.push(i);
             check();
           }
+        }
+        if (activeView === "compendium") {
+          $("kitTeam").firstChild.click();
+          if ($("kitIndex").selectedIndex !== 0) problems.push("team jump");
+          $("kitPin").click();
+          if ($("kitTeam").children.length !== 3) problems.push("unpin");
+          localStorage.removeItem("kitPins");
         }
         if (LANG === "zh") {
           for (const el of document.querySelectorAll(".view.active .routine-fields option, .view.active .routine-fields label span, .view.active .routine-fields p, .view.active .routine-fields button, .view.active #kitValues dd, .view.active #kitValues dt"))

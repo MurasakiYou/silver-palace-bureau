@@ -89,9 +89,9 @@ DISMISS_TITLES = ("mementos obtained", "catalysts obtained", "privilege cards ob
 # "Claim (1×)", "Claim (2×)" left to right. Claim without enough Vitality opens the Vitality top-up
 # (c_UMG_StaminaExchangeUI_Redeem_Popup: "Replenish {0}", "Exchanges: N", Confirm / Cancel), which spends items: never
 # confirmed, only closed.
-REDEEM_KEYWORDS = ("use vitality", "give up", "claim (", "weekly free rewards")
 STAMINA_KEYWORDS = ("replenish", "restore vitality", "insufficient vitality", "exchange vitality", "top up", "exchanges:")
-CLAIM_RE = re.compile(r"claim\W*(\d)?")
+# The adjacent Vitality cost can be part of the same OCR box.
+CLAIM_RE = re.compile(r"claim\s*\(?\s*([12])\s*[x×]?\s*\)?(?:\s*[x×]\s*(?:60|120))?$")
 FREE_RE = re.compile(r"weekly free rewards remaining\D{0,3}(\d+)")
 EVENT_KEYWORDS = ("event complete", "event ended", "decision", "random event", "the deal", "random rewards")
 # Never click these, whatever screen we think we are on.
@@ -169,6 +169,22 @@ class OcrBox:
     y0: float
     x1: float
     y1: float
+
+
+def _redeem_buttons(boxes: list[OcrBox], chinese: bool):
+    """Read each multiplier independently, without inferring it from button order."""
+    claims: dict[int, list[tuple[float, float]]] = {}
+    give_up = []
+    for b in boxes:
+        if b.cy < .48 or (chinese and b.score < .80):
+            continue
+        label = _norm(b.text).strip(" .")
+        if match := CLAIM_RE.fullmatch(label):
+            claims.setdefault(int(match[1]), []).append((b.cx, b.cy))
+        elif label.replace(" ", "") == "giveup":
+            give_up.append((b.cx, b.cy))
+    return ({n: hits[0] for n, hits in claims.items() if len(hits) == 1},
+            give_up[0] if len(give_up) == 1 else None)
 
 
 def is_clerk_label(b: OcrBox) -> bool:
@@ -275,6 +291,10 @@ class HilbertObservation:
     give_up_pos: tuple[float, float] | None = None   # Check-In Incentives popup buttons
     claim_1x_pos: tuple[float, float] | None = None
     claim_2x_pos: tuple[float, float] | None = None
+
+    @property
+    def has_redeem_controls(self) -> bool:
+        return bool(self.give_up_pos or self.claim_1x_pos or self.claim_2x_pos)
 
 
 def _crop_icon(rgba: np.ndarray, alpha_thresh: int = 100) -> tuple[np.ndarray, np.ndarray]:
@@ -579,7 +599,8 @@ class HilbertVision:
                 self._door_bank.append((kind, sz, tg, tb))
 
     def ocr_region(
-        self, frame_bgr: np.ndarray, rx0: float, ry0: float, rx1: float, ry1: float, max_w: int = 960
+        self, frame_bgr: np.ndarray, rx0: float, ry0: float, rx1: float, ry1: float, max_w: int = 960,
+        *, invert: bool = False,
     ) -> list[OcrBox]:
         ocr = self._get_ocr()
         if ocr is None:
@@ -596,6 +617,9 @@ class HilbertVision:
             crop = cv2.resize(
                 crop, (max_w, max(12, int(round(crop.shape[0] * scale)))), interpolation=cv2.INTER_AREA
             )
+        if invert:
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            crop = cv2.cvtColor(cv2.bitwise_not(gray), cv2.COLOR_GRAY2BGR)
         res = ocr(crop)
         if not res or not getattr(res, "txts", None):
             return []
@@ -1055,10 +1079,11 @@ class HilbertVision:
             # The cursor also shows in the world after focus comes back to the game: the room objective decides.
             # Its own crop, as the whole frame gets too small for that line (real close-up frame). "shop" too: the
             # clerk's "Purchase" prompt is a shop keyword.
-            if obs.wait_for_read:
+            may_be_world = obs.state in ("unknown", "event", "shop", "entrance") or (
+                obs.state == "redeem_popup" and not obs.has_redeem_controls)
+            if obs.wait_for_read or not may_be_world:
                 return obs
-            if (obs.state not in ("unknown", "event", "shop", "entrance")
-                    or not is_inworld_hud(self.ocr_region(frame_bgr, 0.0, 0.10, 0.32, 0.40))):
+            if not is_inworld_hud(self.ocr_region(frame_bgr, 0.0, 0.10, 0.32, 0.40)):
                 return obs
             world = self._classify_world(frame_bgr, prefer_safe_doors, shop_prompt, door_search, redeem)
             world.detail += " [cursor shown in world]"
@@ -1085,6 +1110,13 @@ class HilbertVision:
         def obs(state: str, detail: str, **kw) -> HilbertObservation:
             return HilbertObservation(state, detail, menu=True, ocr=joined[:160], boxes=boxes, **kw)
 
+        # The translucent in-room pause overlay also shows Progress and floating chest/shop labels.
+        save = "save progress" in texts
+        exit_or_unstuck = "exit battle" in texts or "unstuck" in texts
+        if ((save and exit_or_unstuck)
+                or ("paused" in texts and "continue" in texts and (save or exit_or_unstuck))):
+            return obs("pause_menu", "Pause menu (closing)")
+
         chinese = any(zh.has_han(b.text) for b in boxes)
         cn_text = " ".join(zh.compact(b.text) for b in boxes)
         if chinese and re.search(r"精力补充|补充精力|精力不足|兑换次数|兑换精力|恢复精力", cn_text.replace(" ", "")):
@@ -1099,35 +1131,33 @@ class HilbertVision:
             return obs("tally_confirm", "Cancelling early check-out")
         if chinese and ("leave for now" in texts or "end and tally" in texts):
             return obs("pause_menu", "Closing the pause menu")
-        if chinese and "住宿激励" in cn_text and any(
-                t in ("claim (1x)", "claim (2x)", "give up") for t in texts):
-            # Never guess a multiplier from ordering, or mistake the generic Confirm for a claim.
-            def cn_button(key):
-                matches = [(b.cx, b.cy) for b, t in zip(boxes, texts)
-                           if t == key and b.cy >= .48 and b.score >= .80]
-                return matches[0] if len(matches) == 1 else None
-            one, two = cn_button("claim (1x)"), cn_button("claim (2x)")
-            if not (one or two):
-                return obs("unknown", "Reading reward options", wait_for_read=True)
-            return obs("redeem_popup", "Check-In Incentives", give_up_pos=cn_button("give up"),
-                       claim_1x_pos=one, claim_2x_pos=two)
-
-        if chinese and ("单倍领取" in cn_text or "双倍领取" in cn_text or "消耗精力获得住宿激励" in cn_text):
-            return obs("unknown", "Reading Check-In Incentives", wait_for_read=True)
-
         # The Vitality top-up spends items: recognised first, so it is only ever closed.
         if any(k in joined for k in STAMINA_KEYWORDS) and not has(EVENT_KEYWORDS) and not any(t in SHOP_TITLES for t in texts):
             return obs("stamina_topup", "Vitality top-up (closing, never confirmed)")
-        if "住宿激励" not in cn_text and "incentives" in joined and has(REDEEM_KEYWORDS) and not has(("finish & check out", "extend stay")):
-            claims: dict[int, tuple[float, float]] = {}
-            cl = sorted((b for b, t in zip(boxes, texts) if t.startswith("claim")), key=lambda b: b.cx)
-            for i, b in enumerate(cl):  # left to right: 1x, 2x; the multiplier when OCR read it
-                m = CLAIM_RE.match(_norm(b.text))
-                claims.setdefault(int(m.group(1)) if m and m.group(1) in ("1", "2") else i + 1, (b.cx, b.cy))
-            give_up = next(((b.cx, b.cy) for b, t in zip(boxes, texts) if t.replace(" ", "") == "giveup"), None)
-            free = FREE_RE.search(joined)
-            return obs("redeem_popup", f"Check-In Incentives (claims {sorted(claims)}, free {free.group(1) if free else '?'})",
-                       give_up_pos=give_up, claim_1x_pos=claims.get(1), claim_2x_pos=claims.get(2))
+        # The chest nameplate, "Use Vitality" objective and "Claim Rewards" F prompt can all be visible in 3D.
+        cn_reward = "住宿激励" in cn_text
+        if ((cn_reward or "incentives" in joined) and not has(("finish & check out", "extend stay"))
+                and not is_inworld_hud(boxes)):
+            claims, give_up = _redeem_buttons(boxes, cn_reward)
+            if claims or give_up or has(("weekly free rewards", "use vitality to obtain check-in incentives")):
+                if len(claims) < 2:
+                    # The overview can lose the dark serif text on the light gold buttons.
+                    y0, y1 = (give_up[1] - .08, give_up[1] + .08) if give_up else (.60, .82)
+                    for invert in (False, True):
+                        row = self.ocr_region(frame_bgr, .18, y0, .86, y1, max_w=1600, invert=invert)
+                        extra, cancel = _redeem_buttons(row, cn_reward)
+                        boxes.extend(row)
+                        give_up = give_up or cancel
+                        claims = extra | claims
+                        if claims:
+                            break
+                if cn_reward and not (claims or give_up):
+                    return obs("unknown", "Reading reward options", wait_for_read=True)
+                free = FREE_RE.search(joined)
+                return obs("redeem_popup", f"Check-In Incentives (claims {sorted(claims)}, free {free.group(1) if free else '?'})",
+                           give_up_pos=give_up, claim_1x_pos=claims.get(1), claim_2x_pos=claims.get(2))
+        if chinese and ("单倍领取" in cn_text or "双倍领取" in cn_text or "消耗精力获得住宿激励" in cn_text):
+            return obs("unknown", "Reading Check-In Incentives", wait_for_read=True)
         cues = sum(c in joined for c in SETTLE_CUES)
         settle = (any(t in SETTLE_TITLES for t in texts) and cues >= 1) or cues >= 3
         tip_title = any(t in DISMISS_TITLES for b, t in zip(boxes, texts) if b.cy < 0.15)

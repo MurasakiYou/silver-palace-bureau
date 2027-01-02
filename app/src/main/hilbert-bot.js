@@ -16,7 +16,8 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
   const watchFile = path.join(dir, "watch-now");
   const logFile = path.join(dir, "hilbert.log");
 
-  const running = require("./bot-running")(dir);
+  const botRunning = require("./bot-running");
+  const running = botRunning(dir);
   // From the click until the launcher answers (UAC prompt, then pid.txt): Combat Assist must not restart meanwhile.
   let starting = false;
 
@@ -47,8 +48,8 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
         fs.rmSync(watchFile, { force: true });
       }
       return state();
-    } catch {
-      return { ...state(), error: "Could not change navigation logging." };
+    } catch (e) {
+      return { ...state(), error: `Could not change navigation logging: ${e.message}` };
     }
   }
 
@@ -93,15 +94,19 @@ module.exports = function hilbertBot(botDir, stateDir, log = () => {}, elevate =
     fs.mkdirSync(dir, { recursive: true });
     fs.rmSync(stopFile, { force: true });
     const args = ["hilbert", "--stop-file", stopFile, "--log-file", logFile];
+    if (opts.gameDir) args.push("--nav-file", path.join(opts.gameDir, "SilverPalace", "Saved", "LocalCache", "BureauHilbertNav.txt"));
     if (opts.resumeCurrent === true) args.push("--resume-current");
     if (opts.avoidElite === false) args.push("--allow-elite");
     if (opts.autoCheckout === false) args.push("--no-checkout");
     if (opts.autoShop === false) args.push("--skip-shop");
     if (opts.spendVitality === true) args.push("--spend-vitality");
     starting = true;
-    return elevate(exe, args, (m) => log(`hilbert runner ${m}`)).then((pid) => {
+    let failure;
+    return elevate(exe, args, (m) => log(`hilbert runner ${m}`), (err, stderr) => {
+      failure = botRunning.startError("Hilbert's Hotel", err, stderr);
+    }).then((pid) => {
       starting = false;
-      if (!pid) return { ...state(), error: "Could not start Hilbert's Hotel (Windows permission prompt declined?)" };
+      if (!pid) return { ...state(), error: failure || "Could not start Hilbert's Hotel (Windows permission prompt declined?)" };
       fs.writeFileSync(pidFile, String(pid));
       log(`hilbert runner started (pid=${pid}, spendVitality=${opts.spendVitality === true})`);
       return state();

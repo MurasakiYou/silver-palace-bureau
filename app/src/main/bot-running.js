@@ -26,7 +26,14 @@ if (process.platform === "win32") {
   try { started = windowsStartTime(); } catch { /* Native bindings unavailable. */ }
 }
 
-module.exports = function botRunning(dir) {
+function startError(label, err, stderr) {
+  const raw = String(stderr || "").replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n/).map(s => s.trim()).find(Boolean)
+    || (err && err.killed ? "launcher timed out" : err && err.message) || "no process ID returned";
+  const detail = /canceled by the user|user canceled|elevation/i.test(raw) ? "elevation refused" : raw.slice(0, 160);
+  return `Could not start ${label}: ${detail}`;
+}
+
+module.exports = Object.assign(function botRunning(dir) {
   const file = path.join(dir, "pid.txt");
   return () => {
     try {
@@ -37,4 +44,4 @@ module.exports = function botRunning(dir) {
       return created == null || created <= fs.statSync(file).mtimeMs + 20;
     } catch { return false; }
   };
-};
+}, { startError });

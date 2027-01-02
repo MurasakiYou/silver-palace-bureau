@@ -76,7 +76,8 @@ class Screen:
         t, f = self.words, self.find
         if "journallevelincreased" in t:
             return "wait"
-        if f("Items obtained"):
+        if f("Items obtained") or (f("Obtained", 500, 0, 1100, 380) and
+                any(f(t, 0, 520, W, H) for t in ("View Item Details B Back", "B Back", "Back"))):
             return "obtained"
         if (f("Confirm") or f("Cancel") or f("Purchase") or
                 any(re.fullmatch(r"(?:confirm|cancel|purchase|speedup|abandon|price|cost)\d*", word)

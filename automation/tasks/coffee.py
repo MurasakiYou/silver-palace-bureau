@@ -186,10 +186,29 @@ def froth_read(img):
 
 # ---------------------------------------------------------------- frame sources
 class Screen:
-    """Game client area, scaled to 2560x1440."""
+    """Pin the capture and input mode to one client rect for each dispatch."""
 
     def __init__(self, hwnd):
         self.hwnd = hwnd
+        self.roi = capture.WindowRoiCapture()
+        self.rect = None
+        self.bg = False
+
+    def begin(self):
+        if self.hwnd is None:  # --dry-run --no-game
+            self.rect = (0, 0, W, H)
+            return
+        self.bg = not window.is_foreground(self.hwnd)
+        self.rect = window.client_rect(self.hwnd)
+        w, h = self.rect[2:]
+        if min(w, h) <= 0 or abs(w/h - W/H) > .01:
+            raise Yield("restore a 16:9 game window")
+
+    def unchanged(self):
+        return self.hwnd is None or (
+            window.is_valid(self.hwnd) and not window.is_minimized(self.hwnd)
+            and window.is_foreground(self.hwnd) != self.bg
+            and window.client_rect(self.hwnd) == self.rect)
 
     def panel(self):
         """Only update the header and tile area. Preserve absolute coordinates for both matchers."""
@@ -199,13 +218,28 @@ class Screen:
         return self._panel
 
     def grab(self, box=(0, 0, W, H)):
-        left, top, w, h = window.client_rect(self.hwnd)
-        if h<1 or abs(w/h-16/9)>.01:
-            raise SystemExit("stopped: need 16:9")
-        s = h / H
+        if self.rect is None:
+            self.begin()
         x0, y0, x1, y1 = box
-        img = capture.capture_screen_bgr(left + round(x0 * s), top + round(y0 * s),
-                                         round((x1 - x0) * s), round((y1 - y0) * s))
+        if self.hwnd is None:
+            frame = np.zeros((H, W, 3), dtype=np.uint8)
+            x, y, x2, y2 = NAV_AT["prompt_coffee"][1]
+            frame[y:y2, x:x2] = T["prompt_coffee"]
+            return frame[y0:y1, x0:x1]
+        if not self.unchanged():
+            raise Yield
+        left, top, w, h = self.rect
+        s = h / H
+        x, y = round(x0 * s), round(y0 * s)
+        rw, rh = round((x1 - x0) * s), round((y1 - y0) * s)
+        if self.bg:
+            img = self.roi.capture_roi_bgr(self.hwnd, w, h, x, y, rw, rh)
+            if img is None or not img[::16, ::16].any():
+                raise CapturePaused(img is None)
+        else:
+            img = capture.capture_screen_bgr(left + x, top + y, rw, rh)
+        if not self.unchanged():
+            raise Yield
         if img is None:
             raise RuntimeError("screen capture failed")
         return img if s == 1 else cv2.resize(img, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
@@ -213,7 +247,14 @@ class Screen:
 
 # ---------------------------------------------------------------- live bot
 class Yield(Exception):
-    """The user moved the mouse or left the game: stop acting until they are idle again."""
+    """Reacquire the scene after user activity or a change of window state."""
+
+
+class CapturePaused(Exception):
+    """Abort even a nested tile or meter read, releasing held keys immediately."""
+
+    def __init__(self, unavailable):
+        self.unavailable = unavailable
 
 
 IDLE_S = 0.35
@@ -257,15 +298,6 @@ def cursor():
     p = wintypes.POINT()
     inputs.user32.GetCursorPos(ctypes.byref(p))
     return p.x, p.y
-
-
-def input_idle_seconds():
-    """Seconds since the last keyboard/mouse input of any kind (only meaningful before we inject any)."""
-    class LASTINPUTINFO(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
-    li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO))
-    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li))
-    return (ctypes.windll.kernel32.GetTickCount() - li.dwTime) / 1000
 
 
 FT_BOX, CHEST_BOX = (1900, 40, 2560, 125), (1180, 770, 1380, 830)  # "213/300" top right, "8/8" chests
@@ -396,7 +428,8 @@ class Bot:
         self.last_known = self.last_esc = float("-inf")
         self.escapes = 0
         self.first_action = True
-        self.arrived, self.steps_walked, self.marker_side = 0.0, 0, 1
+        self.arrived, self.steps_walked = 0.0, 0
+        self.backed_up = False
         self.route_seen, self.unknown_snaps, self.last_unknown_snap = {}, 0, 0.0
         self.last_menu = -10.0
         self.next_scan = 0.0
@@ -405,24 +438,47 @@ class Bot:
         self.route_cooldown = self.repeat_after = 0.0
         self.previous_page = None
         self.mouse = MouseYield(cursor())
-        self.paused = False
+        self.pause_reason = None
+        self.clip_failures = 0
+        self.black_ticks = 0
+        self.capture_since = None
+        self.last_tile, self.tile_retry_at = None, 0.0
 
     def user_busy(self):
         return self.mouse.busy(cursor(), window.is_foreground(self.ctx.hwnd), inputs.user32)
 
-    def guard(self):
+    def playable(self):
         if self.stop_file and Path(self.stop_file).exists():
             raise SystemExit("stopped: stop file")  # mid-drink too; tamp/froth release Space in their finally
-        if not self.ctx.dry_run and self.user_busy():
+        return self.src.unchanged() and (self.src.bg or self.ctx.dry_run or not self.user_busy())
+
+    def guard(self):
+        if not self.playable():
             raise Yield
 
     def key(self, down):
         if self.ctx.dry_run:
             log.info("[dry] space %s", "down" if down else "up")
             return
+        # Target both halves even in front. Alt-Tab during a global key-down
+        # would otherwise leave the physical keyboard state down in the next app.
         if down:
             self.guard()
-        (inputs.key_down if down else inputs.key_up)("space")
+            if self.src.bg:
+                inputs.post_activate(self.src.hwnd)
+            inputs.post_key_down(self.src.hwnd, "space")
+        else:
+            inputs.post_key_up(self.src.hwnd, "space")
+
+    def close(self):
+        self.src.roi.close()
+        if not self.ctx.dry_run and window.is_valid(self.src.hwnd):
+            # Focus can change between the last frame and exit.
+            for key in ("space", "w", "a", "s", "d"):
+                try:
+                    inputs.post_key_up(self.src.hwnd, key)
+                except OSError:
+                    log.warning("Could not release %s", key)
 
     def think(self, lo, hi):
         """Human pause, scaled by --pace (0 = none)."""
@@ -433,39 +489,104 @@ class Bot:
             time.sleep(random.uniform(lo, hi) * self.pace)
 
     def tap(self):
-        self.think(0.04, 0.12)
-        self.guard()
-        self.ctx.tap(NEXT_SPACE)
+        self.press(NEXT_SPACE)
 
-    def click(self, x, y, jitter=18, *, tile=False):
+    def click(self, x, y, jitter=18, *, tile=False, require_release=False):
+        """Return release certainty. ClickAborted always means no down was sent."""
         self.think(0.02, 0.08)
         self.guard()
         x, y = x + random.uniform(-jitter, jitter), y + random.uniform(-jitter, jitter)  # never the same pixel twice
-        self.ctx.click(x / (W - 1), y / (H - 1), restore_cursor=False, glide_to=self.pace >= 1 if tile else self.pace > 0)  # tiles: glide only at a human pace
-        self.mouse.reset(cursor())  # ignore our own glide
+        if self.ctx.dry_run:
+            self.ctx.click(x / (W - 1), y / (H - 1))
+            return True
+        left, top, w, h = self.src.rect
+        cx, cy = round(x*w/W), round(y*h/H)
+        timing = {}
+        if not self.src.bg:
+            # Keep the foreground glide, but avoid a global button-down after Alt-Tab.
+            glide = self.pace >= 1 if tile else self.pace > 0
+            if glide:
+                inputs.glide(left + cx, top + cy)
+                self.mouse.reset(cursor())
+                self.guard()
+            timing = dict(hover_s=random.uniform(.02, .05), hold_s=random.uniform(.04, .09))
+        try:
+            certain = inputs.post_hover_click(
+                self.src.hwnd, cx, cy, client_origin=(left, top), wait_buttons_s=.12,
+                keep_going=self.playable, raise_on_uncertain=require_release, **timing)
+        except OSError as error:
+            if require_release:
+                raise SystemExit(f"stopped: check the click result ({error})") from error
+            certain = False
+            reason = "release"
+        else:
+            reason = None if certain else inputs.last_hover_abort()
+        finally:
+            if not self.src.bg:
+                self.mouse.reset(cursor())
+        if not certain and reason != "release":
+            if reason == "clip":
+                self.clip_failures += 1
+                if self.clip_failures == 3:
+                    log.info("Paused: cannot position cursor for Coffeehouse, retrying")
+            raise inputs.ClickAborted("Coffeehouse click interrupted")
+        if self.clip_failures >= 3:
+            log.info("resumed")
+        self.clip_failures = 0
+        return certain
 
     def snap(self, tag):
+        if self.src.hwnd is None:
+            return
         cv2.imwrite(str(LOG_DIR / f"{time.strftime('%H%M%S')}_{tag}.jpg"),
                     cv2.resize(self.src.grab(), (1280, 720)), [cv2.IMWRITE_JPEG_QUALITY, 70])
 
     def step(self, ctx):
         self.ctx = ctx  # runner's ctx carries the live hwnd for clicks
-        if not ctx.dry_run and self.user_busy():
-            if not self.paused:
-                log.info("Paused: let go of the mouse for %g seconds with the game in front", IDLE_S)
-            self.paused = True
-            return
-        if self.paused:
-            log.info("resumed")
-            self.paused = False
+        if ctx.hwnd != self.src.hwnd:
+            raise SystemExit("stopped: game window changed")
         try:
+            self.src.begin()
+            self.guard()
+            if self.pause_reason:
+                log.info("resumed")
+                self.pause_reason = None
             self.act()
-        except Yield:
-            log.info("yielded to you mid-action")
+        except CapturePaused as exc:
+            if self.capture_since is None:
+                self.capture_since = time.monotonic()
+            self.black_ticks += 1
+            if exc.unavailable:
+                self.black_ticks = max(15, self.black_ticks)
+            if self.black_ticks == 15:
+                log.info("Paused: background capture unavailable")
+        except inputs.ClickAborted:
+            # No mouse-down. Re-read the whole page before attempting any action.
+            return
+        except Yield as exc:
+            reason = str(exc) or "mouse activity or game window changed"
+            if self.pause_reason != reason:
+                log.info("Paused: %s", reason)
+            self.pause_reason = reason
 
     def act(self):
         f = self.src.grab()
         now = time.monotonic()
+        if self.capture_since is not None:
+            # A fade aborts local polling loops. Freeze the deadlines shared across dispatches too.
+            delay = now - self.capture_since
+            if self.arrived:
+                self.arrived += delay
+            self.last_known += delay
+            self.last_esc += delay
+            self.claim_at += delay
+            self.route_cooldown += delay
+            self.repeat_after += delay
+            self.retry_until += delay
+            self.last_menu += delay
+            if self.black_ticks >= 15:
+                log.info("resumed")
+            self.capture_since, self.black_ticks = None, 0
         if self.dispatch(f, now):
             self.last_known, self.escapes = now, 0
             return
@@ -508,8 +629,8 @@ class Bot:
             self.after_claim(f)
         elif seen(f, "complete"):
             self.in_run = False
-            self.click(1280, 1100)  # "press anywhere to continue"
-            self.wait_for("claim", 1.5)
+            if self.click(1280, 1100):  # "press anywhere to continue"
+                self.wait_for("claim", 1.5)
         elif seen(f, "start_peak") or seen(f, "start"):
             self.menu(f, now)
         elif not self.in_run:
@@ -528,9 +649,12 @@ class Bot:
             return True
 
         hud = seen(f, "hud") or route_icon(f, SEARCH["hud"], T["hud"][:,:65], .80)
-        if hud and self.arrived and now - self.arrived < 3.5 and find_marker(f) is None:
-            return False
-        if hud and self.arrived and now-self.arrived < 40 and self.steps_walked < 25:
+        if hud and self.arrived:
+            if not self.steps_walked and now - self.arrived < 3.5 and find_marker(f) is None:
+                return True  # Fast Travel can show the old HUD before loading.
+            if self.steps_walked >= 12 or now - self.arrived >= 40:
+                self.snap("counter_missing")
+                raise SystemExit("lost: no Coffeehouse prompt after fast travel")
             self.walk(f)
             return True
         if seen(f, "map_coffee"):
@@ -567,56 +691,58 @@ class Bot:
         }[page]
         if page == self.previous_page and now < self.repeat_after:
             return False
-        self.route(step)
-        self.click(*pos,jitter=10)
+        self.route(step, lambda: self.click(*pos, jitter=10))
         if page=="travel":
             self.arrived, self.steps_walked = time.monotonic(), 0
+            self.backed_up = False
         # Let the next page advance immediately, but never double-click a fading source.
         self.previous_page = page
         self.repeat_after = time.monotonic() + delay
         self.route_cooldown = time.monotonic() + (1.65 if page == "travel" else random.uniform(.48, .65))
         return True
 
-    def route(self, step):
+    def route(self, step, click=None):
         """Log a route step. Any step a 4th time before the café menu is reached means we are going in circles."""
-        self.route_seen[step] = self.route_seen.get(step, 0) + 1
-        if self.route_seen[step] > 3:
+        if self.route_seen.get(step, 0) >= 3:
             self.snap("lost")
             raise SystemExit(f"lost: '{step}' repeated without reaching the Coffeehouse menu")
+        if click:
+            click()  # Pre-down contention doesn't count as a visit.
+        self.route_seen[step] = self.route_seen.get(step, 0) + 1
         log.info("route: %s", step)
 
     def press(self, key):
         self.think(0.04, 0.12)
         self.guard()
-        self.ctx.tap(key)
+        if self.ctx.dry_run:
+            self.ctx.tap(key)
+        elif self.src.bg:
+            inputs.post_activate(self.src.hwnd)
+            inputs.post_key_tap(self.src.hwnd, key)
+        else:
+            inputs.post_key_tap(self.src.hwnd, key, hold=random.uniform(.04, .09))
 
     def walk(self, f):
-        """Just fast-travelled; the arrival camera angle varies. Turn toward the floating Coffeehouse marker
-        and step toward it until the F prompt shows (dispatch checks the prompt first)."""
-        m = find_marker(f)
+        """Fast travel has a fixed heading. Walk first, then steer by the floating sign."""
+        first = self.steps_walked == 0
+        keys = ("w",)
+        if not first:
+            marker = find_marker(f)
+            if marker is None:
+                if self.backed_up:
+                    return  # Wait for the sign or prompt within the arrival timeout.
+                keys = ("s",)
+            elif abs(marker[0] - W // 2) > 160:
+                keys = ("w", "a" if marker[0] < W // 2 else "d")
         self.guard()
-        if m is not None:
-            self.marker_side = 1 if m[0] >= W // 2 else -1
-        if m is None:
-            action, dx = "look around", 320 * self.marker_side  # back toward where it was last seen
-        elif abs(m[0] - W // 2) > 160:
-            action, dx = f"turn to marker at x={m[0]}", int((m[0] - W // 2) * 0.7)  # ~0.85 px of view per count
-        else:
-            action, dx = "step forward", 0
-        log.info("arrive: %s", action)
-        if not self.ctx.dry_run:
-            if dx:
-                for _ in range(10):  # a smooth turn, not one jump
-                    inputs.move_rel(dx // 10, 0)
-                    time.sleep(0.012)
-            else:
-                inputs.key_down("w")
-                try:
-                    time.sleep(random.uniform(.31,.37))
-                finally:
-                    inputs.key_up("w")
+        if keys == ("s",):
+            self.backed_up = True
+        log.info("arrive: %s", "+".join(keys))
+        duration = .34 if first else .22
         self.steps_walked += 1
-        time.sleep(0.25)
+        if not self.ctx.dry_run:
+            inputs.post_keys_hold(self.src.hwnd, keys, duration, keep_going=self.playable)
+        self.route_cooldown = time.monotonic() + (1.0 if first else .25)
 
     def menu(self, f, now):
         self.arrived = 0.0
@@ -642,7 +768,7 @@ class Bot:
             raise SystemExit(f"done: Free Time {ft[0]} is at the floor {self.floor}")
         start = seen(self.src.grab(), "start_peak")
         if start:
-            self.click(*start)
+            self.click(*start, require_release=True)
             self.last_menu = time.monotonic()
             log.info("menu: Peak Service -> Start")
             self.wait_for("hdr_beans", 2.6)
@@ -675,8 +801,10 @@ class Bot:
                 self.click(828, 1320)
             raise SystemExit(f"done: Free Time {budget} is at the floor {self.floor}")
         for _ in range(chests[0] - k):
-            self.click(1060, 700, jitter=6, tile=True)
+            certain = self.click(1060, 700, jitter=6, tile=True)
             time.sleep(random.uniform(.22, .30))
+            if not certain:
+                return  # Re-read the count before another decrement or Claim.
         # Confirm the count on two fresh frames. Leave the panel untouched on ambiguity.
         for _ in range(2):
             self.guard()
@@ -691,7 +819,7 @@ class Bot:
                 raise SystemExit("stopped: reward selection changed")
         if time.monotonic() < self.retry_until:
             return
-        self.click(1732, 1320, jitter=6)
+        self.click(1732, 1320, jitter=6, require_release=True)
         self.expect_ft = budget - CHEST_COST * k
         self.claim_at = time.monotonic()
         self.read_failures = 0
@@ -717,7 +845,7 @@ class Bot:
             if not again:
                 return self.retry_read("Try Again button")
             self.read_failures = 0
-            self.click(*again, jitter=6)
+            self.click(*again, jitter=6, require_release=True)
             self.retry_until = time.monotonic() + 2.5
             log.info("next Peak Service run, Free Time %d", ft[0])
             self.wait_for("hdr_beans", 2.4)
@@ -740,8 +868,8 @@ class Bot:
         """Click each tile until its radio shows selected. False if the panel never accepted them."""
         end = time.monotonic() + timeout
         todo, steady = list(items), 0
-        last_tile, retry_at = None, 0.0
         while time.monotonic() < end:
+            self.guard()
             f = self.src.panel()
             steady = steady + 1 if seen(f, header) else 0
             if steady < 2:  # panel still sliding/fading in: clicks there are often dropped
@@ -751,12 +879,16 @@ class Bot:
             if not todo:
                 return True
             # Advance on visible selection. A slow checkmark must not trigger a double click.
-            if todo[0] == last_tile and time.monotonic() < retry_at:
+            if todo[0] == self.last_tile and time.monotonic() < self.tile_retry_at:
                 time.sleep(random.uniform(0.035, 0.055))
                 continue
-            last_tile = todo[0]
-            self.click(*TILE[last_tile], jitter=5, tile=True)
-            retry_at = time.monotonic() + random.uniform(0.29, 0.36)
+            try:
+                self.click(*TILE[todo[0]], jitter=5, tile=True)
+            except inputs.ClickAborted:
+                self.guard()
+                # Re-check the radio after contention just as after a sent click.
+            self.last_tile = todo[0]
+            self.tile_retry_at = time.monotonic() + random.uniform(0.29, 0.36)
             time.sleep(random.uniform(.085, .125))
         log.warning("tiles not accepted: %s", todo)
         return False
@@ -880,28 +1012,28 @@ class Bot:
                 previous = now, arrow, center
                 continue
             dt = now - previous[0]
-            if dt < .008:
+            if dt < .008 or arrow == previous[1]:
                 time.sleep(.002)
                 continue
             velocity = (arrow - previous[1]) / dt
             if abs(velocity) > 1800:  # jump to another arrow or a new target
                 previous = None
                 continue
-            if arrow != previous[1]:
-                previous = now, arrow, center
-            # At 60 Hz, 0.8 frames is about 13 ms. Account for capture time without
-            # multiplying by the number of duplicate frames between display updates.
-            predicted = arrow + max(-24., min(24., velocity * .0133))
+            previous = now, arrow, center
+            # Background scoring is on release: ~34 ms PrintWindow + 20 ms pulse.
+            lead, limit = (.054, 64.) if self.src.bg else (.0133, 24.)
+            predicted = arrow + max(-limit, min(limit, velocity * lead))
             radius = min(24., (band[1] - band[0]) * .32)
-            if abs(predicted - center) > radius or abs(arrow-center) > (band[1]-band[0])*.5:
+            if abs(predicted - center) > radius or (
+                    not self.src.bg and abs(arrow-center) > (band[1]-band[0])*.5):
                 time.sleep(.002)
                 continue
             self.key(True)
             try:
-                time.sleep(random.uniform(.050, .060))
+                time.sleep(.020 if self.src.bg else random.uniform(.050, .060))
             finally:
                 self.key(False)
-            self.foam_until = time.perf_counter() + .78
+            self.foam_until = time.perf_counter() + (.15 if self.src.bg else .78)
             log.info("foam: arrow %.1f, predicted %.1f, centre %.1f", arrow, predicted, center)
             time.sleep(random.uniform(.15, .21))
             return
@@ -972,42 +1104,35 @@ def main(argv=None):
         return
     global LOG_DIR
     LOG_DIR = args.log_dir or LOG_DIR
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    handlers = [logging.StreamHandler()]
+    if not args.no_game:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(LOG_DIR / "bot.log", encoding="utf-8"))
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname).1s %(message)s", datefmt="%H:%M:%S",
-                        handlers=[logging.StreamHandler(), logging.FileHandler(LOG_DIR / "bot.log", encoding="utf-8")])
+                        handlers=handlers)
     if args.build_templates:
         return build_templates(*args.build_templates[:2])
     if args.replay:
         load_templates()
         return replay(args.replay)
-    hwnd = window.find_game_window()
-    if not hwnd:
-        refuse("Silver Palace window not found")
-    _, _, w, h = window.client_rect(hwnd)
-    if h < 1 or abs(w / h - 16 / 9) > 0.01:
-        log.info("game window is %dx%d", w, h)
-        refuse("Set the game to a 16:9 window or full screen")
-    # Request focus immediately and retry once after loading if Windows denied activation.
-    focused = args.dry_run or window.focus(hwnd)
+    hwnd = None
+    if not args.no_game:
+        hwnd = window.find_game_window()
+        if not hwnd:
+            refuse("Silver Palace window not found")
+        _, _, w, h = window.client_rect(hwnd)
+        if w > 0 and h > 0 and abs(w / h - 16 / 9) > 0.01:
+            log.info("game window is %dx%d", w, h)
+            refuse("Set the game to a 16:9 window or full screen")
     load_templates()
-    if not args.dry_run:
-        if not focused and not window.is_foreground(hwnd) and not window.focus(hwnd):
-            log.warning("could not bring the game to the front")
-        def refocus():  # a routine started while you were busy takes over once you have left the PC alone
-            while True:
-                time.sleep(5)
-                if window.is_valid(hwnd) and not window.is_foreground(hwnd) and input_idle_seconds() >= 30:
-                    log.info("you have been idle 30 s: bringing the game to the front")
-                    window.focus(hwnd)
-        threading.Thread(target=refocus, daemon=True).start()
     # Overlap model loading with the trip to the counter.
-    if args.start_enabled and not args.dry_run:
+    if args.start_enabled and not args.dry_run and not args.no_game:
         threading.Thread(target=ocr_engine, daemon=True).start()
     ctx = runner.Ctx(args.dry_run)
     bot = Bot(ctx, Screen(hwnd), args.floor, args.lead, args.pace, args.stop_file)
     try:
-        runner.run(bot.step, args, interval=0.05, jitter=0.0)
+        runner.run(bot.step, args, interval=0.05, jitter=0.0, allow_background=True)
     except SystemExit as e:
         log.info("exit: %s", e)  # the log is all a routine leaves behind
         raise
@@ -1016,9 +1141,7 @@ def main(argv=None):
         bot.snap("crash")
         raise
     finally:
-        if not args.dry_run:
-            for k in ("space", "w"):
-                inputs.key_up(k)
+        bot.close()
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ SMC_Common_BattleDynamicUI.luac, and UMG_FoolProof_Pop.uasset):
     at bottom-center (anchor 0.5, 1.0; offset Top -363 at 1080p -> y ≈ 0.664):
       * Parry (yellow flash): RightMouseButton icon (`img_shortcutkey_pc_mouse_right`) + gold "Parry" -> RMB
       * Dodge (red flash):    LeftShift icon (`img_shortcutkey_pc_shift`) + gold "Dodge" -> Left Shift
-      * With a gamepad the same prompt shows Xbox LT / A or PlayStation L2 / Cross icons
+      * With a gamepad the same prompt shows Xbox LB / A or PlayStation L1 / Cross icons
         (DT_RichImageData / DT_RichImageData_PS); they are matched too and answered with RMB / Shift.
 
 ON by default: the Bureau starts it with the game. While ON it waits for a fight:
@@ -18,6 +18,7 @@ ON by default: the Bureau starts it with the game. While ON it waits for a fight
   - Parry / Dodge prompts are answered only while the combat HUD is up (seen within 1.75 s): on their own, scenery
     such as a railing scores up to 0.77 as the RMB icon and made the character attack in town (live 2026-12-22).
   - Visible foreground cursor: pause on Alt or missing combat HUD, otherwise post to the game.
+  - During foreground controller play or a visible-cursor return, refresh a potentially stale attack hold.
 
 Controls:
   - F9:     Combat Assist ON <-> OFF (with the game in front). The process stays alive (OFF = idle,
@@ -66,14 +67,11 @@ ROI_Y0, ROI_Y1 = 0.58, 0.72
 SCALES_1080 = (0.46, 0.50, 0.53, 0.57, 0.62, 0.68)
 NORM_HEIGHT = 720.0
 
-# Prompt icons per action: (device, template PNG stem, score threshold). The prompt shows the icon of the
-# last input device (our SendInput flips it to PC, a gamepad press flips it back). The device that matched
-# last is checked every frame, the other two take turns (one per frame): an idle frame matches 4 icons, not 6,
-# and a device switch costs one frame. PC verified live: real Parry prompts score 0.79-0.87, noise < 0.66.
-# Gamepad icons are scored masked (see _match_one), not yet seen live: synthetic hits at 3 resolutions x
-# 8 scales x 4 backgrounds score >= 0.68 (LT), >= 0.79 (L2, A, Cross); 137 real frames without them <= 0.51.
+# (device, sprite stem, score threshold). Both Fighting presets in 1.0.1.26 use
+# LeftShoulder and FaceButton_Bottom. Keep the older LeftTrigger as a fallback.
 PROMPTS: dict[str, tuple[tuple[str, str, float], ...]] = {
-    "parry": (("pc", "rmb", 0.74), ("xbox", "xbox_lt", 0.65), ("ps", "ps_lt", 0.65)),
+    "parry": (("pc", "rmb", 0.74), ("xbox", "xbox_lb", 0.65), ("ps", "ps_lb", 0.65),
+              ("xbox", "xbox_lt", 0.65), ("ps", "ps_lt", 0.65)),
     "dodge": (("pc", "shift", 0.74), ("xbox", "xbox_a", 0.65), ("ps", "ps_a", 0.65)),
 }
 PAD_SNAP_SCORE = 0.55  # --dry-run: save the ROI when a gamepad icon scores this high (calibration frames)
@@ -104,6 +102,7 @@ REPRESS_LMB_AFTER_S = 0.55       # fresh LMB rising edge after Parry/Dodge count
 FOCUS_SETTLE_S = (0.15, 0.45)  # UE can flush held buttons on either side of Alt-Tab
 BG_FOCUS_REPRESS_S = 0.15        # quick bg LMB refresh when another foreground window changes while fighting in bg
 LMB_WATCH_S = 0.35               # min interval between foreground VK_LBUTTON re-hold checks
+HOLD_REFRESH_S = 1.25            # avoid interrupting combos on every gamepad packet
 
 # Win32 virtual keys (avoid F1-F6 game binds, Alt cursor reveal, F11/F12)
 VK_LBUTTON = 0x01
@@ -141,6 +140,48 @@ def is_cursor_visible() -> bool:
     if not user32.GetCursorInfo(ctypes.byref(ci)):
         return False
     return bool(ci.flags & CURSOR_SHOWING)
+
+
+class _XInputState(ctypes.Structure):
+    _fields_ = [
+        ("packet", wintypes.DWORD), ("buttons", wintypes.WORD),
+        ("lt", ctypes.c_ubyte), ("rt", ctypes.c_ubyte),
+        ("lx", ctypes.c_short), ("ly", ctypes.c_short), ("rx", ctypes.c_short), ("ry", ctypes.c_short),
+    ]
+
+    def active(self) -> bool:
+        # XInput's trigger threshold and thumbstick dead zones exclude idle drift.
+        return bool(self.buttons or max(self.lt, self.rt) > 30
+                    or self.lx**2 + self.ly**2 > 7849**2 or self.rx**2 + self.ry**2 > 8689**2)
+
+
+class GamepadActivity:
+    """Read-only XInput. Poll connected slots at HUD cadence and back off on empty slots."""
+
+    def __init__(self) -> None:
+        self._read = None
+        self._retry_at = [0.0] * 4
+        for dll in ("xinput1_4", "xinput9_1_0"):
+            try:
+                self._read = ctypes.WinDLL(dll).XInputGetState
+            except (OSError, AttributeError):
+                continue
+            self._read.argtypes = [wintypes.DWORD, ctypes.POINTER(_XInputState)]
+            self._read.restype = wintypes.DWORD
+            break
+
+    def active(self, now: float) -> bool:
+        if self._read is None:
+            return False
+        state = _XInputState()
+        for slot, retry in enumerate(self._retry_at):
+            if now < retry:
+                continue
+            if self._read(slot, ctypes.byref(state)) != 0:
+                self._retry_at[slot] = now + 3.0
+            elif state.active():
+                return True
+        return False
 
 
 class KeyEdge:
@@ -218,8 +259,6 @@ class PromptDetector:
 
         self._bank: dict[str, list[tuple[float, np.ndarray, np.ndarray, np.ndarray | None]]] = {}
         self._preferred_scale_idx: dict[str, int] = {name: 2 for name in self._raw}
-        self._last_device = "pc"
-        self._turn = 0
         self._build_bank()
 
     def _build_bank(self) -> None:
@@ -237,6 +276,10 @@ class PromptDetector:
                 tb = cv2.resize(bgr, (nw, nh), interpolation=interp)
                 tg = cv2.cvtColor(tb, cv2.COLOR_BGR2GRAY)
                 m = cv2.resize(alpha, (nw, nh), interpolation=interp) >= 128 if name in self._pad else None
+                if m is not None and name.endswith("_lb"):
+                    # The shoulder's rim picks up the flash through its translucent
+                    # border. Score the lettering and dark key face inside it.
+                    m[:2, :] = m[-2:, :] = m[:, :2] = m[:, -2:] = False
                 items.append((s, tg, tb, m))
             bank[name] = items
         self._bank = bank
@@ -280,10 +323,18 @@ class PromptDetector:
             th, tw = tg.shape[:2]
             if th >= rh or tw >= rw:
                 continue
-            res = cv2.matchTemplate(roi_gray, tg, cv2.TM_CCOEFF_NORMED)
+            # Normalized real prompts are centered within 1 px horizontally
+            # and 2-3 px below center. Allow for animation and pixel rounding.
+            # Searching the full diagnostic crop matched scenery (155915_931).
+            x0, y0 = max(0, (rw - tw) // 2 - 8), max(0, (rh - th) // 2 - 12)
+            area = roi_gray[y0:(rh + th) // 2 + 12, x0:(rw + tw) // 2 + 8]
+            res = cv2.matchTemplate(area, tg, cv2.TM_CCOEFF_NORMED)
             _, sc, _, (x, y) = cv2.minMaxLoc(res)
+            x, y = x + x0, y + y0
             patch = roi_bgr[y : y + th, x : x + tw]
             if m is not None:
+                if sc < 0.30:  # skip the more expensive color check on weak gray peaks
+                    continue
                 # Gamepad icons are round / slanted: their transparent corners show the game scene, which drags
                 # the unmasked score of a hit down to 0.52-0.66. Re-score this scale's peak on the opaque pixels.
                 sc = _masked_ccoeff(patch, tb, m)
@@ -296,7 +347,7 @@ class PromptDetector:
                 best_box = (int(x), int(y), tw, th)
                 best_scale = s
                 best_idx = idx
-            if idx == pref and best_score >= thresh + 0.04:
+            if idx == pref and best_score >= thresh + (0.15 if m is not None else 0.04):
                 break
 
         gold = 0.0
@@ -311,7 +362,7 @@ class PromptDetector:
         """Detect active Casual Mode prompt in the bottom-center ROI.
 
         Returns `(action, debug_scores)` where action is `'parry'`, `'dodge'`, or `None`. Per action the
-        scores hold the winning (or best) template's `_score/_gold/_scale/_dev`; `pad_score` is the best
+        scores hold the winning (or best) template's `_score/_gold/_scale/_dev/_icon`; `pad_score` is the best
         gamepad icon score of this frame.
         """
         if client_h != int(NORM_HEIGHT):
@@ -327,36 +378,32 @@ class PromptDetector:
         scores: dict[str, float | str] = {"pad_score": 0.0}
         winner: str | None = None
         winner_score = -1.0
-        winner_dev = self._last_device
-        self._turn ^= 1
-        other = [dev for dev, _, _ in PROMPTS["parry"] if dev != self._last_device][self._turn]
 
         for kind, enabled in (("parry", check_parry), ("dodge", check_dodge)):
             if not enabled:
                 continue
-            checks = [
-                c for dev in (self._last_device, other) for c in PROMPTS[kind] if c[0] == dev and c[1] in self._bank
-            ]
-            best: tuple[float, float, float, str] = (-1.0, 0.0, 0.0, "pc")
+            # Compare all pad icons on this frame. Xbox LB also scores 0.667
+            # against PS L2, so the first device over threshold can be wrong.
+            best = (-1.0, 0.0, 0.0, "pc", "")
             hit = False
-            for dev, name, thresh in checks:
+            for dev, name, thresh in PROMPTS[kind]:
+                if name not in self._bank:
+                    continue
                 sc, gold, _, scale = self._match_one(roi_gray, roi_720, name, thresh)
                 if dev != "pc":
                     scores["pad_score"] = round(max(float(scores["pad_score"]), sc), 3)
-                hit = sc >= thresh
-                if hit or sc > best[0]:
-                    best = (sc, gold, scale, dev)
-                if hit:  # the active device's icon is checked first, so a hit usually costs one template
-                    break
-            sc, gold, scale, dev = best
+                if (sc >= thresh, sc) > (hit, best[0]):
+                    best = (sc, gold, scale, dev, name)
+                    hit = sc >= thresh
+            sc, gold, scale, dev, name = best
             scores[f"{kind}_score"] = round(sc, 3)
             scores[f"{kind}_gold"] = round(gold, 4)
             scores[f"{kind}_scale"] = scale
             scores[f"{kind}_dev"] = dev
+            scores[f"{kind}_icon"] = name
             if hit and sc > winner_score:
-                winner, winner_score, winner_dev = kind, sc, dev
+                winner, winner_score = kind, sc
 
-        self._last_device = winner_dev
         return winner, scores
 
 
@@ -509,6 +556,9 @@ class CombatAssist:
         self._repress_count = 0
         self._last_bg_fg_hwnd = 0
         self._lmb_watch_at = 0.0
+        self._gamepad = GamepadActivity()
+        self._refresh_after = 0.0
+        self._pad_activity = False
         self._pad_snap_at = 0.0
 
         self.lmb_mode: str | None = None  # None | 'fg' | 'bg'
@@ -567,6 +617,27 @@ class CombatAssist:
                 time.sleep(0.01)
                 inputs.post_mouse_down(hwnd, "left", cx, cy)
         self.lmb_mode = mode
+        self._refresh_after = time.monotonic() + HOLD_REFRESH_S
+        self._pad_activity = False
+
+    def _refresh_foreground_hold(self, mode: str, hwnd: int, cx: int, cy: int, now: float) -> None:
+        """Called after a fresh fighting HUD and no defense, only with the game in front.
+
+        VK_LBUTTON cannot tell whether UE still sees the down, and posted
+        holds have no OS button state. Retain T80's posted path while visible.
+        """
+        if not self.in_combat or self.lmb_mode != mode or self._repress_times:
+            return
+        if mode == "fg" and self._gamepad.active(now):
+            self._pad_activity = True
+        if now < self._refresh_after or (mode == "fg" and not self._pad_activity):
+            return
+        if not window.is_foreground(hwnd) or user32.GetAsyncKeyState(VK_MENU) & 0x8000:
+            return
+        if is_cursor_visible() != (mode == "bg"):
+            return
+        logging.debug("refreshing foreground LMB (%s)", "visible cursor" if mode == "bg" else "controller")
+        self._repress_lmb(mode, hwnd, cx, cy)
 
     def _write_status(self, state: str, *, force: bool = False) -> None:
         now = time.monotonic()
@@ -691,9 +762,10 @@ class CombatAssist:
 
     # ---------- combat HUD ----------
     def _check_hud(self, mode: str, hwnd: int, rect: tuple[int, int, int, int], now: float,
-                   *, force: bool = False) -> None:
+                   *, force: bool = False) -> bool:
+        """Return True only for a fresh combat HUD hit."""
         if self.hud is None or (not force and now - self._hud_checked_at < HUD_EVERY_S):
-            return
+            return False
         self._hud_checked_at = now
         w, h = rect[2], rect[3]
         x, y, rw, rh = hud_rect_local(w, h)
@@ -703,6 +775,7 @@ class CombatAssist:
             roi = self._hud_cap.capture_roi_bgr(hwnd, w, h, x, y, rw, rh)
         self._hud_roi = roi
         self._note_hud(self.hud.score(roi, h) if roi is not None else 0.0, now)
+        return self.hud_score >= HUD_SCORE
 
     def _note_hud(self, score: float, now: float) -> None:
         self.hud_score = score
@@ -947,14 +1020,17 @@ class CombatAssist:
                 t0 = time.monotonic()
                 if visible:
                     cursor_hwnd = hwnd
-                self._check_hud(capture_mode, hwnd, rect, t0, force=visible and previous_cursor_hwnd != hwnd)
+                fresh_hud = self._check_hud(capture_mode, hwnd, rect, t0, force=visible and previous_cursor_hwnd != hwnd)
                 if visible and (self.hud is None or not self.hud_score >= HUD_SCORE):
                     self._pause("menu / cursor visible")
                     time.sleep(0.08)
                     continue
 
                 if self.pause_reason:
-                    logging.info("resumed %s after %s", input_mode, self.pause_reason)
+                    logging.info("resumed %s after %s (foreground=%s cursor=%s)",
+                                 input_mode, self.pause_reason, fg, visible)
+                elif self.in_combat and bool(previous_cursor_hwnd) != visible:
+                    logging.info("combat input %s (foreground=%s cursor=%s)", input_mode, fg, visible)
                 self.pause_reason = ""
                 self._update_combat(input_mode, hwnd, cx, cy, t0, fg_hwnd=fg_hwnd)
 
@@ -998,6 +1074,8 @@ class CombatAssist:
 
                 if action is not None and self._active_prompt is None:
                     self._trigger_defense(action, roi, scores, input_mode, hwnd, cx, cy, now)
+                elif fg and fresh_hud and not self.dry_run and action is None and self._active_prompt is None:
+                    self._refresh_foreground_hold(input_mode, hwnd, cx, cy, now)
                 elif (
                     self.dry_run and float(scores["pad_score"]) >= PAD_SNAP_SCORE and now - self._pad_snap_at >= 1.0
                 ):  # gamepad calibration frames without Insert (a key press would flip the icons back to PC)
@@ -1072,11 +1150,10 @@ def run_self_test(assets_dir: Path = ASSETS_DIR, work_dir: Path = FRAMES) -> Non
         # 1. Clean noise / textured background -> must NOT false-trigger!
         blank = rng.integers(30, 190, size=(rh, rw, 3), dtype=np.uint8)
         blank = cv2.GaussianBlur(blank, (7, 7), 0)
-        for _ in range(2):  # both turns of the idle devices
-            t0 = time.perf_counter()
-            act, sc = det.detect(blank, res_h)
-            idle_ms.append((time.perf_counter() - t0) * 1000.0)
-            assert act is None, f"False positive on blank {res_w}x{res_h}: {act} {sc}"
+        t0 = time.perf_counter()
+        act, sc = det.detect(blank, res_h)
+        idle_ms.append((time.perf_counter() - t0) * 1000.0)
+        assert act is None, f"False positive on blank {res_w}x{res_h}: {act} {sc}"
         total += 1
 
         # 2. Composite every Parry / Dodge icon (PC, Xbox, PS) at realistic live RichText scales (0.48..0.64)
@@ -1093,20 +1170,17 @@ def run_self_test(assets_dir: Path = ASSETS_DIR, work_dir: Path = FRAMES) -> Non
                     cv2.FONT_HERSHEY_SIMPLEX, 0.85 * scale_h, (166, 229, 240), max(1, int(2 * scale_h)),
                     cv2.LINE_AA,
                 )
-                for _ in range(2):  # a prompt lasts many frames; another device's icon is found by the 2nd
-                    t0 = time.perf_counter()
-                    act, sc = det.detect(frame, res_h)
-                    times_ms.append((time.perf_counter() - t0) * 1000.0)
-                    if act is not None:
-                        break
-                assert act == expected and sc[f"{act}_dev"] == dev, (
+                t0 = time.perf_counter()
+                act, sc = det.detect(frame, res_h)
+                times_ms.append((time.perf_counter() - t0) * 1000.0)
+                assert act == expected and sc[f"{act}_dev"] == dev and sc[f"{act}_icon"] == name, (
                     f"Missed {expected}/{name} at {res_w}x{res_h} s={sprite_scale}: got {act} {sc}"
                 )
                 total += 1
 
     print(
         f"PASS: {total}/{total} synthetic prompt tests ({len(icons)} icons: PC/Xbox/PS, 1080p/1440p/2160p, "
-        f"each found within 2 frames, 0 false positives) per frame median={np.median(times_ms):.2f} ms "
+        f"each found on the first frame, 0 false positives) per frame median={np.median(times_ms):.2f} ms "
         f"max={np.max(times_ms):.2f} ms, no prompt median={np.median(idle_ms):.2f} ms"
     )
     _self_test_real_prompts(assets_dir, work_dir)
@@ -1135,32 +1209,41 @@ def _self_test_real_prompts(assets_dir: Path, work_dir: Path) -> None:
 
     pad_max, prompts = 0.0, 0
     for p in combat:
-        hit = False
-        for _ in range(2):  # both turns, so Xbox and PS icons are both checked
-            act, sc = det.detect(*roi(p))
-            assert act is None or sc[f"{act}_dev"] == "pc", f"gamepad icon on KB/M frame {p.name}: {act} {sc}"
-            pad_max, hit = max(pad_max, float(sc["pad_score"])), hit or act is not None
-        prompts += hit
+        act, sc = det.detect(*roi(p))
+        index = int(p.stem.removeprefix("f_"))
+        expected = "parry" if 5 <= index <= 25 or 39 <= index <= 51 else None
+        assert act == expected and (not act or sc[f"{act}_dev"] == "pc"), f"KB/M frame {p.name}: {act} {sc}"
+        pad_max = max(pad_max, float(sc["pad_score"]))
+        prompts += act is not None
     for p in calm:
-        for _ in range(2):
-            act, sc = det.detect(*roi(p))
-            assert act is None, f"prompt false positive on out-of-combat frame {p.name}: {act} {sc}"
-            pad_max = max(pad_max, float(sc["pad_score"]))
+        act, sc = det.detect(*roi(p))
+        assert act is None, f"prompt false positive on {p.name}: {act} {sc}"
+        pad_max = max(pad_max, float(sc["pad_score"]))
     assert pad_max < pad_min, f"gamepad icon score {pad_max:.2f} on a real frame without one (threshold {pad_min})"
     # Live snaps in time order through a fresh detector, as live: the scale it tries first is the last hit's.
     det, snaps = PromptDetector(assets_dir), 0
-    for p in sorted((work_dir / "combat/live/snaps").glob("*.png")):
+    # The live folder rotates. Include archived controller regressions when present.
+    crops = {p.name: p for folder in ("combat/controller/snaps", "combat/live/snaps")
+             for p in (work_dir / folder).glob("*.png")}
+    for p in sorted(crops.values(), key=lambda p: p.name):
         want = next((k for k in PROMPTS if f"_{k}_fg." in p.name or f"_{k}_bg." in p.name), None)
         im = cv2.imread(str(p))
         h = next((h for h in (720, 1080, 1440, 2160) if roi_rect_local(16 * h // 9, h)[3] == im.shape[0]), 0)
         if want is None or not h:  # manual / pad snaps, or a window size we cannot tell from the crop
             continue
         act, sc = det.detect(im, h)
+        if p.name == "155915_931_parry_bg.png":  # purple effects, no prompt
+            assert act is None, f"false Parry on {p.name}: {act} {sc}"
+            print(f"PASS: rejected off-center false Parry {p.name}")
+            continue
+        if p.name == "155933_471_parry_fg.png":
+            assert sc["parry_icon"] == "xbox_lb" and sc["parry_score"] >= .78, sc
+            print(f"PASS: {p.name} Xbox LB score={sc['parry_score']}")
         assert act == want, f"live {want} snap {p.name} @{h}p: got {act} {sc}"
         snaps += 1
     print(
         f"PASS: real frames: {len(combat)} KB/M combat frames ({prompts} PC prompts, no gamepad hit), "
-        f"{len(calm)} out-of-combat frames with no prompt, {snaps} live Parry/Dodge snaps re-detected; "
+        f"{len(calm)} frames with no prompt, {snaps} live Parry/Dodge snaps re-detected; "
         f"best gamepad icon score {pad_max:.2f} (thresholds >= {pad_min})"
     )
 
@@ -1296,7 +1379,7 @@ def _self_test_cursor(assets_dir: Path) -> None:
 
     frame = np.zeros((64, 64, 3), np.uint8)
 
-    def replay(states, *, always_hold=False):
+    def replay(states, *, always_hold=False, pad_at=()):
         with tempfile.TemporaryDirectory() as td:
             stop = Mock()
             a = CombatAssist(start_enabled=True, auto_lock=False, always_hold=always_hold,
@@ -1304,6 +1387,7 @@ def _self_test_cursor(assets_dir: Path) -> None:
             a._hud_hits = HUD_HITS - 1  # first frame starts the fight
             a.keys = Mock()
             a.keys.poll.return_value = set()
+            a._gamepad.active = lambda t: t in pad_at
             a._win_cap = Mock()
             a._win_cap.capture_roi_bgr.return_value = frame
             a._hud_cap = Mock()
@@ -1334,7 +1418,9 @@ def _self_test_cursor(assets_dir: Path) -> None:
                 now, fg, visible, alt, score, action = states[len(history)]
                 win.is_foreground.return_value = fg
                 os_api.GetForegroundWindow.return_value = 7 if fg else 8
-                os_api.GetAsyncKeyState.side_effect = lambda vk: 0x8000 if vk == 0x12 and alt else 0
+                os_api.GetAsyncKeyState.side_effect = lambda vk: (
+                    0x8000 if vk == VK_LBUTTON or (vk == VK_MENU and alt) else 0
+                )
                 screen.capture_screen_bgr.return_value = frame if score is not None else None
                 a.detector.detect = Mock(return_value=(action, {}))
                 return False
@@ -1389,6 +1475,26 @@ def _self_test_cursor(assets_dir: Path) -> None:
     assert [c[0] for c in calls] == ["post_mouse_up", "mouse_down"]
     assert timers == [100.06 + delay for delay in FOCUS_SETTLE_S]
     print("PASS: hidden cursor restores SendInput LMB and focus settle timers")
+
+    # Windows can still report VK_LBUTTON down after the game forgets it.
+    # A brief gamepad press gets one refresh, sustained movement is rate-limited.
+    ticks = [(100. + i / 4, *active[1:]) for i in range(11)]
+    assert not any(row[1] for row in replay(ticks)[1:]), "idle controller disturbed KB/M"
+    history = replay(ticks, pad_at=(100.5,))
+    assert [i for i, row in enumerate(history) if row[1]] == [0, 5]
+    assert [c[0] for c in history[5][1]] == ["mouse_up", "mouse_down"]
+    history = replay(ticks, pad_at=tuple(row[0] for row in ticks))
+    assert [i for i, row in enumerate(history) if row[1]] == [0, 5, 10]
+    for alt, score in ((True, .9), (False, .2)):
+        assert not replay(ticks[:5] + [(101.25, True, False, alt, score, None)], pad_at=(101.25,))[-1][1]
+    for fg in (True, False):
+        history = replay([(t, fg, fg, False, .9, None) for t, *_ in ticks[:9]])
+        calls = [c[0] for c in history[-2][1]]
+        assert calls == (["post_mouse_up", "post_activate", "post_mouse_down"] if fg else [])
+        assert not history[-1][1]
+    assert not _XInputState(lx=4000, ry=-3000, rt=30).active()
+    assert all(s.active() for s in (_XInputState(buttons=1), _XInputState(lt=31), _XInputState(ry=-9000)))
+    print("PASS: active controller and visible foreground cursor refresh a stale hold, idle KB/M and background unchanged")
 
 
 def _self_test_toggle(assets_dir: Path) -> None:

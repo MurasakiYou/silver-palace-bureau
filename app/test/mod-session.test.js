@@ -404,3 +404,17 @@ test("a CN launcher picked by hand from a renamed folder is used, with the CN ha
   assert.ok((await ms.launchModded()).ok);
   assert.deepEqual(env.spawned, [launcher]);
 });
+
+test("a hot patch restart during cleanup keeps the session without an error", async () => {
+  const { env, nm, ms } = setup();
+  await nm.setDesired("chestMarkers", true);
+  assert.ok((await ms.launchModded()).ok);
+  env.game = true;
+  await ms._finish();
+  assert.equal(ms.phase, "active_modded");
+  assert.equal(ms.lastError, "");
+  assert.deepEqual(env.notices, []);
+  env.game = false;
+  await ms._finish();
+  assert.equal(ms.phase, "idle");
+});

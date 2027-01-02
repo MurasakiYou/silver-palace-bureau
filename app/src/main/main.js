@@ -628,8 +628,14 @@ function wireIpc() {
     const file = path.join(nativeMods.gameDir, "SilverPalace", "Saved", "LocalCache", "BureauExploration.txt");
     return fs.promises.readFile(file, "utf8").catch(() => "");
   });
+  function startBackground(label, start) {
+    return combat.foreground(label, () => {
+      if (status.mode === "overlay") requestHide("automation");
+      return start();
+    });
+  }
   ipcMain.handle("coffee:get", () => coffee.state());
-  ipcMain.handle("coffee:start", (_e, floor) => routine.busy() ? coffee.state() : combat.foreground("Coffeehouse", () => coffee.start(floor)));
+  ipcMain.handle("coffee:start", (_e, floor) => routine.busy() ? coffee.state() : startBackground("Coffeehouse", () => coffee.start(floor)));
   ipcMain.handle("coffee:stop", () => coffee.stop());
   const combatView = (st = combat.state()) => ({ ...st, desired: settings.data.combatEnabled, automationRunning: !!nonCombat(), gameRunning: gameUp });
   ipcMain.handle("combat:get", () => combatView());
@@ -652,7 +658,8 @@ function wireIpc() {
   ipcMain.handle("hilbert:start", (_e, resumeCurrent) => {
     if (routine.busy()) return hilbert.state();
     const s = settings.data;
-    return combat.foreground("Hilbert's Hotel", () => hilbert.start({
+    return startBackground("Hilbert's Hotel", () => hilbert.start({
+      gameDir: nativeMods.gameDir,
       resumeCurrent: resumeCurrent === true, avoidElite: s.hilbertAvoidElite, autoCheckout: s.hilbertAutoCheckout,
       autoShop: s.hilbertAutoShop, spendVitality: s.hilbertSpendVitality === true,
     }));
@@ -663,7 +670,7 @@ function wireIpc() {
     if (combat.blocked() || coffee.state().running || hilbert.busy() || gambit.busy()) {
       return { ...routine.state(), detail: "Stop other helpers first" };
     }
-    return combat.foreground("Routine", () => routine.start(request));
+    return startBackground("Routine", () => routine.start(request));
   });
   ipcMain.handle("routine:stop", () => routine.stop());
   ipcMain.handle("gambit:get", () => gambit.state());

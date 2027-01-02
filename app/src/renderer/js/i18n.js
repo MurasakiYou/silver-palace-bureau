@@ -2,6 +2,26 @@
 // Simplified Chinese, using the game's own Chinese terms (from its c_zh text table).
 // Static text is translated once at start; app.js wraps the text it sets in t().
 const ZH = {
+  "Hilbert navigation": "希尔伯特旅馆导航",
+  "Guides background movement in the Hotel. With Standard Launch, bring the game forward when a turn needs the camera.": "在旅馆内引导后台移动。使用标准启动时，如需转动视角，请将游戏切回前台。",
+  "Pin character": "固定角色",
+  "Unpin character": "取消固定",
+  "Waiting for the room or interaction to update": "等待房间或交互状态更新",
+  "Looking for Check-In Incentives": "正在查找入住奖励",
+  "Reading Check-In Incentives buttons": "正在识别入住奖励按钮",
+  "Check-In Incentives: waiting to retry Claim": "入住奖励：等待重新领取",
+  "Waiting for room navigation": "等待房间导航",
+  "Waiting for background capture": "等待后台画面恢复",
+  "Turning the camera needs focus — refocus Silver Palace to go on": "需要转动视角，请切回白银之城继续",
+  "Paused: background capture unavailable": "已暂停：无法获取后台画面",
+  "elevation refused": "已拒绝管理员权限",
+  "launcher timed out": "启动超时",
+  "no process ID returned": "未返回进程编号",
+  "Could not start Coffeehouse": "无法启动咖啡馆助手",
+  "Could not start Hilbert's Hotel": "无法启动希尔伯特旅馆助手",
+  "Could not start Combat Assist": "无法启动战斗辅助",
+  "Could not start Routine": "无法启动日常助手",
+  "Could not start Scarlet Gambit": "无法启动红藤秘弈助手",
   "Max HP": "生命上限",
   "DEF": "防御力",
   "Material": "素材",
@@ -421,7 +441,15 @@ const ZH = {
 };
 
 let LANG = "en";
-const t = (s) => (LANG === "zh" && ZH[s]) || s;
+function t(s) {
+  if (LANG !== "zh" || !s) return s;
+  if (ZH[s]) return ZH[s];
+  const parts = s.split(": ");
+  if (parts.length > 1 && ZH[parts[0]]) return ZH[parts.shift()] + "：" + t(parts.join(": "));
+  return s.replace(/^Approaching (.+) \((\d+) cm\)$/, "正在靠近 $1（$2 厘米）")
+    .replace(/^Could not reach (.+)\. Continue manually to resume\.$/, "无法到达 $1，请手动移动后继续。")
+    .replace(/^Retrying (.+) after unchanged screen$/, "画面未变化，正在重试 $1");
+}
 
 /** Pick the language ("en", "zh", or "" for Windows' language) and translate the page's static text. */
 function setLanguage(choice, locale) {

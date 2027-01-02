@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Force $res, $dist | Out-Null
 # 1. helper.exe: all screen helpers (one folder, so antivirus
 #    has less to complain about than a self-extracting exe). assets\ holds what is cut from the game and not kept in
 #    git: assets\combat\{rmb,shift,hud_casual,bg01,bg02}.png, assets\gambit (docs/building.md).
-foreach ($f in 'combat\rmb.png', 'combat\shift.png', 'combat\hud_casual.png', 'combat\hud_lockon.png', 'combat\xbox_lt.png', 'combat\ps_lt.png', 'gambit\rules.json') {
+foreach ($f in 'combat\rmb.png', 'combat\shift.png', 'combat\hud_casual.png', 'combat\hud_lockon.png', 'combat\xbox_lt.png', 'combat\ps_lt.png', 'combat\xbox_lb.png', 'combat\ps_lb.png', 'combat\ps_a.png', 'combat\xbox_a.png', 'gambit\rules.json') {
   if (-not (Test-Path "$repo\assets\$f")) { throw "assets\$f is missing (docs/building.md)" }
 }
 & .venv\Scripts\python.exe -c "from rapidocr import RapidOCR; RapidOCR()"  # fetches the OCR models before bundling

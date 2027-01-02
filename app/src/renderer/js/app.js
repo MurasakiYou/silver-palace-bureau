@@ -5,7 +5,7 @@ const api = window.bureau || null;
 let hostSettings = { hotkey: "Alt+D", closeWithGame: true, activeTab: "interface", language: "", checkUpdates: true };
 let nativeState = {
   gameRunning: false, gameFound: true, gameDir: "", gameVersion: "", builtFor: "", sessionActive: false, stagedCount: 0, lastError: "",
-  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "chestMarkers", "coreMarker", "safeCode", "muninHair", "muninCurl"]
+  mods: Object.fromEntries(["nativeSubtitles", "hideUid", "cameraUnlock", "solidCharacters", "hilbertNav", "chestMarkers", "coreMarker", "safeCode", "muninHair", "muninCurl"]
     .map((id) => [id, { available: true, staged: id === "nativeSubtitles", desired: id === "nativeSubtitles", activeInSession: false }])),
 };
 let sessionState = { phase: "idle", stale: false, exeMismatch: false, chksumMismatch: false, lastError: "", message: "", loadedModIds: [],
@@ -164,6 +164,7 @@ const SWITCHES = [
   ["hideUid", "modHideUid", "pillHideUid"],
   ["cameraUnlock", "modCameraUnlock", "pillCamera"],
   ["solidCharacters", "modSolidCharacters", "pillSolid"],
+  ["hilbertNav", "modHilbertNav", "pillHilbertNav"],
   ["chestMarkers", "modChestMarkers", "pillChestMarkers"],
   ["coreMarker", "modCoreMarker", "pillCoreMarker"],
   ["safeCode", "modSafeCode", "pillSafeCode"],
@@ -439,9 +440,9 @@ async function renderMarkerLegend(load = () => api.markerLegend()) {
           input.disabled = true;
           try {
             await api.setMarkerCategory(key, input.checked);
-          } catch {
+          } catch (err) {
             input.checked = !input.checked;
-            status.textContent = t("Could not save this marker setting. Choose the game folder in Settings and try again.");
+            status.textContent = t("Could not save this marker setting. Choose the game folder in Settings and try again.") + (err?.message ? " · " + err.message : "");
           } finally {
             input.disabled = false;
             updateCount();
@@ -454,8 +455,8 @@ async function renderMarkerLegend(load = () => api.markerLegend()) {
       }
     }
     updateCount();
-  } catch {
-    status.textContent = t("Could not load marker preferences.");
+  } catch (err) {
+    status.textContent = t("Could not load marker preferences.") + (err?.message ? " · " + err.message : "");
   }
 }
 
@@ -707,6 +708,7 @@ function syncSession() {
     : s.stale ? t("Mod files from the last session are still in the game folder. Restore it before you play.")
     : s.message ? t(s.message) : "";
   $("everlightLoader").value = s.loaderDll;
+  $("loaderError").textContent = t(s.lastError || "");
   $("loaderStatus").textContent = nativeState.auroraMode ? t("Start Silver Palace from Aurora Launcher.") : (s.everlight?.ready ? t("Everlight is downloaded.") : t("Everlight downloads on the first Play with mods."))
     + (s.chksumMismatch ? " " + t("Everlight reported a checksum mismatch in this session.") : "");
 
@@ -820,6 +822,17 @@ $("btnRoutine").onclick = async () => {
 
 function renderKit() {
   const kit = KITS[$("kitIndex").selectedIndex];
+  const index = $("kitIndex");
+  const pinned = kitPins.includes(index.selectedIndex);
+  $("kitPin").textContent = t(pinned ? "Unpin character" : "Pin character");
+  $("kitPin").disabled = !pinned && kitPins.length >= 4;
+  $("kitTeam").replaceChildren(...kitPins.map(i => {
+    const button = document.createElement("button");
+    button.textContent = index.options[i].text;
+    button.setAttribute("aria-pressed", String(index.selectedIndex === i));
+    button.onclick = () => { index.selectedIndex = i; index.onchange(); };
+    return button;
+  }));
   $("kitTip").textContent = kit[LANG];
   const values = $("kitValues");
   values.replaceChildren();
@@ -830,7 +843,18 @@ function renderKit() {
     values.append(move, value);
   }
 }
+let kitPins = [];
 function setupKits() {
+  try {
+    kitPins = JSON.parse(localStorage.getItem("kitPins") || "[]")
+      .filter(i => Number.isInteger(i) && KITS[i]).slice(0, 4);
+  } catch { kitPins = []; }
+  $("kitPin").onclick = () => {
+    const i = $("kitIndex").selectedIndex;
+    kitPins = kitPins.includes(i) ? kitPins.filter(n => n !== i) : [...kitPins, i].slice(0, 4);
+    localStorage.setItem("kitPins", JSON.stringify(kitPins));
+    renderKit();
+  };
   const index = $("kitIndex"), level = $("kitLevel");
   index.replaceChildren(...KITS.map(k => new Option(LANG === "zh" ? k.cn : GIFTS.find(g => g.name_zh === k.cn)?.name || k.name)));
   level.replaceChildren(...Array.from({ length: 20 }, (_, i) => new Option(String(i + 1))));

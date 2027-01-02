@@ -426,8 +426,9 @@ class ModSession {
     });
   }
 
-  async _cleanup() {
+  async _cleanup({ silentIfRunning = false } = {}) {
     if (await this.checkGameRunning()) {
+      if (silentIfRunning) return { ok: false, gameRunning: true };
       return this._fail("Silver Palace is running. Close it before restoring the game folder.", { gameRunning: true });
     }
     const st = this._loadState();
@@ -568,8 +569,9 @@ class ModSession {
     this._stopTimer();
     this.phase = "cleaning";
     this._emit();
-    const res = await this._cleanup();
+    const res = await this._cleanup({ silentIfRunning: true });
     if (!res.ok && res.gameRunning) {
+      this.lastError = "";
       this.phase = "active_modded"; // the game came back (restart); keep watching it
       this._startTimer();
     } else {

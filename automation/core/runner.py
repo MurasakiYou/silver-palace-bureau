@@ -69,7 +69,7 @@ def add_common_args(p: argparse.ArgumentParser):
     return p
 
 
-def run(step, args, interval=0.8, jitter=0.2):
+def run(step, args, interval=0.8, jitter=0.2, *, allow_background=False):
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname).1s %(message)s", datefmt="%H:%M:%S")
     if args.no_game and not args.dry_run:
@@ -81,12 +81,23 @@ def run(step, args, interval=0.8, jitter=0.2):
     enabled = args.start_enabled
     deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
     next_step, last_find = 0.0, 0.0
-    log.info("%s: %s start/pause, %s quit. Acts only while the game window is focused.",
-             "DRY RUN" if args.dry_run else "LIVE", args.toggle.upper(), args.quit.upper())
+    previous_focus = True
+    paused_minimized = False
+    log.info("%s: %s start/pause, %s quit. %s",
+             "DRY RUN" if args.dry_run else "LIVE", args.toggle.upper(), args.quit.upper(),
+             "Background enabled. Hotkeys only in game." if allow_background else
+             "Acts only while the game window is focused.")
     log.info("Paused." if not enabled else "Running.")
 
     while True:
         hits = keys.poll()
+        # Poll even while unfocused so a key held across Alt-Tab isn't a new press.
+        if allow_background and hits and not args.no_game:
+            if not window.is_valid(ctx.hwnd):
+                ctx.hwnd, last_find = window.find_game_window(), time.monotonic()
+            # A background step can take long enough to miss the initial key-down.
+            if not previous_focus or not window.is_foreground(ctx.hwnd):
+                hits = []
         if "quit" in hits:
             log.info("Quit key pressed.")
             return
@@ -104,8 +115,20 @@ def run(step, args, interval=0.8, jitter=0.2):
         if not args.no_game and (not window.is_valid(ctx.hwnd) or now - last_find > 5):
             ctx.hwnd, last_find = window.find_game_window(), now
         focused = args.no_game or window.is_foreground(ctx.hwnd)
-
-        if enabled and focused and now >= next_step:
+        previous_focus = focused
+        if enabled and (focused or allow_background) and now >= next_step:
+            if allow_background and not args.no_game:
+                valid = window.is_valid(ctx.hwnd)
+                minimized = valid and window.is_minimized(ctx.hwnd)
+                if minimized and not paused_minimized:
+                    log.info("Paused: game minimized")
+                    paused_minimized = True
+                if not valid or minimized or min(ctx.rect()[2:]) <= 0:
+                    time.sleep(0.02)
+                    continue
+                if paused_minimized:
+                    log.info("resumed")
+                    paused_minimized = False
             step(ctx)
             ctx.steps += 1
             if args.max_steps and ctx.steps >= args.max_steps:

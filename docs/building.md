@@ -35,11 +35,12 @@ They need the game's pak encryption keys, which this repository does not contain
 
 ```powershell
 .venv\Scripts\pip install lupa cityhash numpy
-$env:SP_KEYS = "C:\path\to\credentials.json"         # {"mainKey": "0x…", "dynamicKeys": [{"guid": "…", "key": "0x…"}]}
+$env:SP_KEYS = "C:\path\to\credentials.json"  # see builder/config.py for the JSON format
 $env:SP_TOOLS = "C:\path\to\tools"            # holds repak.exe (and retoc.exe for the UI mods)
 $env:UNREAL_PAK = "C:\UE_5.x\Engine\Binaries\Win64\UnrealPak.exe"   # optional: tests each pak
-# $env:SP_GAME_DIR = "D:\SilverPalaceLauncherGlobal\Silver Palace"  # only if the launcher's registry entry is missing
+# $env:SP_GAME_DIR = "C:\path\to\Silver Palace"  # only if the launcher's registry entry is missing
 
+.venv\Scripts\python -m builder.hilbert_nav        # optional Hotel room guidance
 .venv\Scripts\python -m builder.chest_markers      # exploration markers
 .venv\Scripts\python -m builder.core_marker        # puzzle item markers + Collective Nightmare chests
 .venv\Scripts\python -m builder.safe_code          # safe passcodes
@@ -75,7 +76,7 @@ pwsh -File scripts\release.ps1
 
 1. Builds `helper.exe` with PyInstaller (`helper.exe coffee|combat|gambit|hilbert …`). It bundles the RapidOCR models and
    `assets\`, which is not in git because it is cut from the game: `assets\combat\rmb.png`, `shift.png` (the Parry / Dodge
-   prompt icons), `xbox_lt.png`, `xbox_a.png`, `ps_lt.png`, `ps_a.png` (the same prompts on a gamepad), `hud_casual.png`
+   prompt icons), `xbox_lt.png`, `xbox_a.png`, `ps_lt.png`, `ps_a.png`, `xbox_lb.png`, `ps_lb.png` (the same prompts on a gamepad), `hud_casual.png`
    (the Casual Mode badge), `hud_lockon.png`, `hud_dodge.png`, `hud_parry.png` (the combat key hints), optional
    `bg01.png` / `bg02.png`. `python -m automation.tasks.combat --self-test` and
    `python -m automation.tasks.hilbert --self-test` check them. `assets\gambit` comes from `python -m builder.gambit_rules`

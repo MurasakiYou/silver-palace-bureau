@@ -1,6 +1,7 @@
 """Keyboard and mouse input through Win32 SendInput (hardware scan codes)."""
 import ctypes
 import random
+import threading
 import time
 from ctypes import wintypes
 
@@ -47,10 +48,23 @@ user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
 user32.SendInput.restype = wintypes.UINT
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user32.PostMessageW.restype = wintypes.BOOL
+user32.ClipCursor.argtypes = [ctypes.POINTER(wintypes.RECT)]
+user32.ClipCursor.restype = wintypes.BOOL
+user32.GetClipCursor.argtypes = [ctypes.POINTER(wintypes.RECT)]
+user32.GetClipCursor.restype = wintypes.BOOL
 user32.GetSystemMetrics.argtypes = [ctypes.c_int]
 user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+user32.SetCursorPos.restype = wintypes.BOOL
+user32.GetForegroundWindow.argtypes = []
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.SetForegroundWindow.restype = wintypes.BOOL
+user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.restype = ctypes.c_short
 
 WM_ACTIVATE, WA_ACTIVE = 0x0006, 1
+SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 76, 77, 78, 79
 WM_SETFOCUS = 0x0007
 WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
 WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0201, 0x0202, 0x0001
@@ -176,6 +190,209 @@ def post_mouse_tap(hwnd, button="right", x=0, y=0, hold=None):
     post_mouse_down(hwnd, button, x, y)
     time.sleep(hold if hold is not None else random.uniform(0.05, 0.075))
     post_mouse_up(hwnd, button, x, y)
+
+
+class ClickAborted(RuntimeError):
+    """The hover failed before mouse-down, so no click was submitted."""
+
+
+class CursorBlocked(ClickAborted):
+    pass
+
+
+def _mouse_buttons_down():
+    return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04))
+
+
+def wait_mouse_buttons_up(timeout_s=None, keep_going=None):
+    """Wait for foreground clicks and drags to finish, without moving the pointer."""
+    deadline = None if timeout_s is None else time.monotonic() + timeout_s
+    while _mouse_buttons_down():
+        if keep_going and not keep_going():
+            return False
+        if deadline is not None and time.monotonic() >= deadline:
+            return False
+        time.sleep(0.008)
+    return keep_going is None or bool(keep_going())
+
+
+def _post_msg(hwnd, msg, wparam, lparam):
+    try:
+        return bool(user32.PostMessageW(hwnd, msg, wparam, lparam))
+    except OSError:
+        return False
+
+
+_hover_state = threading.local()
+
+
+def last_hover_abort():
+    """Reason for this thread's last failed hover click, or None on success."""
+    return getattr(_hover_state, "reason", None)
+
+
+def post_hover_click(hwnd, x, y, client_origin=(0, 0), button="left",
+                     hover_s=0.035, hold_s=0.020, post_up_s=0.035, wait_buttons_s=0.12,
+                     keep_going=None, *, raise_on_uncertain=False):
+    """Queue a click and keep the cursor pinned while Slate processes mouse-up."""
+    _hover_state.reason = None
+
+    def abort(reason):
+        _hover_state.reason = reason
+        return False
+
+    def continuing():
+        if keep_going is not None and not keep_going():
+            return abort("cancelled")
+        return True
+
+    if not wait_mouse_buttons_up(wait_buttons_s, continuing):
+        return abort(last_hover_abort() or "mouse")
+    old, cur = wintypes.POINT(), wintypes.POINT()
+    old_clip = wintypes.RECT()
+    if not user32.GetCursorPos(ctypes.byref(old)) or not user32.GetClipCursor(ctypes.byref(old_clip)):
+        return abort("clip")
+    sx, sy = int(client_origin[0]) + int(x), int(client_origin[1]) + int(y)
+    vx, vy = user32.GetSystemMetrics(SM_XVIRTUALSCREEN), user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+    vw, vh = user32.GetSystemMetrics(SM_CXVIRTUALSCREEN), user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
+    full = (old_clip.left, old_clip.top, old_clip.right, old_clip.bottom) == (vx, vy, vx+vw, vy+vh)
+    if not (vx <= sx < vx + vw and vy <= sy < vy + vh):
+        return abort("clip")
+    down, up, mk = _POST_MOUSE[button.lower()]
+    lp = _lparam_xy(x, y)
+    pinned = False
+    pin = wintypes.RECT(sx, sy, sx+1, sy+1)
+    keeper = None
+
+    def pin_cursor():
+        nonlocal pinned
+        if user32.ClipCursor(ctypes.byref(pin)):
+            pinned = True
+        return bool(user32.SetCursorPos(sx, sy))
+
+    def pin_at():
+        return (pin_cursor() and bool(user32.GetCursorPos(ctypes.byref(cur)))
+                and abs(cur.x - sx) <= 2 and abs(cur.y - sy) <= 2)
+
+    def pin_before_down(transient_on_fail=False):
+        # Another window can replace the clip between setting and reading the cursor.
+        for attempt in range(1 if full else 3):
+            if attempt and _mouse_buttons_down():
+                return abort("mouse")
+            if pin_at():
+                return True
+        return abort("mouse" if transient_on_fail else "clip")
+
+    def post_at_target(msg, flags):
+        if _mouse_buttons_down():
+            return abort("mouse")
+        if not continuing() or not pin_before_down(transient_on_fail=True):
+            return False
+        return _post_msg(hwnd, msg, flags, lp) or abort("clip")
+
+    def keep_pinned():
+        # A foreground game can replace the clip while Slate pumps queued messages.
+        while not stop_pin.is_set():
+            pin_cursor()
+            time.sleep(0)  # Yield without waiting for a timer tick between pins.
+
+    # A drag may have started since the initial wait, while reading the clip.
+    if _mouse_buttons_down():
+        return abort("mouse")
+    prev_fg = user32.GetForegroundWindow()
+    try:
+        if not pin_before_down():
+            return False
+        if not full:
+            stop_pin = threading.Event()
+            keeper = threading.Thread(target=keep_pinned, daemon=True)
+            keeper.start()
+        if (not _post_msg(hwnd, WM_ACTIVATE, WA_ACTIVE, 0)
+                or not _post_msg(hwnd, WM_SETFOCUS, 0, 0)
+                or not _post_msg(hwnd, WM_MOUSEMOVE, 0, lp)):
+            return abort("clip")
+        if hover_s > 0:
+            time.sleep(hover_s)
+            if not post_at_target(WM_MOUSEMOVE, 0):
+                return False
+        if not post_at_target(down, mk):
+            return False
+        try:
+            if hold_s > 0:
+                time.sleep(hold_s)
+        finally:
+            try:
+                at_target = pin_at()
+            finally:
+                if not _post_msg(hwnd, up, 0, lp):
+                    post_mouse_up(hwnd, button, x, y)
+                # Posting returns before Slate checks the hovered widget.
+                if post_up_s > 0:
+                    time.sleep(post_up_s)
+        if not at_target and raise_on_uncertain:
+            # Mouse-down is already queued. A retry could submit twice.
+            raise OSError("Cursor moved during release. Check the click result")
+        # Unlike a pre-down clip failure, this click may already have landed.
+        return at_target or abort("release")
+    finally:
+        if keeper is not None and keeper.ident is not None:
+            stop_pin.set()
+            keeper.join(timeout=.1)
+            if keeper.is_alive():
+                keeper.join()  # A delayed Win32 call must finish before restoration.
+        if pinned:
+            user32.ClipCursor(None if full else ctypes.byref(old_clip))
+        user32.SetCursorPos(old.x, old.y)
+        # A physical click on an exposed part of the pinned window can activate it.
+        if prev_fg and prev_fg != hwnd and user32.GetForegroundWindow() == hwnd:
+            user32.SetForegroundWindow(prev_fg)
+
+
+def post_keys_hold(hwnd, keys, duration, keep_going=None):
+    """Hold one or more keys via PostMessageW and always release every pressed key."""
+    unique = tuple(dict.fromkeys(k.lower() for k in keys))
+    if not unique:
+        return
+    post_activate(hwnd)
+    pressed = []
+    try:
+        for k in unique:
+            post_key_down(hwnd, k)
+            pressed.append(k)
+        end = time.monotonic() + max(0.0, duration)
+        while time.monotonic() < end:
+            if keep_going and not keep_going():
+                break
+            time.sleep(min(0.025, max(0.005, end - time.monotonic())))
+    finally:
+        for k in reversed(pressed):
+            try:
+                post_key_up(hwnd, k)
+            except OSError:
+                pass
+
+
+def keys_hold(keys, duration, keep_going=None):
+    """Hold one or more foreground keys via SendInput and always release every pressed key."""
+    unique = tuple(dict.fromkeys(k.lower() for k in keys))
+    if not unique:
+        return
+    pressed = []
+    try:
+        for k in unique:
+            key_down(k)
+            pressed.append(k)
+        end = time.monotonic() + max(0.0, duration)
+        while time.monotonic() < end:
+            if keep_going and not keep_going():
+                break
+            time.sleep(min(0.025, max(0.005, end - time.monotonic())))
+    finally:
+        for k in reversed(pressed):
+            try:
+                key_up(k)
+            except OSError:
+                pass
 
 
 WM_MOUSEMOVE, WM_MOUSEWHEEL = 0x0200, 0x020A

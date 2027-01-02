@@ -20,6 +20,7 @@ const MOD_DEFS = [
   { id: "hideUid", label: "Hide UID & ping", buildRel: "hide-uid/build" },
   { id: "cameraUnlock", label: "Free camera pitch", buildRel: "camera-unlock/build", beta: true },
   { id: "solidCharacters", label: "Solid characters", buildRel: "solid-characters/build", live: true, beta: true },
+  { id: "hilbertNav", label: "Hilbert navigation", buildRel: "hilbert-nav/build" },
   { id: "chestMarkers", label: "Exploration markers", buildRel: "chest-markers/build", live: true },
   { id: "coreMarker", label: "Puzzle item markers", buildRel: "core-marker/build", live: true, beta: true },
   { id: "safeCode", label: "Safe passcodes", buildRel: "safe-code/build", live: true, beta: true },

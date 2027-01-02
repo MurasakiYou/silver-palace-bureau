@@ -103,6 +103,13 @@
         <summary>Exploration</summary>
         <label class="toggle native-row">
           <span class="native-copy">
+            <span class="native-title"><span>Hilbert navigation</span> <em class="pill" id="pillHilbertNav">Off</em></span>
+            <span class="native-desc">Guides background movement in the Hotel. With Standard Launch, bring the game forward when a turn needs the camera.</span>
+          </span>
+          <input type="checkbox" id="modHilbertNav"><i class="track"></i>
+        </label>
+        <label class="toggle native-row">
+          <span class="native-copy">
             <span class="native-title"><span>Exploration markers</span> <em class="pill" id="pillChestMarkers">Off</em></span>
             <span class="native-desc">Marks up to 5 finds within 100 m, or the nearest on the current map layer. Includes chests, Lost Packages, postboxes, paintings, records, some Classical Curations, Words on the Street, mini-games and undiscovered Cognito Pins. NPCs may have prerequisites. In Collective Nightmares, marks all remaining chests with Puzzle item markers on. Switches instantly while you play.</span>
           </span>
@@ -331,6 +338,8 @@
         <div class="routine-fields">
           <label><span>Character</span><select id="kitIndex"></select></label>
           <p class="native-desc">A = Basic Attack · E = Skill · Q = Ultimate · TA = Tactical Assault on entry. Numbers mark strikes.</p>
+          <button id="kitPin" type="button">Pin character</button>
+          <div id="kitTeam"></div>
           <p id="kitTip"></p>
           <label><span>Skill level</span><select id="kitLevel"></select></label>
           <dl id="kitValues"></dl>
@@ -399,6 +408,7 @@
             <option value="winmm.dll">winmm.dll</option>
           </select>
         </label>
+        <p id="loaderError" class="native-note err"></p>
         <p id="loaderStatus" class="native-desc"></p>
         <div class="pair"><button id="btnAurora" class="flat">Aurora on GitHub</button><span></span></div>
       </details>

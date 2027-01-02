@@ -1,4 +1,4 @@
-"""Starting the Coffeehouse bot: it takes the front at once, and a refused start says why in bot.log."""
+"""Coffeehouse starts without activation and logs startup refusals."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +11,7 @@ class Start(unittest.TestCase):
     def start(self, hwnd, size):
         with tempfile.TemporaryDirectory() as d, mock.patch.multiple(
                 coffee, load_templates=mock.DEFAULT, Bot=mock.DEFAULT, Screen=mock.DEFAULT, ocr_engine=mock.DEFAULT,
-                input_idle_seconds=lambda: 0.0, inputs=mock.DEFAULT, LOG_DIR=Path(d)), \
+                inputs=mock.DEFAULT, LOG_DIR=Path(d)), \
                 mock.patch.object(coffee.logging, "basicConfig"), mock.patch.object(coffee.logging, "FileHandler"), mock.patch.object(coffee.runner, "run") as run, \
                 mock.patch.object(coffee.threading, "Thread"), \
                 mock.patch.object(coffee.window, "find_game_window", return_value=hwnd), \
@@ -23,24 +23,25 @@ class Start(unittest.TestCase):
                 coffee.main(["--start-enabled", "--log-dir", d])
             except SystemExit:
                 pass
-        return focus.called, run.called, logs.output[-1]
+        return focus.called, run.called and run.call_args.kwargs["allow_background"], logs.output[-1]
 
-    def test_takes_the_front_right_after_start(self):
-        self.assertEqual(self.start(1, (1920, 1080))[:2], (True, True))
+    def test_starts_without_focus(self):
+        self.assertEqual(self.start(1, (1920, 1080))[:2], (False, True))
 
     def test_first_tick_opens_menu_without_waiting(self):
         with mock.patch.object(coffee, "cursor", return_value=(0, 0)), \
                 mock.patch.object(coffee.window, "is_foreground", return_value=True), \
                 mock.patch.object(coffee.time, "sleep") as sleep:
             ctx = mock.Mock(hwnd=1, dry_run=False)
-            bot = coffee.Bot(ctx, mock.Mock(), 0, .02)
+            bot = coffee.Bot(ctx, mock.Mock(hwnd=1, bg=False), 0, .02)
+            bot.press = mock.Mock()
             bot.dispatch = mock.Mock(return_value=False)
             bot.snap = mock.Mock()
             bot.step(ctx)
-            ctx.tap.assert_called_once_with("esc")
+            bot.press.assert_called_once_with("esc")
             sleep.assert_not_called()
             bot.step(ctx)
-            ctx.tap.assert_called_once_with("esc")
+            bot.press.assert_called_once_with("esc")
 
     def test_mouse_pause_runs_from_last_movement(self):
         with mock.patch.object(coffee, "time") as clock, mock.patch.object(coffee, "cursor") as cursor, \

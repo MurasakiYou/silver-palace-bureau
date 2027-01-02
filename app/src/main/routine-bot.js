@@ -6,7 +6,8 @@ const { startElevated } = require("./elevated");
 module.exports = function routineBot(botDir, stateDir, log, elevate = startElevated) {
   const dir = path.join(stateDir, "routine");
   const exe = path.join(botDir, "helper.exe");
-  const running = require("./bot-running")(dir);
+  const botRunning = require("./bot-running");
+  const running = botRunning(dir);
   const stopFile = path.join(dir, "stop");
   const status = path.join(dir, "status.json");
   let starting = false;
@@ -38,8 +39,11 @@ module.exports = function routineBot(botDir, stateDir, log, elevate = startEleva
       for (const file of [stopFile, status]) fs.rmSync(file, { force: true });
       const args = [mode, "--live-dir", dir, "--quantity", String(quantity)];
       if (target) args.push("--target=" + target.trim());
-      const pid = await elevate(exe, args, log);
-      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return { ...state(), starting: false, detail: "Routine failed" };
+      let failure;
+      const pid = await elevate(exe, args, log, (err, stderr) => {
+        failure = botRunning.startError("Routine", err, stderr);
+      });
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return { ...state(), starting: false, detail: failure || "Routine failed" };
       fs.writeFileSync(path.join(dir, "pid.txt"), String(pid));
     } finally { starting = false; }
     return state();

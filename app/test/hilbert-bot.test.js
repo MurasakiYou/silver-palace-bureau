@@ -136,3 +136,21 @@ test("navigation diagnostics use the live watch-now flag and default to off", (t
   assert.strictEqual(hilbertBot(root, root).state().diagnostics, true);
   assert.strictEqual(h.diagnostics(false).diagnostics, false);
 });
+
+test("room guidance follows the selected game folder and launch errors include the reason", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hotel test "));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const attempts = [];
+  const runner = hilbertBot(root, root, () => {}, async (_exe, args, _log, onError) => {
+    attempts.push(args);
+    onError(null, "Permission denied");
+    return 0;
+  });
+  const result = await runner.start({ gameDir: root });
+  assert.equal(result.error, "Could not start Hilbert's Hotel: Permission denied");
+  assert.ok(attempts[0].includes("--nav-file"));
+  assert.equal(attempts[0][attempts[0].indexOf("--nav-file") + 1],
+    path.join(root, "SilverPalace", "Saved", "LocalCache", "BureauHilbertNav.txt"));
+  await runner.start({});
+  assert.ok(!attempts[1].includes("--nav-file"));
+});

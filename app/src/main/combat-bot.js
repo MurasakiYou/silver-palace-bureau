@@ -17,7 +17,8 @@ module.exports = function combatBot(botDir, stateDir, log = () => {}) {
   const desiredFile = path.join(dir, "desired.txt");
   const logFile = path.join(dir, "combat.log");
 
-  const running = require("./bot-running")(dir);
+  const botRunning = require("./bot-running");
+  const running = botRunning(dir);
 
   function readStatus() {
     try { return JSON.parse(fs.readFileSync(statusFile, "utf8")); } catch { return null; }
@@ -83,8 +84,11 @@ module.exports = function combatBot(botDir, stateDir, log = () => {}) {
     if (opts.dodge === false) args.push("--no-dodge");
     if (opts.lock === false) args.push("--no-lock");
     if (opts.background === false) args.push("--no-background");
-    return startElevated(exe, args, (m) => log(`combat assist ${m}`)).then((pid) => {
-      if (!pid) return { ...state(), error: "Could not start Combat Assist (Windows permission prompt declined?)" };
+    let failure;
+    return startElevated(exe, args, (m) => log(`combat assist ${m}`), (err, stderr) => {
+      failure = botRunning.startError("Combat Assist", err, stderr);
+    }).then((pid) => {
+      if (!pid) return { ...state(), error: failure || "Could not start Combat Assist (Windows permission prompt declined?)" };
       fs.writeFileSync(pidFile, String(pid));
       log(`combat assist started (pid=${pid})`);
       return state();

@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from automation.core import inputs, window
-from automation.core.capture import capture_screen_bgr
+from automation.core.capture import capture_screen_bgr, WindowRoiCapture
 from automation.core.runner import HOTKEY_VK, user32
 from automation.gambit.screen import Box, Reader, W, H
 from automation.tasks import rewards
@@ -28,6 +28,20 @@ def battle_paused(boxes):
     return {"continue", "exitbattle"} <= labels
 
 
+def curio_price_boxes(boxes, amount):
+    # Prices end near x=1168. The coin moves left with each extra digit, so
+    # cropping it out of a two-digit price would truncate a four-digit one.
+    if len(boxes) == 2:
+        coin, price = sorted(boxes, key=lambda b: b.x)
+        # Native OCR pads the boxes enough for their edges to overlap.
+        if (coin.text.strip().lower() in ("0", "o") and coin.score < .8
+                and coin.x1-coin.x0 <= 22 and abs(coin.y-price.y) <= 5
+                and -3 <= price.x0-coin.x <= 16 and coin.x1 < price.x
+                and price.score >= .9 and price.text.strip() in (str(amount), f"{amount:,}")):
+            return [price]
+    return boxes
+
+
 def control(mode, boxes, target, quantity):
     """Return a unique authorized button, or nothing when the panel is ambiguous."""
     def one(text, left, top, right, bottom):
@@ -36,6 +50,12 @@ def control(mode, boxes, target, quantity):
         if len(hits) == 1 and hits[0].score >= .88:
             return hits[0]
 
+    if mode == "training":
+        for b in boxes:
+            wording = re.sub(r"\bcharge\s+(efficiency|attack|level|stage|range|speed)\b|\bultimate\s+charge\b",
+                             "", b.text, flags=re.I)
+            if re.search(r"\bcharge\b", wording, re.I):
+                return
     if any(re.search(r"replenish|top.up|insufficient|purchase|not enough|shortfall|premium|[$€£¥]\s*\d", b.text, re.I)
            for b in boxes):
         return
@@ -43,6 +63,11 @@ def control(mode, boxes, target, quantity):
         if target not in OFFERS:
             return
         price = OFFERS[target] * quantity
+        prices = [b for b in boxes if 1119 < b.x < 1190 and 470 < b.y < 515]
+        verified = curio_price_boxes(prices, price)
+        if len(verified) != 1:
+            return
+        boxes = [b for b in boxes if b not in prices or b in verified]
         # A second price, amount or item title can indicate a panel in transition.
         for left, top, right, bottom in ((1119, 470, 1190, 515), (680, 470, 1040, 515),
                                          (480, 250, 1130, 325), (680, 560, 920, 600)):
@@ -50,7 +75,7 @@ def control(mode, boxes, target, quantity):
                 return
         if (one(target, 480, 250, 1130, 325) and one("Materials", 1050, 250, 1250, 330)
                 and one(f"Exchange amount: {quantity}", 680, 470, 1040, 515)
-                and one(str(price), 1119, 470, 1190, 515)
+                and verified[0].text.strip() in (str(price), f"{price:,}") and verified[0].score >= .9
                 and one("Cancel", 490, 595, 795, 675)
                 and any(b.score >= .9 and 680 < b.x < 920 and 560 < b.y < 600 and
                         re.fullmatch(r"Limited:\s*\d+\s*/\s*\d+", b.text) and
@@ -68,6 +93,11 @@ def control(mode, boxes, target, quantity):
     elif mode == "training":
         if (one("Character Methods", 0, 0, 380, 90) and one(target, 1150, 90, 1500, 150)
                 and one("Material Cost", 1100, 580, 1510, 680)):
+            badge = sorted((b for b in boxes if 1450 < b.x < 1580 and 90 < b.y < 153 and b.score >= .85),
+                           key=lambda b: (b.y, b.x))
+            status = "".join(rewards.norm(b.text) for b in badge)
+            if "mastered" in status and status != "notmastered":
+                return
             return one("Level Up", 1120, 785, 1585, 865)
         if (one("Character Identity", 0, 0, 380, 90) and re.fullmatch(r"\d+>\d+", target)
                 and one(target, 1100, 90, 1400, 155) and one("Clear All", 1150, 590, 1550, 670)):
@@ -171,18 +201,32 @@ def run(args, mode):
 
 
 def visit(args, mode, stopped):
+    cap = WindowRoiCapture()
+    try:
+        return visit_window(args, mode, stopped, cap)
+    finally:
+        cap.close()
+
+
+def background_click(hwnd, x, y, origin, valid):
+    if not inputs.post_hover_click(hwnd, x, y, client_origin=origin, keep_going=valid, raise_on_uncertain=True):
+        if inputs.last_hover_abort() == "clip":
+            raise inputs.CursorBlocked("Cursor locked")
+        raise inputs.ClickAborted("Background click interrupted")
+
+
+def visit_window(args, mode, stopped, cap):
     directory = args.live_dir
 
     def check():
         if stopped.is_set() or (directory / "stop").exists():
             raise Stop("Stopped")
-        if not window.is_valid(hwnd) or not window.is_foreground(hwnd):
+        if not window.is_valid(hwnd):
             raise Stop("Game lost focus")
 
     if stopped.is_set() or (directory / "stop").exists():
         raise Stop("Stopped")
     hwnd = game_window()
-    window.focus(hwnd)
     check()
     reader = Reader(4)
     collecting = mode in ("rewards", "property")
@@ -192,13 +236,37 @@ def visit(args, mode, stopped):
     current = 1
     misses = 0
     opened = False
-    for _ in range(180 if collecting else 7 * args.quantity + 6):
+    remaining = 180 if collecting else 7 * args.quantity + 6
+    interrupted = 0
+    fade = None
+    while remaining > 0:
         check()
         rect = window.client_rect(hwnd)
         left, top, width, height = rect
         if height < 1 or abs(width / height - W / H) > .01:
             raise Stop("Use a 16:9 game window")
-        frame = capture_screen_bgr(*rect)
+        foreground = window.is_foreground(hwnd)
+
+        def valid():
+            return (not stopped.is_set() and not (directory / "stop").exists()
+                    and window.is_valid(hwnd) and window.is_foreground(hwnd) == foreground
+                    and window.client_rect(hwnd) == rect)
+
+        def capture():
+            if foreground:
+                return capture_screen_bgr(*rect)
+            return cap.capture_roi_bgr(hwnd, width, height, 0, 0, width, height)
+
+        frame = capture()
+        if frame is None or frame.max() < 12:
+            previous = None
+            fade = fade or time.monotonic()
+            if time.monotonic() - fade > 15:
+                return "Screen not verified"
+            time.sleep(.15)
+            continue
+        fade = None
+        remaining -= 1
         if collecting:
             screen = bot.look(reader, hud, frame)
             if battle_paused(screen.boxes):
@@ -225,17 +293,37 @@ def visit(args, mode, stopped):
         if action:
             if window.client_rect(hwnd) != rect:
                 raise Stop("Window moved")
-            if not collecting:
-                # A different panel can appear while OCR is still reading the prior one.
-                now = capture_screen_bgr(*rect)
-                if now.shape != frame.shape or np.mean(cv2.absdiff(now, frame) > 35) > .07:
-                    raise Stop("Screen not verified")
-                check()
-            if action[0] == "esc":
-                inputs.tap("esc")
-            else:
-                _, x, y = action
-                inputs.click(round(left+x*width/W), round(top+y*height/H), restore_cursor=False)
+            # Recheck the panel after OCR. A shop card only opens a preview.
+            card = mode == "curio" and action[0] == args.target
+            now = capture()
+            changed = (now is None or now.shape != frame.shape or now.max() < 12
+                       or (not card and np.mean(cv2.absdiff(now, frame) > 35) > .07))
+            try:
+                if changed or not valid():
+                    raise inputs.ClickAborted("Preview changed")
+                if action[0] == "esc":
+                    if foreground:
+                        inputs.tap("esc")
+                    else:
+                        inputs.post_key_tap(hwnd, "esc")
+                else:
+                    _, x, y = action
+                    x, y = round(x*width/W), round(y*height/H)
+                    if foreground:
+                        inputs.click(left+x, top+y, restore_cursor=False)
+                    else:
+                        background_click(hwnd, x, y, (left, top), valid)
+            except inputs.ClickAborted:
+                interrupted += 1
+                if interrupted >= 5:
+                    return "Screen not verified"
+                previous = None
+                if collecting:
+                    bot.last = None
+                remaining += 1
+                time.sleep(.15)
+                continue
+            interrupted = 0
             if not collecting:
                 if mode == "curio" and action[0] == args.target:
                     opened = True

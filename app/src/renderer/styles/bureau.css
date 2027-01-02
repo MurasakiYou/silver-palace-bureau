@@ -294,3 +294,8 @@ h2 {
 #kitValues { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 #kitValues dd { margin: 0; text-align: right; }
 #kitValues > *, #kitTip { overflow-wrap: anywhere; }
+
+#kitTeam { display: flex; flex-wrap: wrap; gap: 5px; }
+#kitTeam:empty, #loaderError:empty { display: none; }
+#kitTeam [aria-pressed=true] { color: var(--gold); border-color: currentColor; }
+#loaderError { overflow-wrap: anywhere; }

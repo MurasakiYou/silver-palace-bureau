@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0 · 2027-01-01
+
+- Coffeehouse can travel, serve drinks and collect rewards in the background. Daily rewards, Property, Training, Craft and Curio can also run behind another window. Keep the game open and unminimized.
+- Hilbert’s Hotel can navigate in the background with the optional Hilbert navigation mod. Standard Launch keeps visual steering. The runner waits for focus when it needs the camera, distinguishes chest prompts from pause menus and rereads unclear Claim buttons.
+- Combat Assist recognizes Xbox LB and PlayStation shoulder prompts and refreshes a stalled attack after controller input.
+- Pin up to four characters in the Compendium and switch between their rotations at the selected skill level.
+- Hot patch restarts keep the mod session active. Launch and marker errors include the reason for the failure.
+
 ## 1.6.2 · 2026-12-31
 
 - **Combat Assist & automations (#15)** — Combat Assist now suspends automatically during Coffeehouse (including scheduled daily runs), Scarlet Gambit, Hilbert's Hotel and non-combat routines. It resumes afterward unless you turned it off manually. Thanks to @FuzionMuzion.

@@ -14,7 +14,8 @@ module.exports = function coffeeBot(botDir, stateDir, log = () => {}, dailyLaunc
   const stopFile = path.join(dir, "stop");
   const logFile = path.join(dir, "bot.log");
 
-  const running = require("./bot-running")(dir);
+  const botRunning = require("./bot-running");
+  const running = botRunning(dir);
 
   function lastLine() {
     try {
@@ -36,8 +37,11 @@ module.exports = function coffeeBot(botDir, stateDir, log = () => {}, dailyLaunc
     fs.mkdirSync(dir, { recursive: true });
     fs.rmSync(stopFile, { force: true });
     const args = ["coffee", "--start-enabled", "--floor", String(floor), "--max-minutes", "120", "--stop-file", stopFile, "--log-dir", dir];
-    return startElevated(exe, args, (m) => log(`coffee bot ${m}`)).then((pid) => {
-      if (!pid) return { ...state(), error: "Could not start the bot (Windows permission prompt declined?)" };
+    let failure;
+    return startElevated(exe, args, (m) => log(`coffee bot ${m}`), (err, stderr) => {
+      failure = botRunning.startError("Coffeehouse", err, stderr);
+    }).then((pid) => {
+      if (!pid) return { ...state(), error: failure || "Could not start the bot (Windows permission prompt declined?)" };
       fs.writeFileSync(pidFile, String(pid));
       log(`coffee bot started (pid=${pid}, floor=${floor})`);
       return state();
